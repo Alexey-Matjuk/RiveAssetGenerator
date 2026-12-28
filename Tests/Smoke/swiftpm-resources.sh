@@ -55,8 +55,8 @@ make_rive() { python3 "$repo/gradle-plugin/smoke/fixture.py" "$@"; }
 make_rive Sources/Probe/Copied/nested/copied.riv
 make_rive Sources/Probe/Processed/nested/processed.riv
 make_rive Sources/OtherTarget/other.riv
-swift build
-swift run --skip-build Probe
+swift build "$@"
+swift run "$@" --skip-build Probe
 source="$(find .build -path '*/Probe/destination/*/RiveAsset.generated.swift' -print -quit)"
 other="$(find .build -path '*/OtherTarget/destination/*/RiveAsset.generated.swift' -print -quit)"
 empty="$(find .build -path '*/Empty/destination/*/RiveAsset.generated.swift' -print -quit)"
@@ -67,14 +67,14 @@ grep -F 'No Rive resources.' "$empty"
 ln -s "$fixture/Outside" Sources/Probe/Copied/escaped-directory
 ln -s "$fixture/Outside/escape.riv" Sources/Probe/Copied/escaped.riv
 make_rive Sources/Probe/Copied/nested/added.riv 401
-swift build
+swift build "$@"
 grep -F 'case `added` = "added"' "$source"
 grep -F 'case `copied` = "copied"' "$source"
 ! grep -F 'case `escaped`' "$source"
 make_rive Sources/Probe/Copied/nested/added.riv 402
-swift build
+swift build "$@"
 grep -F 'width: 402.0' "$source"
 rm Sources/Probe/Copied/nested/added.riv
-swift build
+swift build "$@"
 ! grep -F 'case `added`' "$source"
 echo "SwiftPM target resources: PASS"

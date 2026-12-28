@@ -23,9 +23,19 @@ Add `--android` to the distribution check to include Android compilation and
 APK resource packaging (Android SDK 36 required).
 
 CI checks pull requests and pushes to main. README/docs Markdown-only changes
-run link, classifier and whitespace checks; all other changes run the full
-macOS arm64, macOS x86_64 and Linux x86_64 native matrix. Manual validation
-and release artifact preparation always require full checks.
+run link, classifier and whitespace checks; other changes validate macOS arm64
+and Linux x86_64. Manual validation and release artifact preparation also
+include macOS x86_64. Publication builds from reviewed source without
+compiler caches.
+
+Native validation can reuse a bounded Clang compilation cache. Each host and
+debug/release configuration first proves a cache hit in a tiny SwiftPM fixture;
+unsupported toolchains or failed cached builds use a fresh uncached build.
+Cache identity includes the exact compiler/SDK, host, runtime gitlink and C++
+build inputs. PRs and manual validation restore only; successful trusted main
+pushes can save. Each entry is capped at 1.5 GiB, within GitHub's ordinary cache
+eviction limit. No source build directory, credentials or release artifacts
+are cached.
 
 ### Smoke tests
 
