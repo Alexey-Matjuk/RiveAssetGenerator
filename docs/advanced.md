@@ -65,27 +65,33 @@ The generator does not implement a player or cache. See [Rive Apple](https://riv
 
 ## Inspect metadata
 
-With [`includeMetadata: true`](configuration.md) in the configuration, inspect the authored data without binding or running the animation.
+With [`includeMetadata: true`](configuration.md) in the configuration, inspect metadata from the official runtime's typed objects without binding or running the animation.
 
 **Swift**
 
 ```swift
 let metadata = RiveAsset.openingPanel.metadata
-let routes = metadata.artboards[0].machines[0].numericRoutes
-for route in routes {
-    print(route.value, route.numberPropertyName ?? "unresolved")
+for timeline in metadata.artboards[0].timelines {
+    print(timeline.name, timeline.duration)
+}
+for model in metadata.viewModels {
+    print(model.name, model.properties.map(\.name))
 }
 ```
 
 **Kotlin**
 
 ```kotlin
-val asset = RiveAssets.asset_openingPanel
-val routes = asset.metadata.artboards.first().stateMachines.first().numericRoutes
-routes.forEach { println(it.value to it.numberPropertyName) }
+val metadata = RiveAssets.asset_openingPanel.metadata
+metadata.artboards.first().timelines.forEach { println(it.name to it.duration) }
+metadata.viewModels.forEach { println(it.name to it.properties.map { property -> property.name }) }
 ```
 
-Use the matching generated symbol if an alias is configured. Direct, unambiguous root bindings expose optional property names and aligned trigger names alongside the raw index paths. Nested, relative/name-based, converted, ambiguous or otherwise unsupported bindings stay unresolved. Numeric routes describe observed equality transitions, not guaranteed executable commands; runtime bindings and other conditions still matter.
+Use the matching generated symbol if an alias is configured. The inventory
+contains runtime-decoded timelines, State Machine names, and ViewModel
+properties with their recognized types. It does not inspect binding paths,
+infer commands or interpret State Machine transitions. Use the native SDK to
+bind data and control playback.
 
 ## CLI
 
@@ -104,4 +110,7 @@ For manual Swift generation, `--swift-bundle module` targets a SwiftPM resource 
 
 ## Format support
 
-The reader supports Rive v7 using the pinned [official Rive Runtime](development.md#official-rive-metadata-reader). It reports object types that the pinned runtime cannot construct and rejects unsupported encodings. Numeric routes describe direct view-model equality transitions, not a complete state-machine interpreter.
+The reader supports Rive v7 using the pinned [official Rive Runtime](development.md#official-rive-metadata-reader). It reports object types the pinned runtime cannot construct, checks ordinary
+reader errors, supported format and metadata dimensions/timing, and uses the
+runtime's normal typed values and defaults. It is not a raw serialization
+inventory or a full animation validator.

@@ -1,7 +1,7 @@
 import Foundation
 import RiveRuntimeC
 
-/// Authored metadata, decoded by the pinned official Rive C++ object reader.
+/// Metadata inventory decoded by the pinned, unmodified official Rive C++ object reader.
 /// No artboard instances, renderer, script VM or external asset loader are created.
 public struct RiveMetadataReader: Sendable {
     public init() throws {}
@@ -40,9 +40,7 @@ struct NativeMetadata: Decodable {
 
 struct MetadataRow: Decodable {
     enum Kind: String, Decodable {
-        case artboard, timeline, machine, layer, animationState, layerState, transition
-        case viewModel, viewModelProperty, condition, numberBinding, triggerBinding
-        case dataBind, numberValue, triggerValue
+        case artboard, timeline, machine, viewModel, viewModelProperty
     }
 
     let kind: Kind
@@ -56,13 +54,5 @@ struct MetadataRow: Decodable {
     let loop: Int?
     let workStart: Int?
     let workEnd: Int?
-    let timeline: Int?
-    let destination: Int?
     let propertyType: String?
-    let operation: Int?
-    let propertyKey: Int?
-    let flags: Int?
-    let hasConverter: Bool?
-    let path: [Int]?
-    let value: Double?
 }

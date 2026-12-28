@@ -11,7 +11,7 @@ final class KotlinPaths {
     // and path infrastructure, uniformly at each scope. Raw names stay intact.
     private static final Set<String> RESERVED = Set.of(
         "riveassets", "rivepath", "riveasset", "rivemetadata", "riveartboard", "rivetimeline", "rivesize",
-        "rivestatemachine", "rivenumericroute", "riveviewmodel", "riveproperty",
+        "rivestatemachine", "riveviewmodel", "riveproperty",
         "string", "int", "double", "list", "map", "deprecated", "deprecationlevel",
         "companion", "resource", "artboardname", "statemachinename", "size", "entries",
         "lazy", "listof", "emptylist", "mapof", "emptymap", "buildlist", "addall", "to",

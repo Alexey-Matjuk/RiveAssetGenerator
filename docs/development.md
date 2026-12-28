@@ -101,13 +101,14 @@ metadata without instantiating artboards, rendering, running scripts or
 loading external assets. Only the platform-neutral core is compiled into the
 host tool, never into the consuming app.
 
-The three-file [metadata safety overlay](../tools/rive-metadata-safety.patch)
-observes property presence and rejects malformed paths and duplicate authored
-fields. Decoding uses the official binary reader; the upstream checkout is
-untouched. Rive MIT and Skia notices are in [LICENSE.Rive](../LICENSE.Rive);
-Linux static toolchain notices are in [LICENSE.StaticSDK](../LICENSE.StaticSDK).
+The official runtime is compiled unmodified from its pinned submodule. The
+catalog reads typed objects directly; it does not patch the binary reader,
+interpret bindings or replay transitions. Property type names come from the
+pinned official generated headers. Rive MIT and Skia notices are in
+[LICENSE.Rive](../LICENSE.Rive); Linux static toolchain notices are in
+[LICENSE.StaticSDK](../LICENSE.StaticSDK).
 
-For an upstream upgrade, review the submodule pin, patch and generated property
-labels, regenerate the overlay with
-`python3 tools/check_rive_runtime.py --sync-overlay`, and run the
+For an upstream upgrade, review the submodule pin, update the pin check and
+regenerate the property labels with
+`python3 tools/check_rive_runtime.py --sync-labels`, then run the
 [non-publishing native host CI](../.github/workflows/native-metadata.yml).

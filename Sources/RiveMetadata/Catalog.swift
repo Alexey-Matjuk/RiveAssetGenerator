@@ -119,7 +119,7 @@ public struct RiveCatalogBuilder: Sendable {
     // are escaped by each language emitter instead of silently changing them.
     private static func reserved(_ value: String) -> Bool {
         ["metadata", "size", "allCases", "rawValue", "hashValue", "hash", "description", "debugDescription",
-         "Timeline", "Artboard", "Metadata", "StateMachine", "NumericRoute", "ViewModel", "Property", "self", "Self", "super", "Type", "Protocol",
+         "Timeline", "Artboard", "Metadata", "StateMachine", "ViewModel", "Property", "self", "Self", "super", "Type", "Protocol",
          "init", "deinit", "subscript", "Any"].contains(value) || value.hasPrefix("__riveMetadata_")
     }
 }

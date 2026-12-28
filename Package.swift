@@ -16,7 +16,7 @@ let package = Package(
             path: "Sources/RiveRuntimeC",
             exclude: [
                 // The upstream Git submodule is unmodified. Compile only its
-                // platform-neutral runtime core and our small safety overlay.
+                // platform-neutral runtime core.
                 "Runtime/.github", "Runtime/.vscode", "Runtime/build", "Runtime/decoders",
                 "Runtime/dependencies", "Runtime/dev", "Runtime/renderer", "Runtime/rivinfo",
                 "Runtime/scripting", "Runtime/tests", "Runtime/utils", "Runtime/dummy.cpp",
@@ -27,13 +27,10 @@ let package = Package(
                 "Runtime/src/text/font_hb_apple.mm",
                 "Runtime/src/text/line_break_dict_thai.cpp", "Runtime/src/text/line_break_dict_lao.cpp",
                 "Runtime/src/text/line_break_dict_khmer.cpp", "Runtime/src/text/line_break_dict_burmese.cpp",
-                "Runtime/src/importers/runtime_object_reader.cpp",
             ],
-            sources: ["Runtime/src", "Overlay/src", "MetadataBridge.cpp"],
+            sources: ["Runtime/src", "MetadataBridge.cpp"],
             publicHeadersPath: "include",
             cxxSettings: [
-                // Overlay headers precede their original upstream copies.
-                .headerSearchPath("Overlay/include"),
                 .headerSearchPath("Runtime/include"),
                 .define("_RIVE_INTERNAL_"),
                 .define("RIVE_MACOSX", .when(platforms: [.macOS])),
