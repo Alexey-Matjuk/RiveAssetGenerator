@@ -1,4 +1,4 @@
-name: Validate native Rive metadata
+name: CI
 
 on:
   pull_request:
