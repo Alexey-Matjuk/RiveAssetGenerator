@@ -2,29 +2,88 @@ name: Validate native Rive metadata
 
 on:
   pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: rive-metadata-${{ github.event.pull_request.number }}
+  group: rive-metadata-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
   SWIFT_VERSION: '6.4.4'
+  STATIC_SDK_CHECKSUM: '3360d7f1266fa76c74dd5ab91faab000486d536b3fcebea7166e36580c398e2c'
 
 jobs:
+  classify:
+    name: Change scope and documentation
+    runs-on: ubuntu-24.04
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+      matrix: ${{ steps.scope.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select documentation-only or full validation
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          scope=full
+          # Use the classifier from the base commit, not code introduced by
+          # the PR. An absent, unavailable or failed classifier means full CI.
+          if [[ "$EVENT_NAME" == pull_request || "$EVENT_NAME" == push ]] &&
+             [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             git show "${BASE_SHA}:tools/ci_change_scope.py" > "$RUNNER_TEMP/ci_change_scope.py" 2>/dev/null; then
+            if candidate="$(python3 "$RUNNER_TEMP/ci_change_scope.py" --event "$EVENT_NAME" \
+                --base "$BASE_SHA" --head "$HEAD_SHA")" && [[ "$candidate" == docs ]]; then
+              scope=docs
+            fi
+          fi
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          echo "Validation scope: $scope"
+          # Everyday code changes cover Apple Silicon and Linux. A manual
+          # validation always includes Intel; the release workflow also does.
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            matrix='{"include":[{"runner":"macos-26","host":"macos-aarch64"},{"runner":"macos-26-intel","host":"macos-x86_64"},{"runner":"ubuntu-24.04","host":"linux-x86_64"}]}'
+          else
+            matrix='{"include":[{"runner":"macos-26","host":"macos-aarch64"},{"runner":"ubuntu-24.04","host":"linux-x86_64"}]}'
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "Selected native hosts: $matrix"
+      - name: Check Markdown links and classifier tests
+        run: |
+          set -euo pipefail
+          python3 tools/check_docs.py
+          python3 -m unittest discover -s Tests/CI -p 'test_*.py'
+      - name: Check documentation diff whitespace
+        if: steps.scope.outputs.scope == 'docs'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            git diff --check "$BASE_SHA...$HEAD_SHA" --
+          else
+            git diff --check "$BASE_SHA" "$HEAD_SHA" --
+          fi
+
   metadata:
+    needs: classify
+    if: needs.classify.outputs.scope != 'docs'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - runner: macos-26
-            host: macos-aarch64
-          - runner: macos-26-intel
-            host: macos-x86_64
-          - runner: ubuntu-24.04
-            host: linux-x86_64
+      matrix: ${{ fromJSON(needs.classify.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -65,16 +124,60 @@ jobs:
       - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9 # v3
         with:
           swift-version: ${{ env.SWIFT_VERSION }}
-      - name: Verify source snapshot and run native Swift tests
+      - name: Verify source snapshot and probe debug compiler CAS
+        id: debug-cache
+        env:
+          HOST: ${{ matrix.host }}
         run: |
           set -euo pipefail
           swift --version
           python3 tools/check_rive_runtime.py
-          swift test
-          ./Tests/Smoke/swiftpm-resources.sh
+          python3 tools/ci_compiler_cache.py prepare --host "$HOST" --config debug --cas "$RUNNER_TEMP/rive-cas-debug"
+      - name: Restore debug compiler CAS (read only)
+        id: restore-debug
+        if: steps.debug-cache.outputs.enabled == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/rive-cas-debug
+          key: ${{ steps.debug-cache.outputs.key }}
+      - name: Run native Swift tests and source resource smoke
+        env:
+          CAS_ENABLED: ${{ steps.debug-cache.outputs.enabled }}
+        run: |
+          set -euo pipefail
+          args=(--enabled "$CAS_ENABLED" --cas "$RUNNER_TEMP/rive-cas-debug" --disabled "$RUNNER_TEMP/rive-cas-debug-disabled")
+          python3 tools/ci_compiler_cache.py run "${args[@]}" --scratch "$RUNNER_TEMP/rive-native-debug" -- swift test
+          python3 tools/ci_compiler_cache.py run "${args[@]}" -- ./Tests/Smoke/swiftpm-resources.sh
+      - name: Install pinned static SDK for Linux validation
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          swift sdk install https://download.swift.org/swift-6.4.4-release/static-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz --checksum "$STATIC_SDK_CHECKSUM"
+      - name: Probe release-validation compiler CAS
+        id: release-cache
+        env:
+          HOST: ${{ matrix.host }}
+        run: |
+          set -euo pipefail
+          # Keep the array nonempty for macOS Bash 3.2 with nounset.
+          probe_args=(--host "$HOST" --config release --cas "$RUNNER_TEMP/rive-cas-release")
+          if [[ "$HOST" == linux-x86_64 ]]; then
+            probe_args+=(--sdk x86_64-swift-linux-musl --sdk-checksum "$STATIC_SDK_CHECKSUM")
+          fi
+          python3 tools/ci_compiler_cache.py prepare "${probe_args[@]}"
+      - name: Restore release-validation compiler CAS (read only)
+        id: restore-release
+        if: steps.release-cache.outputs.enabled == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/rive-cas-release
+          key: ${{ steps.release-cache.outputs.key }}
       - name: Build and exercise release host executable
         env:
           HOST: ${{ matrix.host }}
+          CAS_ENABLED: ${{ steps.release-cache.outputs.enabled }}
         run: |
           set -euo pipefail
           mkdir -p host-stage
@@ -82,19 +185,20 @@ jobs:
             macos-aarch64:arm64|macos-x86_64:x86_64|linux-x86_64:x86_64) ;;
             *) echo "Incorrect runner architecture"; exit 1 ;;
           esac
+          build_args=(-c release)
+          if [[ "$HOST" == linux-x86_64 ]]; then build_args+=(--swift-sdk x86_64-swift-linux-musl); fi
+          python3 tools/ci_compiler_cache.py run --enabled "$CAS_ENABLED" --cas "$RUNNER_TEMP/rive-cas-release" \
+            --disabled "$RUNNER_TEMP/rive-cas-release-disabled" --scratch "$RUNNER_TEMP/rive-native-release" \
+            --result "$RUNNER_TEMP/rive-release-build-root" -- swift build "${build_args[@]}" --product rive-catalog
+          build_root="$(cat "$RUNNER_TEMP/rive-release-build-root")"
+          cp "$(swift build "${build_args[@]}" --scratch-path "$build_root" --show-bin-path)/rive-catalog" host-stage/
           if [ "$HOST" = linux-x86_64 ]; then
-            swift sdk install https://download.swift.org/swift-6.4.4-release/static-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz --checksum 3360d7f1266fa76c74dd5ab91faab000486d536b3fcebea7166e36580c398e2c
-            sdk=x86_64-swift-linux-musl
-            swift build -c release --swift-sdk "$sdk" --product rive-catalog
-            cp "$(swift build -c release --swift-sdk "$sdk" --show-bin-path)/rive-catalog" host-stage/
             strip --strip-unneeded host-stage/rive-catalog
             readelf -l host-stage/rive-catalog > host-stage/program-headers.txt
             readelf -d host-stage/rive-catalog > host-stage/dynamic-section.txt
             if grep -q INTERP host-stage/program-headers.txt; then exit 1; fi
             if grep -q NEEDED host-stage/dynamic-section.txt; then exit 1; fi
           else
-            swift build -c release --product rive-catalog
-            cp "$(swift build -c release --show-bin-path)/rive-catalog" host-stage/
             otool -L host-stage/rive-catalog | tee host-stage/dylibs.txt
             if awk 'NR>1 && $1 !~ /^\/(usr\/lib|System\/Library)\// { print; bad=1 } END { exit !bad }' host-stage/dylibs.txt; then
               echo "Non-system dynamic library required by host executable"; exit 1
@@ -148,3 +252,57 @@ jobs:
           gradle -p gradle-plugin --no-daemon -PreleaseVersion="$version" -PcliArtifactsDir="$PWD/host-stage" -PcliHosts=linux-x86_64 \
             test validatePlugins publishAllPublicationsToLocalTestRepository
           ./gradle-plugin/smoke/run.sh "file://$PWD/gradle-plugin/build/test-repository" "$version"
+
+      # Only a successful trusted main push may seed the repository cache.
+      # PR and manual validation restore at most; release-artifacts never uses it.
+      - name: Check compiler CAS size limits
+        id: cache-size
+        env:
+          DEBUG_ENABLED: ${{ steps.debug-cache.outputs.enabled }}
+          RELEASE_ENABLED: ${{ steps.release-cache.outputs.enabled }}
+        run: |
+          set -euo pipefail
+          for config in debug release; do
+            enabled="$DEBUG_ENABLED"
+            [[ "$config" == release ]] && enabled="$RELEASE_ENABLED"
+            # Each cache has a 1.5 GiB raw cap: six host/config entries <=9 GiB.
+            result="$(mktemp "$RUNNER_TEMP/rive-cache-size.XXXXXX")"
+            GITHUB_OUTPUT="$result" python3 tools/ci_compiler_cache.py eligible --enabled "$enabled" \
+              --cas "$RUNNER_TEMP/rive-cas-$config" --disabled "$RUNNER_TEMP/rive-cas-$config-disabled"
+            printf '%s_%s\n' "$config" "$(cat "$result")" >> "$GITHUB_OUTPUT"
+            rm -f "$result"
+          done
+      - name: Save trusted main debug compiler CAS
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Alexey-Matjuk/RiveAssetGenerator' && steps.cache-size.outputs.debug_save == 'true' && steps.restore-debug.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/rive-cas-debug
+          key: ${{ steps.debug-cache.outputs.key }}
+      - name: Save trusted main release-validation compiler CAS
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Alexey-Matjuk/RiveAssetGenerator' && steps.cache-size.outputs.release_save == 'true' && steps.restore-release.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/rive-cas-release
+          key: ${{ steps.release-cache.outputs.key }}
+
+  ci:
+    name: CI
+    needs: [classify, metadata]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify selected validation completed
+        env:
+          CLASSIFY_RESULT: ${{ needs.classify.result }}
+          SCOPE: ${{ needs.classify.outputs.scope }}
+          NATIVE_RESULT: ${{ needs.metadata.result }}
+        run: |
+          set -euo pipefail
+          test "$CLASSIFY_RESULT" = success
+          case "$SCOPE:$NATIVE_RESULT" in
+            docs:skipped) echo "Documentation checks passed (native build not required)." ;;
+            full:success) echo "Selected native host validation passed." ;;
+            *) echo "Validation incomplete: $SCOPE / $NATIVE_RESULT" >&2; exit 1 ;;
+          esac
