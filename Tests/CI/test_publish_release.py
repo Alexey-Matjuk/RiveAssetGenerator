@@ -1,6 +1,6 @@
 """Offline release publisher regression: no network, no real publication."""
 from copy import deepcopy
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from io import BytesIO, StringIO
 import hashlib
 import json
@@ -12,7 +12,7 @@ import sys
 import tempfile
 import unittest
 from urllib.parse import unquote
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from zipfile import ZipFile, ZipInfo
 
 from test_swiftpm_distribution import binary, git, PLUGIN, REPO
@@ -31,7 +31,7 @@ RELEASE_ID = 42
 
 
 class FakeGitHub:
-    def __init__(self, corrupt_upload=False):
+    def __init__(self, corrupt_upload=False, deny_source_tag=False):
         repo = {"id": 7, "full_name": publisher.REPOSITORY, "default_branch": "main", "private": False}
         run = {"id": RUN_ID, "workflow_id": 8, "path": publisher.SOURCE_WORKFLOW, "event": "workflow_dispatch",
                "head_branch": "main", "head_sha": SOURCE, "status": "completed", "conclusion": "success",
@@ -46,7 +46,8 @@ class FakeGitHub:
                           "/actions/artifacts/9": deepcopy(artifact)}
         self.calls, self.refs, self.assets, self.entries = [], {}, [], []
         self.release = None
-        self.corrupt_upload = corrupt_upload
+        self.corrupt_upload, self.deny_source_tag = corrupt_upload, deny_source_tag
+        self.ref_writes = []
 
     def json(self, path, method="GET", payload=None, *, missing=False, upload=None):
         self.calls.append((method, path))
@@ -75,7 +76,10 @@ class FakeGitHub:
                 return {"sha": DIST}
             if path == "/git/refs":
                 tag = payload["ref"].removeprefix("refs/")
+                self.ref_writes.append((tag, payload["sha"]))
                 assert tag not in self.refs
+                if self.deny_source_tag and tag == "tags/source/" + VERSION:
+                    raise ValueError("GitHub API POST /git/refs: HTTP 403 (Resource not accessible by integration)")
                 self.refs[tag] = payload["sha"]
                 return {}
             if path == "/releases":
@@ -196,16 +200,37 @@ class PublishTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "approved run"):
             publisher.validate_combined_run(bad, RUN_ID, SOURCE, VERSION, 9, digest)
 
-    def test_existing_tags_or_draft_are_rejected(self):
-        for tag in ("tags/" + VERSION, "tags/source/" + VERSION, "heads/release/" + VERSION):
-            api = FakeGitHub()
-            api.refs[tag] = SOURCE
-            with self.assertRaisesRegex(ValueError, "Ref already exists"):
-                publisher.unused(api, VERSION)
+    def test_only_exact_lightweight_source_tag_may_be_reused(self):
         api = FakeGitHub()
-        api.release = {"tag_name": VERSION, "draft": True}
-        with self.assertRaisesRegex(ValueError, "Release/draft already exists"):
-            publisher.unused(api, VERSION)
+        source_tag = "tags/source/" + VERSION
+        self.assertFalse(publisher.unused(api, VERSION, SOURCE))
+        api.refs[source_tag] = SOURCE
+        self.assertTrue(publisher.unused(api, VERSION, SOURCE))
+        api.refs[source_tag] = DIST
+        with self.assertRaisesRegex(ValueError, "Wrong ref target"):
+            publisher.unused(api, VERSION, SOURCE)
+        api.responses[publisher.ref_path(source_tag)] = {"ref": "refs/" + source_tag, "object": {"type": "tag", "sha": SOURCE}}
+        with self.assertRaisesRegex(ValueError, "Wrong ref target"):
+            publisher.unused(api, VERSION, SOURCE)
+        self.assertFalse(api.ref_writes)
+
+    def test_existing_stable_tag_branch_or_draft_are_rejected_even_with_exact_source(self):
+        for already_tagged in (False, True):
+            for tag in ("tags/" + VERSION, "heads/release/" + VERSION):
+                api = FakeGitHub()
+                if already_tagged:
+                    api.refs["tags/source/" + VERSION] = SOURCE
+                api.refs[tag] = SOURCE
+                with self.assertRaisesRegex(ValueError, "Ref already exists"):
+                    publisher.unused(api, VERSION, SOURCE)
+                self.assertFalse(api.ref_writes)
+            api = FakeGitHub()
+            if already_tagged:
+                api.refs["tags/source/" + VERSION] = SOURCE
+            api.release = {"tag_name": VERSION, "draft": True}
+            with self.assertRaisesRegex(ValueError, "Release/draft already exists"):
+                publisher.unused(api, VERSION, SOURCE)
+            self.assertFalse(api.ref_writes)
 
     def test_exact_publication_order_and_upload_digest_failure(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -222,18 +247,86 @@ class PublishTests(unittest.TestCase):
                 self.assertEqual(publisher.publish(api, root, VERSION, SOURCE, RUN_ID), (DIST, RELEASE_ID))
             self.assertEqual(api.refs, {"tags/source/" + VERSION: SOURCE, "tags/" + VERSION: DIST})
             self.assertFalse(api.release["draft"])
-            patch = ("PATCH", f"/releases/{RELEASE_ID}")
-            self.assertEqual(api.calls.count(patch), 1)
-            self.assertLess(api.calls.index(("GET", f"/releases/{RELEASE_ID}/assets?per_page=100")), api.calls.index(patch))
+            self.assertEqual(api.ref_writes, [("tags/source/" + VERSION, SOURCE), ("heads/release/" + VERSION, DIST)])
+            self.assertEqual(next(c for c in api.calls if c[0] != "GET"), ("POST", "/git/refs"))
+            publish_call = ("PATCH", f"/releases/{RELEASE_ID}")
+            self.assertEqual(api.calls.count(publish_call), 1)
+            self.assertLess(api.calls.index(("GET", f"/releases/{RELEASE_ID}/assets?per_page=100")), api.calls.index(publish_call))
             bad = FakeGitHub(corrupt_upload=True)
             with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "Uploaded asset mismatch"):
                 publisher.publish(bad, root, VERSION, SOURCE, RUN_ID)
-            self.assertNotIn(patch, bad.calls)
+            self.assertNotIn(publish_call, bad.calls)
             self.assertTrue(bad.release["draft"])
-            self.assertEqual(bad.refs, {"heads/release/" + VERSION: DIST})
+            self.assertEqual(bad.refs, {"tags/source/" + VERSION: SOURCE, "heads/release/" + VERSION: DIST})
             self.assertNotIn("DELETE", [method for method, _ in bad.calls])
             with self.assertRaisesRegex(ValueError, "Ref already exists"):
-                publisher.unused(bad, VERSION)
+                publisher.unused(bad, VERSION, SOURCE)
+
+            # A source-tag permission failure must leave no distribution
+            # objects, branch, draft, uploads, or other mutation.
+            denied = FakeGitHub(deny_source_tag=True)
+            with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "HTTP 403.*No release branch or draft.*Workflows-capable"):
+                publisher.publish(denied, root, VERSION, SOURCE, RUN_ID)
+            self.assertEqual([c for c in denied.calls if c[0] != "GET"], [("POST", "/git/refs")])
+            self.assertEqual(denied.ref_writes, [("tags/source/" + VERSION, SOURCE)])
+            self.assertEqual(denied.refs, {})
+            self.assertIsNone(denied.release)
+            self.assertEqual(denied.assets, [])
+
+            # A previous attempt with the exact source tag only needs no
+            # new source-tag write; any other partial release is rejected.
+            existing = FakeGitHub(deny_source_tag=True)
+            existing.refs["tags/source/" + VERSION] = SOURCE
+            with redirect_stdout(StringIO()):
+                self.assertEqual(publisher.publish(existing, root, VERSION, SOURCE, RUN_ID), (DIST, RELEASE_ID))
+            self.assertEqual(existing.ref_writes, [("heads/release/" + VERSION, DIST)])
+            self.assertEqual(existing.refs, {"tags/source/" + VERSION: SOURCE, "tags/" + VERSION: DIST})
+            for conflict in ("tags/source/" + VERSION, "tags/" + VERSION, "heads/release/" + VERSION):
+                blocked = FakeGitHub()
+                blocked.refs[conflict] = DIST
+                with self.assertRaises(ValueError):
+                    publisher.publish(blocked, root, VERSION, SOURCE, RUN_ID)
+                self.assertTrue(all(method == "GET" for method, _ in blocked.calls))
+            draft = FakeGitHub()
+            draft.release = {"tag_name": VERSION, "draft": True}
+            with self.assertRaisesRegex(ValueError, "Release/draft already exists"):
+                publisher.publish(draft, root, VERSION, SOURCE, RUN_ID)
+            self.assertTrue(all(method == "GET" for method, _ in draft.calls))
+
+    def test_actual_publisher_verifies_complete_kit_before_writing_source_ref(self):
+        api = FakeGitHub()
+        api.responses["/releases/latest"] = {"immutable": True}
+        env = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REPOSITORY": publisher.REPOSITORY,
+               "GITHUB_REF": "refs/heads/main", "GITHUB_REF_PROTECTED": "true", "GITHUB_ACTOR": publisher.OWNER,
+               "GITHUB_TRIGGERING_ACTOR": publisher.OWNER, "GITHUB_SHA": SOURCE, "GITHUB_WORKFLOW_SHA": SOURCE,
+               "GITHUB_WORKFLOW_REF": f"{publisher.REPOSITORY}/{publisher.PUBLISH_WORKFLOW}@refs/heads/main",
+               "GITHUB_TOKEN": "test-token"}
+        argv = ["publish_release.py", "publish", "--run-id", str(RUN_ID), "--version", VERSION, "--source", SOURCE]
+        with patch.dict(os.environ, env), patch.object(sys, "argv", argv), patch.object(publisher, "git", return_value=SOURCE), \
+             patch.object(publisher, "gh_preflight"), patch.object(publisher, "check_protection"), \
+             patch.object(publisher, "GitHub", return_value=api), patch.object(api, "download", create=True), \
+             patch.object(publisher, "materialize", return_value=nullcontext(REPO)), \
+             patch.object(publisher, "verify", side_effect=ValueError("Invalid complete kit")) as verify:
+            with self.assertRaisesRegex(ValueError, "Invalid complete kit"):
+                publisher.main()
+            verify.assert_called_once_with(REPO, REPO, SOURCE, VERSION)
+        self.assertTrue(all(method == "GET" for method, _ in api.calls))
+        self.assertEqual(api.ref_writes, [])
+
+    def test_bounded_api_error_detail_never_echoes_arbitrary_body(self):
+        class Response(BytesIO):
+            code = 403
+        api = publisher.GitHub("dummy-test-token")
+        cases = [(b'{"message":"Resource not accessible by integration"}', "Resource not accessible by integration"),
+                 (b'{"message":"Cannot create workflow without permission"}', "GitHub requires Workflows permission"),
+                 (b'{"message":"dummy-test-token https://example.invalid/signed?secret=token\n::warning::untrusted"}', ""),
+                 (b'{"message":123}', ""), (b'["unexpected"]', ""), (b'not JSON', ""),
+                 (b'{"message":"Resource not accessible by integration","padding":"' + b'x' * 4096 + b'"}', "")]
+        for body, detail in cases:
+            with self.subTest(detail=detail), patch.object(api, "request", return_value=Response(body)):
+                with self.assertRaises(ValueError) as error:
+                    api.json("/git/refs", "POST", {"ref": "test"})
+                self.assertEqual(str(error.exception), "GitHub API POST /git/refs: HTTP 403" + (f" ({detail})" if detail else ""))
 
     def test_artifact_download_never_forwards_authorization_to_storage(self):
         class Response(BytesIO):
@@ -353,6 +446,20 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
                 with self.subTest(key=key):
                     self.assertNotEqual(run({key: wrong}).returncode, 0)
                     self.assertEqual(output.read_bytes(), b"")
+            source_tag = "source/" + VERSION
+            git(repo, "tag", source_tag)
+            self.assertEqual(run({}).returncode, 0)
+            git(repo, "tag", "-d", source_tag)
+            git(repo, "tag", "-a", "-m", "Annotated source", source_tag)
+            self.assertNotEqual(run({}).returncode, 0)
+            self.assertEqual(output.read_bytes(), b"")
+            git(repo, "tag", "-d", source_tag)
+            git(repo, "commit", "--allow-empty", "-qm", "Different source")
+            git(repo, "tag", source_tag)
+            git(repo, "checkout", "--detach", source)
+            self.assertNotEqual(run({}).returncode, 0)
+            self.assertEqual(output.read_bytes(), b"")
+            git(repo, "tag", "-d", source_tag)
             git(repo, "tag", VERSION)
             self.assertNotEqual(run({}).returncode, 0)
             self.assertEqual(output.read_bytes(), b"")
