@@ -33,14 +33,7 @@ final class KotlinCatalog {
             val name: String, val frames: Int, val fps: Int, val speed: Double, val loopMode: Int,
             val workStart: Int?, val workEnd: Int?, val duration: Double
         )
-        data class RiveStateMachine(val name: String, val numericRoutes: List<RiveNumericRoute>)
-        data class RiveNumericRoute(
-            val layer: String, val layerIndex: Int, val sourceState: Int, val destinationState: Int,
-            val timelineIndex: Int, val value: Double, val numberBindingPath: List<Int>?,
-            val triggerBindingPaths: List<List<Int>>,
-            val numberPropertyName: String?,
-            val triggerPropertyNames: List<String?>
-        )
+        data class RiveStateMachine(val name: String)
         data class RiveViewModel(val name: String, val properties: List<RiveProperty>)
         data class RiveProperty(val name: String, val type: String)
 
@@ -133,22 +126,7 @@ final class KotlinCatalog {
     }
 
     private String stateMachine(Map<?,?> value) {
-        return call("RiveStateMachine", quote(string(value,"name")),
-            sequence("RiveNumericRoute", list(value.get("numericRoutes")), x -> route(map(x))));
-    }
-
-    private String route(Map<?,?> value) {
-        var triggerPaths = list(value.get("triggerBindingPaths"));
-        var triggerNames = list(value.get("triggerPropertyNames"));
-        if (triggerPaths.size() != triggerNames.size()) {
-            throw new GradleException("Invalid CLI JSON: trigger property names must align with binding paths");
-        }
-        return call("RiveNumericRoute", quote(string(value,"layer")), integer(value,"layerIndex"),
-            integer(value,"sourceState"), integer(value,"destinationState"), integer(value,"timelineIndex"),
-            decimal(value,"value"), value.get("numberBindingPath") == null ? "null" : integers(value.get("numberBindingPath")),
-            sequence("List<Int>", triggerPaths, this::integers),
-            value.get("numberPropertyName") == null ? "null" : quote(string(value,"numberPropertyName")),
-            sequence("String?", triggerNames, KotlinCatalog::optionalString));
+        return call("RiveStateMachine", quote(string(value,"name")));
     }
 
     private String viewModel(Map<?,?> value) {
@@ -162,7 +140,7 @@ final class KotlinCatalog {
         return sequence("Int", list(obj), KotlinCatalog::integer);
     }
 
-    // Large master artboards can have hundreds of routes. Split long lists into
+    // Split long inventory lists into
     // private helper methods to avoid JVM's 64 KiB limit for a single initializer.
     private <T> String sequence(String type, List<T> values, Function<T,String> render) {
         if (values.isEmpty()) return "emptyList()";
@@ -195,11 +173,6 @@ final class KotlinCatalog {
     static String string(Map<?,?> value, String key) {
         if (value.get(key) instanceof String result) return result;
         throw new GradleException("Invalid CLI JSON: expected string " + key);
-    }
-    private static String optionalString(Object value) {
-        if (value == null) return "null";
-        if (value instanceof String result) return quote(result);
-        throw new GradleException("Invalid CLI JSON: expected string or null");
     }
     private static String bool(Object value) {
         if (value instanceof Boolean result) return result.toString();

@@ -12,7 +12,7 @@ Create an optional `RiveCatalog.json` in the Xcode/SwiftPM project or package ro
 ```
 
 - **`aliases`** maps a filename stem to a generated symbol without renaming the file. The example generates `RiveAsset.welcomePanel` and `RiveAssets.WelcomePanel`. Missing stems, duplicate resource filenames and duplicate explicit aliases fail the build; automatic identifier collisions get deterministic suffixes.
-- **`includeMetadata`** defaults to `false`. Set to `true` to include timelines, view models and observed numeric routes for [inspection](advanced.md#inspect-metadata).
+- **`includeMetadata`** defaults to `false`. Set to `true` to include timelines and ViewModel properties for [inspection](advanced.md#inspect-metadata).
 
 Both keys are optional. Unknown keys and invalid values fail the build.
 

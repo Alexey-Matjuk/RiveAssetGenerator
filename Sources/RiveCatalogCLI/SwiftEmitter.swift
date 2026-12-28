@@ -14,11 +14,7 @@ enum SwiftEmitter {
                   "    struct Artboard: Sendable {", "        let name: String", "        let size: CGSize", "        let timelines: [Timeline]",
                   "        let viewModelIndex: Int?", "        let machines: [StateMachine]",
                   "        var stateMachines: [String] { machines.map(\\.name) }", "    }", "",
-                  "    struct StateMachine: Sendable {", "        let name: String", "        let numericRoutes: [NumericRoute]", "    }", "",
-                  "    struct NumericRoute: Sendable {", "        let layer: String", "        let layerIndex: Int", "        let sourceState: Int",
-                  "        let destinationState: Int", "        let timelineIndex: Int", "        let value: Double",
-                  "        let numberBindingPath: [Int]?", "        let triggerBindingPaths: [[Int]]",
-                  "        let numberPropertyName: String?", "        let triggerPropertyNames: [String?]", "    }", "",
+                  "    struct StateMachine: Sendable {", "        let name: String", "    }", "",
                   "    struct ViewModel: Sendable {", "        let name: String", "        let properties: [Property]", "    }", "",
                   "    struct Property: Sendable {", "        let name: String", "        let type: String", "    }", "",
                   "    struct Metadata: Sendable {", "        let artboards: [Artboard]",
@@ -26,34 +22,15 @@ enum SwiftEmitter {
                   "    var metadata: Metadata {", "        switch self {"]
         lines += entries.enumerated().map { "        case .`\($0.element.identifier)`: Self.__riveMetadata_\($0.offset)" }
         lines += ["        }", "    }", "", "    var size: CGSize { metadata.artboards[0].size }", ""]
-        var helpers: [String] = []
         for (index, entry) in entries.enumerated() {
             lines += ["    private static let __riveMetadata_\(index): Metadata =", "        .init(artboards: ["]
-            for (boardIndex, board) in entry.metadata.artboards.enumerated() {
+            for board in entry.metadata.artboards {
                 lines.append("            .init(name: \(literal(board.name)), size: CGSize(width: \(board.width), height: \(board.height)), timelines: [")
                 lines += board.timelines.map { timeline in
                     "                .init(name: \(literal(timeline.name)), frames: \(timeline.frames), fps: \(timeline.fps), speed: \(timeline.speed), loopMode: \(timeline.loopMode.rawValue), workStart: \(optional(timeline.workStart)), workEnd: \(optional(timeline.workEnd)), duration: \(timeline.duration)),"
                 }
                 lines.append("            ], viewModelIndex: \(optional(board.viewModelIndex)), machines: [")
-                for (machineIndex, machine) in board.stateMachines.enumerated() {
-                    let prefix = "__riveMetadata_Routes_\(index)_\(boardIndex)_\(machineIndex)"
-                    let routes = machine.numericRoutes.map(route)
-                    if routes.count > 24 {
-                        // Large master machines can exceed Swift's expression type-check budget.
-                        let chunks = stride(from: 0, to: routes.count, by: 24).enumerated().map { part, start in
-                            let name = "\(prefix)_\(part)"
-                            helpers += ["    private static let \(name): [NumericRoute] = ["]
-                            helpers += routes[start..<min(start + 24, routes.count)].map { "        \($0)," }
-                            helpers += ["    ]", ""]
-                            return "Self.\(name)"
-                        }
-                        lines.append("                .init(name: \(literal(machine.name)), numericRoutes: [\(chunks.joined(separator: ", "))].flatMap { $0 }),")
-                    } else {
-                        lines.append("                .init(name: \(literal(machine.name)), numericRoutes: [")
-                        lines += routes.map { "                    \($0)," }
-                        lines.append("                ]),")
-                    }
-                }
+                lines += board.stateMachines.map { "                .init(name: \(literal($0.name)))," }
                 lines.append("            ]),")
             }
             lines.append("        ], includesMetadata: \(entry.includesMetadata), viewModels: [")
@@ -64,14 +41,7 @@ enum SwiftEmitter {
             }
             lines += ["        ])", ""]
         }
-        return (lines + helpers + ["}"] + SwiftSelectionEmitter.references(entries) + SwiftBundleEmitter.emit(entries, mode: bundleMode, candidates: resourceCandidates)).joined(separator: "\n")
-    }
-
-    private static func route(_ route: RiveFileMetadata.NumericRoute) -> String {
-        let name = route.numberPropertyName.map(literal) ?? "nil"
-        let triggers = route.triggerPropertyNames
-            .map { $0.map(literal) ?? "nil" }.joined(separator: ", ")
-        return ".init(layer: \(literal(route.layer)), layerIndex: \(route.layerIndex), sourceState: \(route.sourceState), destinationState: \(route.destinationState), timelineIndex: \(route.timelineIndex), value: \(route.value), numberBindingPath: \(optional(route.numberBindingPath)), triggerBindingPaths: \(route.triggerBindingPaths), numberPropertyName: \(name), triggerPropertyNames: [\(triggers)])"
+        return (lines + ["}"] + SwiftSelectionEmitter.references(entries) + SwiftBundleEmitter.emit(entries, mode: bundleMode, candidates: resourceCandidates)).joined(separator: "\n")
     }
 
     private static func optional<T>(_ value: T?) -> String { value.map { String(describing: $0) } ?? "nil" }

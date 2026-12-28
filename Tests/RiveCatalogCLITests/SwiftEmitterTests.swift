@@ -65,7 +65,7 @@ struct SwiftEmitterTests {
             .init(name: "Other", width: 50, height: 60),
         ], unknownObjectTypes: [], viewModels: []), includesMetadata: true)
         let source = SwiftEmitter.emit([entry])
-        #expect(source.components(separatedBy: ".init(name: \"Main\", numericRoutes: [").count == 3)
+        #expect(source.components(separatedBy: ".init(name: \"Main\"),").count == 3)
         #expect(source.contains("CGSize(width: 30.0, height: 40.0)"))
         #expect(source.contains("CGSize(width: 50.0, height: 60.0)"))
         #expect(source.contains("@available(*, unavailable, message: \"Duplicate artboard name Other in duplicate.riv; use the metadata inventory instead.\")"))
@@ -73,29 +73,22 @@ struct SwiftEmitterTests {
     }
 
     @Test func generatedSwiftIncludesReadOnlyMachineAndViewModelInventory() {
-        let route = RiveFileMetadata.NumericRoute(layer: "Layer", layerIndex: 0, sourceState: 1,
-            destinationState: 3, timelineIndex: 0, value: 17, numberBindingPath: [0, 0],
-            triggerBindingPaths: [[0, 1]], numberPropertyName: "level", triggerPropertyNames: ["apply"])
-        let entry = RiveCatalogEntry(resource: "panel", identifier: "panel",
+        let timeline = RiveFileMetadata.Timeline(name: "Move", frames: 48, fps: 24,
+            speed: 1, loopMode: .loop, workStart: nil, workEnd: nil)
+        let entry = RiveCatalogEntry(resource: "opening_panel", identifier: "openingPanel",
             metadata: .init(majorVersion: 7, minorVersion: 4, artboards: [
-                .init(name: "Panel", width: 10, height: 20, viewModelIndex: 0,
-                    stateMachines: [.init(name: "Main", numericRoutes: [route])])
+                .init(name: "Panel", width: 320, height: 540, viewModelIndex: 0, timelines: [timeline],
+                    stateMachines: [.init(name: "Main")])
             ], unknownObjectTypes: [], viewModels: [
-                .init(name: "Controls", properties: [.init(name: "level", type: "ViewModelPropertyNumber"),
-                    .init(name: "apply", type: "ViewModelPropertyTrigger")])
+                .init(name: "Controls", properties: [.init(name: "level", type: "ViewModelPropertyNumber")])
             ]), includesMetadata: true)
         let source = SwiftEmitter.emit([entry])
-        #expect(source.contains("let viewModels: [ViewModel]"))
-        #expect(source.contains("let numericRoutes: [NumericRoute]"))
-        #expect(source.contains("var stateMachines: [String]"))
-        #expect(source.contains("numberBindingPath: [0, 0]"))
-        #expect(source.contains("triggerBindingPaths: [[0, 1]]"))
-        #expect(source.contains("numberPropertyName: \"level\", triggerPropertyNames: [\"apply\"]"))
-        #expect(source.contains("name: \"level\", type: \"ViewModelPropertyNumber\""))
-        #expect(!source.contains("func execute"))
-        #expect(!source.contains("numericCommand"))
-        #expect(!source.contains("struct Phase"))
-        #expect(!source.contains("let selection:"))
+        #expect(source.contains(".init(name: \"Main\"),"))
+        #expect(source.contains(".init(name: \"level\", type: \"ViewModelPropertyNumber\")"))
+        #expect(source.contains("duration: 2.0"))
+        #expect(source.contains("viewModelIndex: 0"))
+        #expect(!source.contains("numericRoutes"))
+        #expect(!source.contains("NumericRoute"))
     }
 
     @Test func bundleSelectionReusesNativeSDKWithoutChangingMetadata() {

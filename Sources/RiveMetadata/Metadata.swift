@@ -48,24 +48,6 @@ public struct RiveFileMetadata: Codable, Equatable, Sendable {
 
     public struct StateMachine: Codable, Equatable, Sendable {
         public var name: String
-        /// Direct numerical equality conditions into animation states. This is
-        /// not a full state-machine interpreter (e.g. blend trees are not routes).
-        public var numericRoutes: [NumericRoute] = []
-    }
-
-    public struct NumericRoute: Codable, Equatable, Sendable {
-        public let layer: String
-        public let layerIndex: Int
-        public let sourceState: Int
-        public let destinationState: Int
-        public let timelineIndex: Int
-        public let value: Double
-        public let numberBindingPath: [Int]?
-        public let triggerBindingPaths: [[Int]]
-        /// Optional direct root property name. Raw index paths stay authoritative.
-        public var numberPropertyName: String?
-        /// Positionally aligned with triggerBindingPaths; unresolved names are nil.
-        public let triggerPropertyNames: [String?]
     }
 
     public struct ViewModel: Codable, Equatable, Sendable {

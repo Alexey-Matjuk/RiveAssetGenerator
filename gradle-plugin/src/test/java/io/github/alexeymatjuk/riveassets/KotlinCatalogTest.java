@@ -26,10 +26,7 @@ public class KotlinCatalogTest {
                 "artboards":[{"name":"Fly","width":600,"height":540,"viewModelIndex":0,
                   "timelines":[{"name":"Flight","frames":48,"fps":24,"speed":1,"loopMode":1,
                     "workStart":0,"workEnd":48,"duration":2}],
-                  "stateMachines":[{"name":"Launch","numericRoutes":[{"layer":"Main","layerIndex":0,
-                    "sourceState":1,"destinationState":3,"timelineIndex":0,"value":5,
-                    "numberBindingPath":[0,0],"triggerBindingPaths":[[0,1]],
-                    "numberPropertyName":"target","triggerPropertyNames":["go"]}]}]}],
+                  "stateMachines":[{"name":"Launch"}]}],
                 "viewModels":[{"name":"Controls","properties":[{"name":"target","type":"ViewModelPropertyNumber"}]}]
               },
               "includesMetadata":true
@@ -43,15 +40,16 @@ public class KotlinCatalogTest {
         assertFalse(source.contains("RivePhase"));
         assertFalse(source.contains("val selection:"));
         assertTrue(source.contains("val includesMetadata: Boolean"));
-        assertTrue(source.contains("RiveNumericRoute(\"Main\", 0, 1, 3, 0, 5.0"));
-        assertTrue(source.contains("val numberPropertyName: String?"));
-        assertTrue(source.contains("val triggerPropertyNames: List<String?>"));
-        assertTrue(source.contains("listOf(0, 0), listOf(listOf(0, 1)), \"target\", listOf(\"go\")"));
+        assertTrue(source.contains("RiveStateMachine(\"Launch\")"));
+        assertTrue(source.contains("RiveProperty(\"target\", \"ViewModelPropertyNumber\")"));
+        assertFalse(source.contains("RiveNumericRoute"));
+        assertFalse(source.contains("numericRoutes"));
+
     }
 
     @Test public void coreMetadataStillProvidesScopedPaths() {
         var source = KotlinCatalog.render("test.assets", List.of(coreAsset()));
-        assertTrue(source.contains("RiveArtboard(\"Panel\", 320.0, 540.0, null, emptyList(), listOf(RiveStateMachine(\"Main\", emptyList())))"));
+        assertTrue(source.contains("RiveArtboard(\"Panel\", 320.0, 540.0, null, emptyList(), listOf(RiveStateMachine(\"Main\")))"));
         assertTrue(source.contains("RiveAsset(\"sample\", \"sample\""));
         assertTrue(source.contains("object Main : RivePath"));
         assertTrue(source.contains(", false)"));
@@ -88,32 +86,11 @@ public class KotlinCatalogTest {
         assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset)));
     }
 
-    @Test public void resolvedTriggerNamesMustBePresentAndAlignWithRawPaths() {
-        var asset = coreAsset();
-        var route = new java.util.HashMap<String,Object>(Map.of(
-            "layer", "Main", "layerIndex", 0, "sourceState", 1, "destinationState", 3,
-            "timelineIndex", 0, "value", 5, "numberBindingPath", List.of(0, 0),
-            "triggerBindingPaths", List.of(List.of(0, 1), List.of(1, 2))));
-        asset.put("metadata", Map.of("majorVersion", 7, "minorVersion", 4,
-            "artboards", List.of(Map.of("name", "Panel", "width", 320, "height", 540,
-                "timelines", List.of(), "stateMachines", List.of(Map.of("name", "Main", "numericRoutes", List.of(route))))),
-            "unknownObjectTypes", List.of(), "viewModels", List.of()));
-        asset.put("includesMetadata", true);
-        assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset)));
-        route.put("triggerPropertyNames", List.of("go"));
-        assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset)));
-        route.put("triggerPropertyNames", java.util.Arrays.asList("go", null));
-        var source = KotlinCatalog.render("test.assets", List.of(asset));
-        assertTrue(source.contains("listOf(0, 0), listOf(listOf(0, 1), listOf(1, 2)), null, listOf(\"go\", null)"));
-        route.put("triggerPropertyNames", List.of("go", 42));
-        assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset)));
-    }
-
     private static java.util.HashMap<String,Object> coreAsset() {
         return new java.util.HashMap<>(Map.of("resource", "sample", "identifier", "sample", "includesMetadata", false,
             "metadata", Map.of("majorVersion", 7, "minorVersion", 4,
                 "artboards", List.of(Map.of("name", "Panel", "width", 320, "height", 540,
-                    "timelines", List.of(), "stateMachines", List.of(Map.of("name", "Main", "numericRoutes", List.of())))),
+                    "timelines", List.of(), "stateMachines", List.of(Map.of("name", "Main")))),
                 "unknownObjectTypes", List.of(), "viewModels", List.of())));
     }
 

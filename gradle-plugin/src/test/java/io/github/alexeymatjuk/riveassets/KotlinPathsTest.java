@@ -147,7 +147,7 @@ public class KotlinPathsTest {
     private static Map<String,Object> board(String name, String... machines) {
         return Map.of("name", name, "width", 600, "height", 540, "timelines", List.of(),
             "stateMachines", java.util.Arrays.stream(machines)
-                .map(machine -> Map.of("name", machine, "numericRoutes", List.of())).toList());
+                .map(machine -> Map.of("name", machine)).toList());
     }
 
     private static long occurrences(String text, String value) {

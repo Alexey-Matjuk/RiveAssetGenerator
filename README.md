@@ -8,7 +8,7 @@
 
 Use Rive animations like typed resources. Generate Swift and Kotlin file,
 artboard and state-machine paths at build time instead of passing strings.
-Optional metadata exposes timeline and binding details.
+Optional metadata exposes timeline and ViewModel details.
 
 ## Setup
 

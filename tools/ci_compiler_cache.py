@@ -42,7 +42,7 @@ def capture(*command):
 
 
 def cache_key(host, config, sdk, sdk_checksum, repo=REPO):
-    # Git tree entries cover the Runtime gitlink, bridge, headers, overlay and
+    # Git tree entries cover the Runtime gitlink, bridge, headers and
     # build settings, but not unrelated Swift source changes.
     source = capture("git", "-C", str(repo), "ls-tree", "-r", "HEAD",
                      "Package.swift", "Sources/RiveRuntimeC")

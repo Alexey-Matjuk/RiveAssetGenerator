@@ -20,6 +20,7 @@ struct MetadataTests {
         #expect(metadata.artboards[0].timelines[0].workStart == 15)
         #expect(metadata.artboards[0].timelines[0].duration == 2)
         #expect(metadata.artboards[1].timelines[0].duration == 3)
+        #expect(metadata.artboards[1].stateMachines.isEmpty) // No synthesized default machine.
     }
 
     @Test func artboardDimensionsAreRequiredAndZeroIsValid() throws {
@@ -58,132 +59,50 @@ struct MetadataTests {
         #expect(throws: RiveMetadataError.self) { try RiveMetadataReader().read(fixture.data.dropLast(3)) }
     }
 
-    @Test func inventoriesOnlyDirectNumericEqualityRoutes() throws {
-        var fixture = Fixture()
-        fixture.artboard("Panel", width: 10, height: 20)
-        fixture.timeline("Move", fps: 24, frames: 24, loop: 0)
-        fixture.machine("Main")
-        fixture.object(57, [(138, .text("input layer"))])
-        fixture.object(63, []) // entry state id 0
-        fixture.object(62, []) // any state id 1
-        fixture.object(65, [(151, .int(3))])
-        fixture.object(482, [(650, .int(0))]) // equality
-        fixture.object(484, [(652, .number(17))])
-        fixture.object(65, [(151, .int(3))])
-        fixture.object(482, [(650, .int(2))]) // non-equality threshold
-        fixture.object(484, [(652, .number(20))])
-        fixture.object(64, []) // exit state id 2
-        fixture.object(61, [(149, .int(0))]) // animation state id 3
-        fixture.machine("Second machine")
-        let metadata = try RiveMetadataReader().read(fixture.data)
-        let routes = metadata.artboards[0].stateMachines[0].numericRoutes
-        #expect(routes.map(\.value) == [17])
-        #expect(routes.first?.timelineIndex == 0)
-        #expect(routes.first?.layer == "input layer")
-        #expect(routes.first?.numberPropertyName == nil)
-        #expect(routes.first?.triggerPropertyNames == [])
-    }
-
-    @Test func resolvesOnlyDirectUnambiguousNamedBindingsAndPreservesRawPaths() throws {
-        var fixture = Fixture()
-        fixture.object(435, [(557, .text("Controls"))])
-        fixture.object(431, [(557, .text("level"))]) // 0
-        fixture.object(502, [(557, .text("apply"))]) // 1
-        fixture.object(431, [(557, .text("duplicate"))]) // 2
-        fixture.object(502, [(557, .text("duplicate"))]) // 3
-        fixture.object(431, [(557, .text("nested/name"))]) // 4
-        fixture.object(431, [(557, .text(""))]) // 5
-        fixture.object(435, [(557, .text("Other model"))])
-        fixture.object(431, [(557, .text("other"))])
-        fixture.object(1, [(4, .text("Panel")), (7, .number(10)), (8, .number(20)), (583, .int(0))])
-        fixture.timeline("Animate", fps: 24, frames: 24, loop: 0)
-        fixture.machine("Main")
-        fixture.object(57, [(138, .text("Layer"))])
-        fixture.object(63, [])
-        fixture.object(62, [])
-        let invalidPaths: [[UInt8]] = [[0, 99], [1, 0], [0, 0, 1], [0, 1], [0, 2], [0, 4], [0, 5]]
-        let paths = [[UInt8]([0, 0])] + invalidPaths + [[0, 0]]
-        for (index, path) in paths.enumerated() {
-            fixture.object(65, [(151, .int(3))])
-            fixture.object(482, [(650, .int(0))])
-            fixture.object(473, [])
-            fixture.object(447, [(586, .int(636)), (587, .int(index == paths.count - 1 ? 16 : 0)), (588, .bytes(path))])
-            fixture.object(479, [])
-            fixture.object(484, [(652, .number(Float(index)))])
-            // A valid trigger and an invalid/nested trigger preserve alignment.
-            for triggerPath: [UInt8] in [[0, 1], [0, 1, 0]] {
-                fixture.object(482, [(650, .int(1))])
-                fixture.object(503, [])
-                fixture.object(447, [(586, .int(686)), (588, .bytes(triggerPath))])
-                fixture.object(479, [])
-                fixture.object(505, [])
-            }
-        }
-        fixture.object(64, [])
-        fixture.object(61, [(149, .int(0))])
-        let metadata = try RiveMetadataReader().read(fixture.data)
-        let routes = metadata.artboards[0].stateMachines[0].numericRoutes
-        #expect(routes.count == paths.count)
-        #expect(routes.map(\.numberBindingPath) == paths.map { $0.map(Int.init) })
-        #expect(routes.allSatisfy { $0.triggerBindingPaths == [[0, 1], [0, 1, 0]] })
-        // JSON is the shared Swift/Kotlin contract.
-        let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(routes)) as? [[String: Any]])
-        #expect(json[0]["numberPropertyName"] as? String == "level")
-        #expect(json.dropFirst().allSatisfy { $0["numberPropertyName"] == nil })
-        let triggers = try #require(json.first?["triggerPropertyNames"] as? [Any])
-        #expect(triggers.count == 2)
-        #expect(triggers[0] as? String == "apply")
-        #expect(triggers[1] is NSNull)
-    }
-
-    @Test func bindingObserverPreservesFullWidthAndAuthoredPresence() throws {
-        func routedFixture(path: [UInt8], converter: Int? = nil) -> Fixture {
-            var fixture = Fixture()
-            fixture.object(435, [(557, .text("Controls"))])
-            fixture.object(431, [(557, .text("level"))])
-            fixture.object(1, [(4, .text("Panel")), (7, .number(10)), (8, .number(20)), (583, .int(0))])
-            fixture.timeline("Move", fps: 24, frames: 24, loop: 0)
-            fixture.machine("Main")
-            fixture.object(57, [(138, .text("Layer"))])
-            fixture.object(63, [])
-            fixture.object(62, [])
-            fixture.object(65, [(151, .int(3))])
-            fixture.object(482, [(650, .int(0))])
-            fixture.object(473, [])
+    @Test func stockViewModelInventoryDoesNotInterpretBindingPaths() throws {
+        func fixture(path: [UInt8], converter: Int? = nil) -> Fixture {
+            var f = Fixture()
+            f.object(435, [(557, .text("Controls"))])
+            f.object(431, [(557, .text("level"))])
+            f.object(502, [(557, .text("apply"))])
+            f.object(1, [(4, .text("Panel")), (7, .number(10)), (8, .number(20)), (583, .int(0))])
+            f.timeline("Animate", fps: 24, frames: 24, loop: 0)
+            f.machine("Main")
+            f.object(57, [(138, .text("Layer"))])
+            f.object(63, [])
+            f.object(62, [])
+            f.object(65, [(151, .int(3))])
+            f.object(482, [(650, .int(0))])
+            f.object(473, [])
             var fields: [(Int, Fixture.Field)] = [(586, .int(636)), (588, .bytes(path))]
             if let converter { fields.append((660, .int(converter))) }
-            fixture.object(447, fields)
-            fixture.object(479, [])
-            fixture.object(484, [(652, .number(17))])
-            fixture.object(64, [])
-            fixture.object(61, [(149, .int(0))])
-            return fixture
+            f.object(447, fields)
+            f.object(479, [])
+            f.object(484, [(652, .number(17))])
+            f.object(64, [])
+            f.object(61, [(149, .int(0))])
+            return f
         }
         let reader = try RiveMetadataReader()
-        func route(_ fixture: Fixture) throws -> RiveFileMetadata.NumericRoute {
-            try #require(reader.read(fixture.data).artboards.first?.stateMachines.first?.numericRoutes.first)
+        let ordinary = try reader.read(fixture(path: [0, 0]).data)
+        #expect(ordinary.artboards[0].viewModelIndex == 0)
+        #expect(ordinary.artboards[0].stateMachines.map(\.name) == ["Main"])
+        #expect(ordinary.viewModels.map(\.name) == ["Controls"])
+        #expect(ordinary.viewModels[0].properties.map(\.name) == ["level", "apply"])
+        #expect(ordinary.viewModels[0].properties.map(\.type) == ["ViewModelPropertyNumber", "ViewModelPropertyTrigger"])
+        // The stock typed reader owns binding decoding. These internal paths
+        // (wide, empty, converter and malformed inner varint) are not catalog
+        // metadata and must not produce guessed names or commands.
+        for path in [[UInt8]([0, 0x80, 0x80, 0x80, 0x80, 0x10]), [], [0, 0x80]] {
+            #expect(try reader.read(fixture(path: path).data) == ordinary)
         }
-        let valid = try route(routedFixture(path: [0, 0]))
-        #expect(valid.numberPropertyName == "level")
-        // Runtime's internal path IDs are uint32_t. Catalog inventory must
-        // not truncate an authored 64-bit index to a different named property.
-        let wide = try route(routedFixture(path: [0, 0x80, 0x80, 0x80, 0x80, 0x10]))
-        #expect(wide.numberBindingPath == [0, 4_294_967_296])
-        #expect(wide.numberPropertyName == nil)
-        let explicitlyEmpty = try route(routedFixture(path: []))
-        #expect(explicitlyEmpty.numberBindingPath == [])
-        #expect(explicitlyEmpty.numberPropertyName == nil)
-        let explicitConverter = try route(routedFixture(path: [0, 0], converter: Int(UInt32.max)))
-        #expect(explicitConverter.numberBindingPath == [0, 0])
-        #expect(explicitConverter.numberPropertyName == nil)
-        // A malformed final varint used to collapse to 0 in the runtime's
-        // internal path vector, falsely naming "level". Reject it instead.
-        #expect(throws: RiveMetadataError.self) {
-            try reader.read(routedFixture(path: [0, 0x80]).data)
-        }
+        #expect(try reader.read(fixture(path: [0, 0], converter: Int(UInt32.max)).data) == ordinary)
+        let machineJSON = try #require(JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(ordinary.artboards[0].stateMachines[0])) as? [String: Any])
+        #expect(Set(machineJSON.keys) == ["name"])
     }
 
-    @Test func officialUnsetWorkAreaAndStateIDsAreNotGuessed() throws {
+    @Test func officialUnsetWorkAreaDefaults() throws {
         let reader = try RiveMetadataReader()
         var workArea = Fixture()
         workArea.artboard("Panel", width: 10, height: 20)
@@ -198,51 +117,22 @@ struct MetadataTests {
                                     (60, .int(Int(UInt32.max) + 1)), (62, .int(1))])
         #expect(throws: RiveMetadataError.self) { try reader.read(invalidWorkArea.data) }
 
-        func machineWithUnsetIDs(missingTimeline: Bool) -> Fixture {
-            var fixture = Fixture()
-            fixture.artboard("Panel", width: 10, height: 20)
-            fixture.timeline("Move", fps: 24, frames: 24, loop: 0)
-            fixture.machine("Main")
-            fixture.object(57, [(138, .text("Layer"))])
-            // Animation state at index zero, so the omitted transition target
-            // must not be guessed to mean this state.
-            fixture.object(61, missingTimeline ? [] : [(149, .int(0))])
-            fixture.object(63, [])
-            fixture.object(65, missingTimeline ? [(151, .int(0))] : [])
-            fixture.object(482, [(650, .int(0))])
-            fixture.object(484, [(652, .number(17))])
-            return fixture
-        }
-        let absentDestination = try reader.read(machineWithUnsetIDs(missingTimeline: false).data)
-        #expect(absentDestination.artboards[0].stateMachines[0].numericRoutes.isEmpty)
-        let absentTimeline = try reader.read(machineWithUnsetIDs(missingTimeline: true).data)
-        #expect(absentTimeline.artboards[0].stateMachines[0].numericRoutes.isEmpty)
-
-        var invalidTimeline = Fixture()
-        invalidTimeline.artboard("Panel", width: 10, height: 20)
-        invalidTimeline.timeline("Move", fps: 24, frames: 24, loop: 0)
-        invalidTimeline.machine("Main")
-        invalidTimeline.object(57, [(138, .text("Layer"))])
-        invalidTimeline.object(61, [(149, .int(99))])
-        invalidTimeline.object(63, [])
-        invalidTimeline.object(65, [(151, .int(0))])
-        invalidTimeline.object(482, [(650, .int(0))])
-        invalidTimeline.object(484, [(652, .number(17))])
-        #expect(throws: RiveMetadataError.self) { try reader.read(invalidTimeline.data) }
     }
 
-    @Test func rejectsDuplicateAuthoredFieldsAndHeaderProperties() throws {
+    @Test func usesStockDuplicateSemanticsAndRejectsInvalidVersionAndNames() throws {
         let reader = try RiveMetadataReader()
         var duplicateProperty = Fixture()
         duplicateProperty.object(1, [(4, .text("Panel")), (7, .number(10)), (7, .number(20)), (8, .number(20))])
-        #expect(throws: RiveMetadataError.self) { try reader.read(duplicateProperty.data) }
+        // The official runtime applies the last value; no stronger forked
+        // duplicate-key validation is claimed.
+        #expect(try reader.read(duplicateProperty.data).artboards[0].width == 20)
 
         var ordinary = Fixture()
         ordinary.artboard("Panel", width: 10, height: 20)
         // Two identical property keys (9999) in the header ToC.
         var duplicateHeader = Data([82, 73, 86, 69, 7, 4, 0, 0x8f, 0x4e, 0x8f, 0x4e, 0, 5, 0, 0, 0])
         duplicateHeader.append(ordinary.data.dropFirst(8))
-        #expect(throws: RiveMetadataError.self) { try reader.read(duplicateHeader) }
+        #expect(try reader.read(duplicateHeader).artboards[0].width == 10)
 
         var wrongMajor = ordinary.data
         wrongMajor[4] = 6
@@ -286,7 +176,9 @@ struct MetadataTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         var fixture = Fixture()
-        fixture.artboard("Panel", width: 10, height: 20)
+        fixture.object(435, [(557, .text("Controls"))])
+        fixture.object(431, [(557, .text("level"))])
+        fixture.object(1, [(4, .text("Panel")), (7, .number(10)), (8, .number(20)), (583, .int(0))])
         fixture.timeline("Open", fps: 24, frames: 48, loop: 1)
         fixture.machine("Main")
         let files = try ["opening_panel.riv", "welcome-panel.riv"].map { name in
@@ -299,6 +191,8 @@ struct MetadataTests {
         #expect(core[0].metadata.artboards[0].width == 10)
         #expect(core[0].metadata.artboards[0].stateMachines.map(\.name) == ["Main"])
         #expect(core[0].metadata.artboards[0].timelines.isEmpty)
+        #expect(core[0].metadata.artboards[0].viewModelIndex == nil)
+        #expect(core[0].metadata.viewModels.isEmpty)
         let coreJSON = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(core)) as? [[String: Any]])
         #expect(coreJSON[0]["includesMetadata"] as? Bool == false)
 
@@ -308,6 +202,8 @@ struct MetadataTests {
         #expect(full[0].identifier == "welcomePanel")
         #expect(full[1].identifier == "welcomePanel_2")
         #expect(full[0].metadata.artboards[0].timelines.first?.duration == 2)
+        #expect(full[0].metadata.artboards[0].viewModelIndex == 0)
+        #expect(full[0].metadata.viewModels[0].properties[0].type == "ViewModelPropertyNumber")
         let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(custom)) as? [String: Any])
         #expect(json["aliases"] as? [String: String] == ["opening_panel": "welcomePanel"])
         #expect(json["includeMetadata"] as? Bool == true)
