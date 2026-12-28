@@ -15,8 +15,10 @@ or initialize an existing checkout with `git submodule update --init`.
 resource discovery, and Gradle tests. [Distribution checks](../tools/check-distribution.sh)
 build and stage a local-only host executable, then test an actual binary SwiftPM
 consumer and a local Maven publication. The script prints the kit and Maven
-directory paths; reuse them with the `local` mode. Both scripts accept
-`--offline` for cached Gradle dependencies and `--help` for usage.
+directory paths; reuse them with the `local` mode. Local checks use the
+verified host archive directly; `remote` exercises the published HTTPS
+artifact index and Maven registry. Both scripts accept `--offline` for cached
+Gradle dependencies and `--help` for usage.
 Add `--android` to the distribution check to include Android compilation and
 APK resource packaging (Android SDK 36 required).
 

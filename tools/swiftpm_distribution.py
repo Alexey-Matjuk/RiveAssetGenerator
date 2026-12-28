@@ -234,8 +234,9 @@ def build_distribution(repo, archives, output, version, test_host=None):
     (package / "README.md").write_text("# RiveAssetGenerator\n\n"
         f"SwiftPM binary distribution `{version}`. [Source]({PUBLIC_REPOSITORY}/tree/{source['sourceCommit']}).\n\n"
         "Attach `RiveCatalogPlugin` to the consuming target. The host tool is downloaded from the "
-        "release and is not linked into the app. [Usage and development]("
-        f"{PUBLIC_REPOSITORY}/tree/main).\n\n"
+        "release and is not linked into the app.\n\n"
+        f"[Quick start]({PUBLIC_REPOSITORY}/blob/{source['sourceCommit']}/README.md#setup) · "
+        f"[Development & releases]({PUBLIC_REPOSITORY}/blob/{source['sourceCommit']}/docs/development.md)\n\n"
         "[MIT](LICENSE) · [Rive/Skia notices](LICENSE.Rive) · [Linux static SDK notices](LICENSE.StaticSDK)\n")
     print(index_file.name, index_digest)
     print("Source", source["sourceCommit"], "runtime", source["runtimeCommit"])
