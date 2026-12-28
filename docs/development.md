@@ -55,22 +55,23 @@ Source history stays on `main`. A release has two immutable references:
 `source/<version>` for the reviewed source commit and `<version>` for a
 small SwiftPM package commit. Host binaries are release archives, not Git files.
 
-1. Choose an unused semantic version and run the read-only
-   [release-artifacts workflow](../.github/workflows/release-artifacts.yml)
-   on reviewed main. All three host architectures must pass.
-2. Keep immutable releases enabled and the `main` and `source/*` protections
-   active. As the repository owner, manually run the separate
-   [publish-release workflow](../.github/workflows/publish-release.yml) on
-   `main`, supplying the unused version, successful preparation run ID, and
-   exact reviewed source SHA. It verifies the downloaded kit, uploads the
-   eight staged assets to a draft at the exact thin commit, creates the
-   protected source tag, publishes once, and checks both exact tags, immutable
-   assets, and signed attestations. A temporary release branch is removed
-   only after the immutable stable tag points to that same commit. It never rebuilds the
-   host tools or uses a personal token. No publication occurs automatically.
-   If publication is interrupted, inspect the recorded draft, temporary branch,
-   and tags before taking any further action; a second dispatch refuses any
-   existing refs/releases rather than replacing or resuming them.
+1. Keep immutable releases enabled and the `main` and `source/*` protections
+   active. As the repository owner, manually run
+   [Build and Publish Release](../.github/workflows/build-and-publish-release.yml)
+   on `main` with an unused stable version. All three host builds must pass
+   before the exact assembled kit can be published. No publication is
+   triggered by ordinary CI, and no Mac or personal token is required.
+2. To prepare and publish separately, run
+   [Build Release Artifacts](../.github/workflows/release-artifacts.yml), then
+   [Publish Release](../.github/workflows/publish-release.yml) with that
+   successful build's version, run ID, and exact reviewed source SHA.
+   Both publication paths verify the same kit, upload all eight assets to a
+   draft at the exact thin commit, create the protected source tag, publish
+   once, verify the immutable release and signed attestations, and remove the
+   temporary release branch only after the stable tag is confirmed.
+   If a combined run fails before creating any release refs or draft, rerun
+   failed jobs. If publication was interrupted after creating refs or a draft,
+   inspect them first; the publisher refuses to replace existing refs/releases.
 3. To publish Maven separately, download the verified kit, verify
    `RELEASE.json`, `MAVEN-SHA256SUMS`, and source commit/tree, and verify
    `io.github.alexey-matjuk` in the

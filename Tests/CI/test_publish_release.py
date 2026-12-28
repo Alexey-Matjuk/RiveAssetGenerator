@@ -4,6 +4,7 @@ from contextlib import redirect_stdout
 from io import BytesIO, StringIO
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
@@ -142,6 +143,59 @@ class PublishTests(unittest.TestCase):
             publisher.validate_run(bad, RUN_ID, SOURCE, VERSION)
         self.assertTrue(all(method == "GET" for method, _ in api.calls + bad.calls))
 
+    def test_combined_inputs_are_private_and_bound_to_current_run(self):
+        standalone = {"GITHUB_WORKFLOW_SHA": SOURCE, "GITHUB_WORKFLOW_REF":
+                      f"{publisher.REPOSITORY}/{publisher.PUBLISH_WORKFLOW}@refs/heads/main", "GITHUB_RUN_ID": str(RUN_ID)}
+        combined = {**standalone, "GITHUB_WORKFLOW_REF": f"{publisher.REPOSITORY}/{publisher.COMBINED_WORKFLOW}@refs/heads/main"}
+        for env, wanted in ((standalone, publisher.PUBLISH_WORKFLOW), (combined, publisher.COMBINED_WORKFLOW)):
+            self.assertEqual(publisher.trusted_caller(env, SOURCE), wanted)
+        for update in ({"GITHUB_WORKFLOW_REF": "other/workflow@refs/heads/main"}, {"GITHUB_WORKFLOW_SHA": DIST}):
+            with self.assertRaises(ValueError):
+                publisher.trusted_caller({**combined, **update}, SOURCE)
+        self.assertIsNone(publisher.same_run_artifact(standalone, publisher.PUBLISH_WORKFLOW, SOURCE, RUN_ID, DIST, "", ""))
+        with self.assertRaisesRegex(ValueError, "private"):
+            publisher.same_run_artifact(standalone, publisher.PUBLISH_WORKFLOW, SOURCE, RUN_ID, SOURCE, "9", "d" * 64)
+        self.assertEqual(publisher.same_run_artifact(combined, publisher.COMBINED_WORKFLOW, SOURCE, RUN_ID, SOURCE, "9", "d" * 64),
+                         (9, "sha256:" + "d" * 64))
+        for run, source, artifact_id, digest in ((RUN_ID + 1, SOURCE, "9", "d" * 64), (RUN_ID, DIST, "9", "d" * 64),
+                                                  (RUN_ID, SOURCE, "", "d" * 64), (RUN_ID, SOURCE, "9", "bad"),
+                                                  (RUN_ID, SOURCE, "9;bad", "d" * 64)):
+            with self.subTest(run=run, source=source, artifact_id=artifact_id, digest=digest), self.assertRaises(ValueError):
+                publisher.same_run_artifact(combined, publisher.COMBINED_WORKFLOW, SOURCE, run, source, artifact_id, digest)
+
+    def test_combined_run_checks_exact_assembly_artifact_and_does_not_weaken_recovery(self):
+        def combined_api():
+            api = FakeGitHub()
+            api.responses["/actions/workflows/build-and-publish-release.yml"] = {"id": 18, "path": publisher.COMBINED_WORKFLOW}
+            api.responses[f"/actions/runs/{RUN_ID}"].update(workflow_id=18, path=publisher.COMBINED_WORKFLOW,
+                    status="in_progress", conclusion=None, actor={"login": publisher.OWNER}, triggering_actor={"login": publisher.OWNER})
+            return api
+        digest = "sha256:" + "d" * 64
+        api = combined_api()
+        self.assertEqual(publisher.validate_combined_run(api, RUN_ID, SOURCE, VERSION, 9, digest)["id"], 9)
+        self.assertNotIn(("GET", f"/actions/runs/{RUN_ID}/artifacts?per_page=100"), api.calls)
+        with self.assertRaises(ValueError):
+            publisher.validate_run(api, RUN_ID, SOURCE, VERSION)
+        other = FakeGitHub()
+        other.responses["/actions/workflows/build-and-publish-release.yml"] = {"id": 18, "path": publisher.COMBINED_WORKFLOW}
+        with self.assertRaises(ValueError):
+            publisher.validate_combined_run(other, RUN_ID, SOURCE, VERSION, 9, digest)
+        for key, wrong in (("status", "completed"), ("conclusion", "failure"), ("head_sha", DIST), ("workflow_id", 8),
+                           ("event", "push"), ("actor", {"login": "someone-else"}), ("triggering_actor", {"login": "someone-else"})):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                bad = combined_api()
+                bad.responses[f"/actions/runs/{RUN_ID}"][key] = wrong
+                publisher.validate_combined_run(bad, RUN_ID, SOURCE, VERSION, 9, digest)
+        for key, wrong in (("id", 10), ("digest", "sha256:" + "0" * 64), ("name", "release-kit-0.1.0"), ("expired", True)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                bad = combined_api()
+                bad.responses["/actions/artifacts/9"][key] = wrong
+                publisher.validate_combined_run(bad, RUN_ID, SOURCE, VERSION, 9, digest)
+        bad = combined_api()
+        bad.responses["/actions/artifacts/9"]["workflow_run"]["head_sha"] = DIST
+        with self.assertRaisesRegex(ValueError, "approved run"):
+            publisher.validate_combined_run(bad, RUN_ID, SOURCE, VERSION, 9, digest)
+
     def test_existing_tags_or_draft_are_rejected(self):
         for tag in ("tags/" + VERSION, "tags/source/" + VERSION, "heads/release/" + VERSION):
             api = FakeGitHub()
@@ -227,6 +281,93 @@ class PublishTests(unittest.TestCase):
                         with materialize(archive, hashlib.sha256(archive.read_bytes()).hexdigest()):
                             self.fail("unsafe artifact accepted")
             self.assertFalse((root / "escaped").exists())
+
+
+class ReleaseWorkflowContractTests(unittest.TestCase):
+    @staticmethod
+    def workflow(name):
+        return (REPO / ".github/workflows" / name).read_text()
+
+    @staticmethod
+    def step(workflow, name):
+        block = workflow.split(f"      - name: {name}\n", 1)[1].split("        run: |\n", 1)[1]
+        commands = []
+        for line in block.splitlines():
+            if line and not line.startswith("          "):
+                break
+            commands.append(line[10:])
+        return "\n".join(commands)
+
+    def test_reusable_outputs_permissions_and_manual_inputs(self):
+        build = self.workflow("release-artifacts.yml")
+        publish = self.workflow("publish-release.yml")
+        combined = self.workflow("build-and-publish-release.yml")
+        for workflow, name in ((build, "Build Release Artifacts"), (publish, "Publish Release"), (combined, "Build and Publish Release")):
+            self.assertTrue(workflow.startswith(f"name: {name}\n"))
+            triggers = workflow.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+            self.assertIn("  workflow_dispatch:", triggers)
+            self.assertNotIn("  push:", triggers)
+            self.assertNotIn("  pull_request:", triggers)
+            self.assertNotIn("  workflow_run:", triggers)
+        self.assertNotIn("contents: write", build)
+        self.assertIn("  workflow_call:", build)
+        self.assertIn("  workflow_call:", publish)
+        manual = publish.split("  workflow_dispatch:", 1)[1].split("  workflow_call:", 1)[0]
+        self.assertNotIn("artifact_id:", manual)
+        self.assertNotIn("artifact_digest:", manual)
+        self.assertNotIn("  workflow_call:", combined)
+        self.assertIn("uses: ./.github/workflows/release-artifacts.yml\n    permissions:\n      contents: read", combined)
+        self.assertIn("needs: build\n    if: needs.build.result == 'success'\n    uses: ./.github/workflows/publish-release.yml", combined)
+        self.assertIn("      contents: write\n      actions: read\n      attestations: read", combined)
+        self.assertIn("artifact_id: ${{ steps.kit.outputs.artifact-id }}", build)
+        self.assertIn("artifact_digest: ${{ steps.kit.outputs.artifact-digest }}", build)
+        self.assertIn("        id: kit\n        with:\n          name: release-kit-${{ inputs.version }}", build)
+        for field in ("run_id", "source_sha", "artifact_id", "artifact_digest"):
+            self.assertIn(f"{field}: ${{{{ needs.build.outputs.{field} }}}}", combined)
+        self.assertNotIn("    steps:", combined)
+
+    def test_actual_build_validation_step_accepts_only_reviewed_owner_dispatch(self):
+        script = self.step(self.workflow("release-artifacts.yml"), "Verify exact source and unused tag names")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); repo = root / "source"; repo.mkdir(); git(repo, "init", "-q")
+            (repo / "source.txt").write_text("reviewed source")
+            git(repo, "add", "."); git(repo, "commit", "-qm", "Reviewed source")
+            source = git(repo, "rev-parse", "HEAD")
+            output = root / "outputs"
+            env = {**os.environ, "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REPOSITORY": publisher.REPOSITORY,
+                   "GITHUB_REF": "refs/heads/main", "GITHUB_REF_PROTECTED": "true", "GITHUB_ACTOR": publisher.OWNER,
+                   "GITHUB_TRIGGERING_ACTOR": publisher.OWNER, "GITHUB_SHA": source, "GITHUB_WORKFLOW_SHA": source,
+                   "GITHUB_RUN_ID": str(RUN_ID), "GITHUB_OUTPUT": str(output), "VERSION": VERSION,
+                   "GITHUB_WORKFLOW_REF": f"{publisher.REPOSITORY}/{publisher.SOURCE_WORKFLOW}@refs/heads/main"}
+            def run(overrides):
+                output.write_bytes(b"")
+                return subprocess.run(["/bin/bash", "-c", script], cwd=repo, env={**env, **overrides}, text=True, capture_output=True, timeout=15)
+            for caller in (publisher.SOURCE_WORKFLOW, publisher.COMBINED_WORKFLOW):
+                result = run({"GITHUB_WORKFLOW_REF": f"{publisher.REPOSITORY}/{caller}@refs/heads/main"})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(dict(line.split("=", 1) for line in output.read_text().splitlines()),
+                                 {"sha": source, "tree": git(repo, "rev-parse", "HEAD^{tree}"), "run_id": str(RUN_ID)})
+            for key, wrong in (("GITHUB_EVENT_NAME", "push"), ("GITHUB_REF_PROTECTED", "false"), ("GITHUB_ACTOR", "stranger"),
+                               ("GITHUB_TRIGGERING_ACTOR", "stranger"), ("GITHUB_WORKFLOW_SHA", DIST),
+                               ("GITHUB_WORKFLOW_REF", "other/workflow"), ("VERSION", "0.1.1;bad")):
+                with self.subTest(key=key):
+                    self.assertNotEqual(run({key: wrong}).returncode, 0)
+                    self.assertEqual(output.read_bytes(), b"")
+            git(repo, "tag", VERSION)
+            self.assertNotEqual(run({}).returncode, 0)
+            self.assertEqual(output.read_bytes(), b"")
+
+    def test_actual_publish_step_handles_no_private_manual_inputs(self):
+        script = self.step(self.workflow("publish-release.yml"), "Verify staged kit and publish exactly once")
+        # Capture argv instead of invoking the publisher, whose API mutations
+        # are intentionally never exercised by the offline CI suite.
+        env = {**os.environ, "VERSION": VERSION, "RUN_ID": str(RUN_ID), "SOURCE_SHA": SOURCE}
+        env.pop("ARTIFACT_ID", None); env.pop("ARTIFACT_DIGEST", None)
+        result = subprocess.run(["/bin/bash", "-c", 'python3() { printf "%s\\0" "$@"; }\n' + script],
+                                env=env, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual(result.stdout.split(b"\0")[:-1], [b"tools/publish_release.py", b"publish", b"--version", VERSION.encode(),
+          b"--run-id", str(RUN_ID).encode(), b"--source", SOURCE.encode(), b"--artifact-id", b"", b"--artifact-digest", b""])
 
 
 class CompleteKitTests(unittest.TestCase):
