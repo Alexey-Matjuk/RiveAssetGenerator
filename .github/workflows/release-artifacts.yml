@@ -70,6 +70,16 @@ jobs:
       - name: Import pinned Swift signing keys on Linux
         if: runner.os == 'Linux'
         run: ./tools/import_swift_signing_keys.sh
+      - name: Verify clean checkout before Swift setup
+        run: |
+          set -euo pipefail
+          status="$(git status --porcelain --untracked-files=all)"
+          if [[ -n "$status" ]]; then printf '%s\n' "$status"; exit 1; fi
+          tracked="$(git ls-files -- .swift-version)"
+          if [[ -z "$tracked" ]]; then
+            test ! -e .swift-version
+            test ! -L .swift-version
+          fi
       - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9 # v3
         with:
           swift-version: ${{ env.SWIFT_VERSION }}
@@ -156,6 +166,20 @@ jobs:
           assert len(boards) == 2 and boards[0]["width"] == 320
           assert boards[0]["timelines"][0]["duration"] == 2
           PY
+          # Swiftly install --use writes the selected version at the Git root.
+          # All Swift builds and smoke tests are finished. Remove only the
+          # generated, untracked regular selector with the exact pinned bytes.
+          tracked="$(git ls-files -- .swift-version)"
+          if [[ -z "$tracked" && ( -e .swift-version || -L .swift-version ) ]]; then
+            status="$(git status --porcelain --untracked-files=all -- .swift-version)"
+            if [[ "$status" != '?? .swift-version' || ! -f .swift-version || -L .swift-version ]] ||
+               ! printf '%s' "$SWIFT_VERSION" | cmp -s - .swift-version; then
+              echo "Unexpected .swift-version; refusing to remove it" >&2; exit 1
+            fi
+            rm -- .swift-version
+            echo "Removed generated Swiftly selector ($SWIFT_VERSION)"
+          fi
+          git status --porcelain --untracked-files=all
           python3 tools/swiftpm_distribution.py host --host "$HOST" --binary "$stage/rive-catalog" --output "$RUNNER_TEMP/host-artifacts"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
