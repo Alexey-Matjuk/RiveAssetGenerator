@@ -1,60 +1,56 @@
-# Development and release
+# Development & releases
 
-Requires Swift 6.2+, JDK 17+, and Gradle 8.14.1. Development uses the source
-package and the pinned official Rive Runtime submodule.
+## Local checks
 
-```sh
-git submodule update --init
-python3 tools/check_rive_runtime.py
-swift test
-./Tests/Smoke/swiftpm-resources.sh
-gradle -p gradle-plugin test validatePlugins
-```
-
-## Local distribution check
-
-Build the host tool from a clean source checkout. For a Mac with Apple silicon:
+The source build requires Swift 6.2+, Python 3, Git, JDK 17+, Gradle 8.14.1,
+and an initialized Rive Runtime submodule. Clone with `--recurse-submodules`,
+or initialize an existing checkout with `git submodule update --init`.
 
 ```sh
-stage="$(mktemp -d)"
-swift build -c release --product rive-catalog
-python3 tools/swiftpm_distribution.py host --host macos-aarch64 \
-  --binary "$(swift build -c release --show-bin-path)/rive-catalog" --output "$stage/hosts"
-python3 tools/swiftpm_distribution.py build --archives "$stage/hosts" \
-  --output "$stage/kit" --version 0.0.0-local --test-host macos-aarch64
-./Tests/Smoke/swiftpm-binary.sh "$stage/kit"
-gradle -p gradle-plugin -PreleaseVersion=0.0.0-local \
-  -PreleaseSourceCommit="$(git rev-parse HEAD)" -PreleaseSourceTree="$(git rev-parse 'HEAD^{tree}')" \
-  -PcliArtifactsDir="$stage/hosts" -PcliHosts=macos-aarch64 \
-  test validatePlugins publishAllPublicationsToLocalTestRepository
-python3 tools/central_bundle.py --repository gradle-plugin/build/test-repository \
-  --release "$stage/kit/package/RELEASE.json" --write-manifest "$stage/kit/MAVEN-SHA256SUMS"
-./gradle-plugin/smoke/run.sh "file://$PWD/gradle-plugin/build/test-repository" 0.0.0-local
-./gradle-plugin/smoke/kmp.sh "file://$PWD/gradle-plugin/build/test-repository" 0.0.0-local
+./tools/test.sh
+./tools/check-distribution.sh build
 ```
 
-With Android SDK 36 installed (`ANDROID_HOME` or `ANDROID_SDK_ROOT`), also run
-`./gradle-plugin/smoke/android.sh "file://$PWD/gradle-plugin/build/test-repository" 0.0.0-local`.
-The fixture compiles and checks APK resource packaging; it does not render.
+[Source checks](../tools/test.sh) verify the runtime pin, Swift tests, target
+resource discovery, and Gradle tests. [Distribution checks](../tools/check-distribution.sh)
+build and stage a local-only host executable, then test an actual binary SwiftPM
+consumer and a local Maven publication. The script prints the kit and Maven
+directory paths; reuse them with the `local` mode. Local checks use the
+verified host archive directly; `remote` exercises the published HTTPS
+artifact index and Maven registry. Both scripts accept `--offline` for cached
+Gradle dependencies and `--help` for usage.
+Add `--android` to the distribution check to include Android compilation and
+APK resource packaging (Android SDK 36 required).
+
+### Smoke tests
+
+Each smoke test creates a disposable consumer with synthetic .riv fixtures.
+
+| Test | Verifies |
+| --- | --- |
+| [SwiftPM resources](../Tests/Smoke/swiftpm-resources.sh) | Declared resources, generated source and incremental builds from the source package |
+| [SwiftPM binary](../Tests/Smoke/swiftpm-binary.sh) | A consuming app compiles and runs against the staged or released binary plugin |
+| [Gradle JVM](../gradle-plugin/smoke/run.sh) | Maven plugin resolution, generated Kotlin API, configuration cache and resource changes |
+| [Gradle KMP](../gradle-plugin/smoke/kmp.sh) | Shared resource discovery and compiled multiplatform catalog |
+| [Android](../gradle-plugin/smoke/android.sh) | Native raw/asset ownership, Compose compilation and APK packaging (no device rendering) |
 
 ## Release
 
-The ordinary source history stays on `main`. Each release has two immutable
-references: `source/<version>` for the reviewed source commit and
-`<version>` for a small SwiftPM binary distribution commit. Neither contains
-copies of the compiled host binaries.
+Source history stays on `main`. A release has two immutable references:
+`source/<version>` for the reviewed source commit and `<version>` for a
+small SwiftPM package commit. Host binaries are release archives, not Git files.
 
-1. Choose an unused semantic version. Run the read-only
-   [release-artifacts workflow](../.github/workflows/release-artifacts.yml) on reviewed
-   main. Download its release kit. All three host architectures must pass.
-2. Verify the downloaded kit from the reviewed workflow, `RELEASE.json`, SHA-256 files, and source commit/tree. Create
-   `source/<version>` at that exact source commit. Keep the kit's `package/`
-   files unchanged; create a separate parentless distribution commit from
-   that directory and push a new distribution branch so GitHub can target it.
-3. For Maven Central, sign in to the [Central Portal](https://central.sonatype.com/)
-   using GitHub and verify the namespace `io.github.alexey-matjuk`. Follow the
-   [PGP key requirements](https://central.sonatype.org/publish/requirements/gpg/).
-   Use the local signing key to prepare the Portal bundle:
+1. Choose an unused semantic version and run the read-only
+   [release-artifacts workflow](../.github/workflows/release-artifacts.yml)
+   on reviewed main. All three host architectures must pass.
+2. Download the kit and verify `RELEASE.json`, checksums and source commit/tree.
+   Create `source/<version>` at that exact commit. Create a parentless
+   distribution commit from the unchanged `package/` directory and push a
+   new distribution branch so GitHub can target it.
+3. Verify `io.github.alexey-matjuk` in the
+   [Maven Central Portal](https://central.sonatype.com/) using GitHub and follow
+   the [PGP key requirements](https://central.sonatype.org/publish/requirements/gpg/).
+   Prepare the signed upload locally with an explicitly chosen key:
 
    ```sh
    python3 tools/central_bundle.py --repository /path/to/release-kit/maven \
@@ -64,28 +60,23 @@ copies of the compiled host binaries.
    ```
 
    [Upload and validate the bundle](https://central.sonatype.org/publish/publish-portal-upload/).
-   Confirm the namespace, version and all artifacts before publishing.
-   The plugin marker is published together with the plugin and host CLI ZIPs;
-   a separate Gradle Plugin Portal registration is optional.
-4. Prepare a GitHub draft release for the new version, targeting the exact
-   distribution commit. Attach every file in the kit's `assets/` directory
-   and verify the asset checksums. Verify the tag target before making the
-   release public. The published index and host ZIPs use the standard
-   `releases/download/<version>/` URLs.
-5. After both registries finish publishing, verify the source and distribution
-   tags and run both remote consumer checks:
+   Check the namespace, version and artifacts before publishing. The plugin
+   marker and matching host ZIPs are published together; Gradle Plugin Portal
+   registration is optional.
+4. Prepare a GitHub draft release targeting the exact distribution commit.
+   Attach the kit's `assets/` files and verify checksums and tag target before
+   publishing. The public package uses standard `releases/download/<version>/`
+   URLs.
+5. Verify both published distributions with
+   `./tools/check-distribution.sh remote <version>`. Never overwrite an
+   existing tag or version.
+6. Once the repository is public and has a working semantic-version release,
+   submit its HTTPS `.git` URL to the [Swift Package Index](https://swiftpackageindex.com/add-a-package)
+   if desired. Add its dynamic compatibility badges after indexing.
 
-   ```sh
-   ./Tests/Smoke/swiftpm-binary.sh https://github.com/Alexey-Matjuk/RiveAssetGenerator.git "$VERSION"
-   ./gradle-plugin/smoke/run.sh https://repo.maven.apache.org/maven2 "$VERSION"
-   ```
-   Never overwrite an existing tag or version; a failed published release
-   requires a new version.
-
-Both distributions use identical verified host executable bytes. The release
-kit records their SHA-256 hashes and exact source/runtime commits. Release
-archives contain the project and upstream licenses; Linux archives also
-include static SDK notices. No publishing credentials belong in the repo.
+Both distributions use identical verified host executable bytes and record
+SHA-256 hashes and exact source/runtime commits. Release archives retain
+all required license notices. Publishing credentials never belong in the repo.
 
 ## Official Rive metadata reader
 

@@ -89,8 +89,10 @@ Use the matching generated symbol if an alias is configured. Direct, unambiguous
 
 ## CLI
 
+Build the standalone CLI from a [source checkout](development.md) with the Rive Runtime submodule initialized (the binary release tag contains the plugin only).
+
 ```sh
-swift build -c release
+swift build -c release --product rive-catalog
 cli="$(swift build -c release --show-bin-path)/rive-catalog"
 "$cli" --format json --output catalog.json one.riv another.riv
 "$cli" --format swift --output RiveAsset.generated.swift --config RiveCatalog.json one.riv
