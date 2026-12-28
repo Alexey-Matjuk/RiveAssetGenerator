@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare verified host ZIPs, a public SwiftPM archive index and thin package.
+"""Prepare verified host ZIPs, a thin SwiftPM package with direct host ZIPs.
 
 No network, ref mutation or publication. SwiftPM and Gradle use the identical
 host executable bytes. Single-host prereleases are only for local smoke.
@@ -19,26 +19,44 @@ HOSTS = {
     "macos-x86_64": ["x86_64-apple-macosx"],
     "linux-x86_64": ["x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"],
 }
+HOST_CONDITIONS = {
+    "macos-aarch64": "os(macOS) && arch(arm64)",
+    "macos-x86_64": "os(macOS) && arch(x86_64)",
+    "linux-x86_64": "os(Linux) && arch(x86_64)",
+}
 NOTICES = {"LICENSE": 64 * 1024, "LICENSE.Rive": 64 * 1024,
            "LICENSE.StaticSDK": 256 * 1024}
 MAX_BINARY = 128 * 1024 * 1024
 PUBLIC_REPOSITORY = "https://github.com/Alexey-Matjuk/RiveAssetGenerator"
 ROOT = "RiveCatalog.artifactbundle/"
 PLUGIN = "Plugins/RiveCatalogPlugin/plugin.swift"
-def package_manifest(version, index_name, index_digest):
-    # SwiftPM's remote executable artifact index selects the host ZIP.
-    url = f"{PUBLIC_REPOSITORY}/releases/download/{version}/{index_name}"
+def package_manifest(version, records):
+    # The manifest runs on the host, even when the app targets iOS. Select the
+    # exact host ZIP here instead of the artifact index's version-sensitive
+    # triple equality check (which rejects versioned Xcode host triples).
+    branches = []
+    for host, record in records.items():
+        directive = "#if" if not branches else "#elseif"
+        url = f"{PUBLIC_REPOSITORY}/releases/download/{version}/{record['swiftPMArchive']}"
+        branches.append(f'{directive} {HOST_CONDITIONS[host]}\n'
+                        f'let binary = Target.binaryTarget(name: "RiveCatalogBinary", url: "{url}", '
+                        f'checksum: "{record["swiftPMArchiveSHA256"]}")')
+    selection = "\n".join(branches)
     return f'''// swift-tools-version: 6.2
 import PackageDescription
+
+{selection}
+#else
+#error("RiveAssetGenerator has no prebuilt tool for this build host.")
+#endif
 
 let package = Package(name: "RiveAssetGenerator", platforms: [.macOS(.v14)], products: [
     .plugin(name: "RiveCatalogPlugin", targets: ["RiveCatalogPlugin"]),
 ], targets: [
-    .binaryTarget(name: "RiveCatalogBinary", url: "{url}", checksum: "{index_digest}"),
+    binary,
     .plugin(name: "RiveCatalogPlugin", capability: .buildTool(), dependencies: ["RiveCatalogBinary"]),
 ])
 '''.encode()
-
 
 
 def expect(condition, message):
@@ -187,14 +205,12 @@ def build_distribution(repo, archives, output, version, test_host=None):
     notices = {name: source_file(repo, name) for name in NOTICES}
     expect(all(0 < len(value) <= NOTICES[name] for name, value in notices.items()), "Invalid license notice")
 
-    # Keep archives out of the thin Git tree. SwiftPM 6.2+ ArchiveIndexFile
-    # requires `archives` (not the original proposal's `bundles`).
+    # Keep archives out of the thin Git tree; consumers download one host ZIP.
     output.mkdir(parents=True, exist_ok=False)
     assets = output / "assets"
     package = output / "package"
     assets.mkdir()
     package.mkdir()
-    index = {"schemaVersion": "1.0", "archives": []}
     records = {}
     stem = f"rive-catalog-swiftpm-{version}"
     for host, (data, record) in payloads.items():
@@ -211,22 +227,16 @@ def build_distribution(repo, archives, output, version, test_host=None):
                 put(zipped, ROOT + notice, notices[notice])
             put(zipped, ROOT + f"{host}/bin/rive-catalog", data, 0o100755)
         archive_digest = write_checksum(archive)
-        index["archives"].append({"fileName": name, "checksum": archive_digest,
-                                  "supportedTriples": triples})
         records[host] = {**record, "swiftPMArchive": name,
                          "swiftPMArchiveSHA256": archive_digest, "supportedTriples": triples}
 
-    index_file = assets / f"{stem}.artifactbundleindex"
-    index_file.write_bytes(json_bytes(index))
-    index_digest = write_checksum(index_file)
-    manifest = package_manifest(version, index_file.name, index_digest)
+    manifest = package_manifest(version, records)
     (package / "Package.swift").write_bytes(manifest)
     (package / PLUGIN).parent.mkdir(parents=True)
     (package / PLUGIN).write_bytes(plugin)
     for name, data in notices.items():
         (package / name).write_bytes(data)
     record = {**source, "version": version, "hosts": records,
-              "swiftPMIndex": index_file.name, "swiftPMIndexSHA256": index_digest,
               "pluginSHA256": digest(plugin), "packageManifestSHA256": digest(manifest)}
     for directory in (package, assets):
         (directory / "RELEASE.json").write_bytes(json_bytes(record))
@@ -238,7 +248,8 @@ def build_distribution(repo, archives, output, version, test_host=None):
         f"[Quick start]({PUBLIC_REPOSITORY}/blob/{source['sourceCommit']}/README.md#setup) · "
         f"[Development & releases]({PUBLIC_REPOSITORY}/blob/{source['sourceCommit']}/docs/development.md)\n\n"
         "[MIT](LICENSE) · [Rive/Skia notices](LICENSE.Rive) · [Linux static SDK notices](LICENSE.StaticSDK)\n")
-    print(index_file.name, index_digest)
+    for host, record in records.items():
+        print(host, record["swiftPMArchive"], record["swiftPMArchiveSHA256"])
     print("Source", source["sourceCommit"], "runtime", source["runtimeCommit"])
     print("Release record SHA256:", file_digest(package / "RELEASE.json"))
 
