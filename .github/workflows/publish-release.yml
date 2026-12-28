@@ -1,0 +1,85 @@
+name: Publish prepared SwiftPM release
+
+# Deliberately separate from release-artifacts: success never publishes by itself.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Unused stable release version (e.g. 0.1.1)'
+        required: true
+        type: string
+      run_id:
+        description: 'Successful Prepare release artifacts run ID'
+        required: true
+        type: string
+      source_sha:
+        description: 'Exact reviewed source SHA from that run'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rive-assets-release-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'Alexey-Matjuk/RiveAssetGenerator' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'Alexey-Matjuk' && github.triggering_actor == 'Alexey-Matjuk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      distribution: ${{ steps.release.outputs.distribution }}
+      release_id: ${{ steps.release.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: false
+      - name: Verify staged kit and publish exactly once
+        id: release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          RUN_ID: ${{ inputs.run_id }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          python3 tools/publish_release.py publish --version "$VERSION" --run-id "$RUN_ID" --source "$SOURCE_SHA"
+
+  verify:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: false
+      - name: Verify published immutable release and signed asset attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: '1'
+          VERSION: ${{ inputs.version }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          DISTRIBUTION_SHA: ${{ needs.publish.outputs.distribution }}
+          RELEASE_ID: ${{ needs.publish.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          python3 tools/publish_release.py verify-attestation --version "$VERSION" --source "$SOURCE_SHA" \
+            --distribution "$DISTRIBUTION_SHA" --release-id "$RELEASE_ID"

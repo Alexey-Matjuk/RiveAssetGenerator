@@ -1,0 +1,301 @@
+"""Offline release publisher regression: no network, no real publication."""
+from copy import deepcopy
+from contextlib import redirect_stdout
+from io import BytesIO, StringIO
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from urllib.parse import unquote
+from unittest.mock import Mock
+from zipfile import ZipFile, ZipInfo
+
+from test_swiftpm_distribution import binary, git, PLUGIN, REPO
+
+sys.path.insert(0, str(REPO / "tools"))
+import central_bundle as central
+import publish_release as publisher
+from verify_release_kit import materialize
+
+SOURCE = "a" * 40
+DIST = "b" * 40
+TREE = "c" * 40
+VERSION = "0.1.1"
+RUN_ID = 41
+RELEASE_ID = 42
+
+
+class FakeGitHub:
+    def __init__(self, corrupt_upload=False):
+        repo = {"id": 7, "full_name": publisher.REPOSITORY, "default_branch": "main", "private": False}
+        run = {"id": RUN_ID, "workflow_id": 8, "path": publisher.SOURCE_WORKFLOW, "event": "workflow_dispatch",
+               "head_branch": "main", "head_sha": SOURCE, "status": "completed", "conclusion": "success",
+               "repository": repo, "head_repository": repo}
+        artifact = {"id": 9, "name": "release-kit-" + VERSION, "expired": False,
+                    "expires_at": "2099-01-01T00:00:00Z", "size_in_bytes": 100,
+                    "digest": "sha256:" + "d" * 64, "workflow_run": {"id": RUN_ID,
+                    "repository_id": 7, "head_repository_id": 7, "head_branch": "main", "head_sha": SOURCE}}
+        self.responses = {"": repo, "/actions/workflows/release-artifacts.yml": {"id": 8, "path": publisher.SOURCE_WORKFLOW},
+                          f"/actions/runs/{RUN_ID}": run,
+                          f"/actions/runs/{RUN_ID}/artifacts?per_page=100": {"total_count": 1, "artifacts": [artifact]},
+                          "/actions/artifacts/9": deepcopy(artifact)}
+        self.calls, self.refs, self.assets, self.entries = [], {}, [], []
+        self.release = None
+        self.corrupt_upload = corrupt_upload
+
+    def json(self, path, method="GET", payload=None, *, missing=False, upload=None):
+        self.calls.append((method, path))
+        if path in self.responses:
+            return deepcopy(self.responses[path])
+        if path.startswith("/git/ref/"):
+            ref = path.removeprefix("/git/ref/")
+            return {"ref": "refs/" + ref, "object": {"type": "commit", "sha": self.refs[ref]}} if ref in self.refs else None
+        if method == "DELETE":
+            assert path == f"/git/refs/heads/release/{VERSION}" and self.release["immutable"]
+            assert self.refs["tags/" + VERSION] == self.refs["heads/release/" + VERSION] == DIST
+            del self.refs["heads/release/" + VERSION]
+            return None
+        if path.startswith("/releases?per_page="):
+            return [self.release] if self.release else []
+        if method == "POST":
+            if path == "/git/blobs":
+                import base64
+                data = base64.b64decode(payload["content"])
+                return {"sha": hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()}
+            if path == "/git/trees":
+                self.entries = payload["tree"]
+                return {"sha": TREE}
+            if path == "/git/commits":
+                assert payload["parents"] == [] and payload["tree"] == TREE
+                return {"sha": DIST}
+            if path == "/git/refs":
+                tag = payload["ref"].removeprefix("refs/")
+                assert tag not in self.refs
+                self.refs[tag] = payload["sha"]
+                return {}
+            if path == "/releases":
+                assert self.release is None and payload["draft"] is True and "tags/" + VERSION not in self.refs
+                self.release = {**payload, "id": RELEASE_ID, "immutable": False}
+                return self.release
+            if path.startswith(f"/releases/{RELEASE_ID}/assets?name="):
+                name = unquote(path.split("?name=")[1])
+                assert name not in [x["name"] for x in self.assets] and self.release["draft"]
+                item = {"name": name, "state": "uploaded", "size": upload.stat().st_size,
+                        "digest": "sha256:" + hashlib.sha256(upload.read_bytes()).hexdigest()}
+                if self.corrupt_upload:
+                    item["digest"] = "sha256:" + "0" * 64
+                self.assets.append(item)
+                return item
+        if path == f"/git/trees/{TREE}?recursive=1":
+            dirs = {str(p) for e in self.entries for p in PurePosixPath(e["path"]).parents} - {"."}
+            return {"sha": TREE, "truncated": False, "tree": self.entries + [{"path": p, "mode": "040000", "type": "tree", "sha": TREE} for p in dirs]}
+        if path == f"/git/commits/{DIST}":
+            return {"sha": DIST, "tree": {"sha": TREE}, "parents": []}
+        if path == f"/releases/{RELEASE_ID}/assets":
+            raise AssertionError("Expected bounded asset list")
+        if path == f"/releases/{RELEASE_ID}/assets?per_page=100":
+            return self.assets
+        if path == f"/releases/{RELEASE_ID}":
+            if method == "PATCH":
+                assert payload == {"draft": False} and len(self.assets) == 8
+                assert "tags/" + VERSION not in self.refs and self.refs["tags/source/" + VERSION] == SOURCE
+                self.refs["tags/" + VERSION] = DIST
+                self.release.update(draft=False, immutable=True)
+            return self.release
+        raise AssertionError((method, path))
+
+
+class PublishTests(unittest.TestCase):
+    def test_dispatch_validation_and_exact_run(self):
+        env = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REPOSITORY": publisher.REPOSITORY,
+               "GITHUB_REF": "refs/heads/main", "GITHUB_REF_PROTECTED": "true", "GITHUB_ACTOR": publisher.OWNER,
+               "GITHUB_TRIGGERING_ACTOR": publisher.OWNER, "GITHUB_SHA": SOURCE}
+        self.assertEqual(publisher.context(env), SOURCE)
+        self.assertEqual(publisher.validate_inputs(VERSION, str(RUN_ID), SOURCE), RUN_ID)
+        for key, value in (("GITHUB_EVENT_NAME", "pull_request"), ("GITHUB_REPOSITORY", "fork/project"),
+                           ("GITHUB_REF_PROTECTED", "false"), ("GITHUB_ACTOR", "someone-else"), ("GITHUB_TRIGGERING_ACTOR", "someone-else")):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                publisher.context({**env, key: value})
+        for values in (("0.1.1;bad", "41", SOURCE), (VERSION, "41;bad", SOURCE), (VERSION, "41", "main")):
+            with self.assertRaises(ValueError):
+                publisher.validate_inputs(*values)
+        api = FakeGitHub()
+        self.assertEqual(publisher.validate_run(api, RUN_ID, SOURCE, VERSION)["id"], 9)
+        for key, wrong in (("status", "in_progress"), ("conclusion", "failure"), ("event", "push"),
+                           ("head_branch", "feature"), ("head_sha", DIST), ("workflow_id", 999), ("path", "wrong.yml")):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                bad = FakeGitHub()
+                bad.responses[f"/actions/runs/{RUN_ID}"][key] = wrong
+                publisher.validate_run(bad, RUN_ID, SOURCE, VERSION)
+        for key, wrong in (("expired", True), ("name", "release-kit-0.1.0"), ("digest", "sha1:abc"), ("size_in_bytes", 0)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                bad = FakeGitHub()
+                bad.responses[f"/actions/runs/{RUN_ID}/artifacts?per_page=100"]["artifacts"][0][key] = wrong
+                publisher.validate_run(bad, RUN_ID, SOURCE, VERSION)
+        bad = FakeGitHub()
+        bad.responses["/actions/artifacts/9"]["digest"] = "sha256:" + "0" * 64
+        with self.assertRaisesRegex(ValueError, "metadata changed"):
+            publisher.validate_run(bad, RUN_ID, SOURCE, VERSION)
+        self.assertTrue(all(method == "GET" for method, _ in api.calls + bad.calls))
+
+    def test_existing_tags_or_draft_are_rejected(self):
+        for tag in ("tags/" + VERSION, "tags/source/" + VERSION, "heads/release/" + VERSION):
+            api = FakeGitHub()
+            api.refs[tag] = SOURCE
+            with self.assertRaisesRegex(ValueError, "Ref already exists"):
+                publisher.unused(api, VERSION)
+        api = FakeGitHub()
+        api.release = {"tag_name": VERSION, "draft": True}
+        with self.assertRaisesRegex(ValueError, "Release/draft already exists"):
+            publisher.unused(api, VERSION)
+
+    def test_exact_publication_order_and_upload_digest_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ("package", "assets"):
+                (root / name).mkdir()
+            (root / "package/Plugins/RiveCatalogPlugin").mkdir(parents=True)
+            (root / "package/Package.swift").write_text("Verified fixture")
+            (root / "package/Plugins/RiveCatalogPlugin/plugin.swift").write_text("Fixture")
+            for name in publisher.asset_names(VERSION):
+                (root / "assets" / name).write_text(name)
+            api = FakeGitHub()
+            with redirect_stdout(StringIO()):
+                self.assertEqual(publisher.publish(api, root, VERSION, SOURCE, RUN_ID), (DIST, RELEASE_ID))
+            self.assertEqual(api.refs, {"tags/source/" + VERSION: SOURCE, "tags/" + VERSION: DIST})
+            self.assertFalse(api.release["draft"])
+            patch = ("PATCH", f"/releases/{RELEASE_ID}")
+            self.assertEqual(api.calls.count(patch), 1)
+            self.assertLess(api.calls.index(("GET", f"/releases/{RELEASE_ID}/assets?per_page=100")), api.calls.index(patch))
+            bad = FakeGitHub(corrupt_upload=True)
+            with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "Uploaded asset mismatch"):
+                publisher.publish(bad, root, VERSION, SOURCE, RUN_ID)
+            self.assertNotIn(patch, bad.calls)
+            self.assertTrue(bad.release["draft"])
+            self.assertEqual(bad.refs, {"heads/release/" + VERSION: DIST})
+            self.assertNotIn("DELETE", [method for method, _ in bad.calls])
+            with self.assertRaisesRegex(ValueError, "Ref already exists"):
+                publisher.unused(bad, VERSION)
+
+    def test_artifact_download_never_forwards_authorization_to_storage(self):
+        class Response(BytesIO):
+            def __init__(self, code, data=b"", headers=None):
+                super().__init__(data)
+                self.code, self.headers = code, headers or {}
+        api = publisher.GitHub("dummy-test-token")
+        api.opener = Mock()
+        payload = b"exact artifact bytes"
+        storage = "https://example.invalid/storage?temporary=redacted"
+        api.opener.open.side_effect = [Response(302, headers={"Location": storage}), Response(200, payload)]
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "kit.zip"
+            api.download({"id": 9, "digest": "sha256:" + hashlib.sha256(payload).hexdigest()}, target)
+            self.assertEqual(target.read_bytes(), payload)
+        requests = [call.args[0] for call in api.opener.open.call_args_list]
+        self.assertEqual(requests[0].get_header("Authorization"), "Bearer dummy-test-token")
+        self.assertEqual(requests[1].full_url, storage)
+        self.assertIsNone(requests[1].get_header("Authorization"))
+        with self.assertRaisesRegex(ValueError, "Invalid API host"):
+            api.request(storage)
+        self.assertIsNone(publisher.NoRedirect().redirect_request(None, None, 302, "", {}, storage))
+
+    def test_zip_digest_traversal_symlink_duplicate_and_safe_copy(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "kit.zip"
+            with ZipFile(archive, "w") as z:
+                z.writestr("package/RELEASE.json", "fixture")
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                with materialize(archive, "sha256:" + "0" * 64):
+                    self.fail("wrong digest accepted")
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            with materialize(archive, "sha256:" + digest) as extracted:
+                self.assertEqual((extracted / "package/RELEASE.json").read_text(), "fixture")
+            for name, mode, duplicate in (("../escaped", 0o100644, False), ("link", 0o120777, False), ("file", 0o100644, True)):
+                with self.subTest(name=name, duplicate=duplicate):
+                    with ZipFile(archive, "w") as z:
+                        item = ZipInfo(name)
+                        item.external_attr = mode << 16
+                        z.writestr(item, "payload")
+                        if duplicate:
+                            z.writestr(name.upper(), "other")
+                    with self.assertRaises(ValueError):
+                        with materialize(archive, hashlib.sha256(archive.read_bytes()).hexdigest()):
+                            self.fail("unsafe artifact accepted")
+            self.assertFalse((root / "escaped").exists())
+
+
+class CompleteKitTests(unittest.TestCase):
+    def test_real_packager_verifier_from_reviewed_ancestor_and_tampering(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); repo = root / "source"; runtime = root / "runtime"
+            for path in (repo, runtime):
+                path.mkdir(); git(path, "init", "-q")
+            (runtime / "fixture").write_text("Runtime fixture")
+            git(runtime, "add", "."); git(runtime, "commit", "-qm", "Runtime")
+            git(repo, "-c", "protocol.file.allow=always", "submodule", "add", str(runtime), "Sources/RiveRuntimeC/Runtime")
+            for rel in (PLUGIN, "LICENSE", "LICENSE.Rive", "LICENSE.StaticSDK", "tools/swiftpm_distribution.py", "tools/central_bundle.py", "tools/verify_release_kit.py"):
+                (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(REPO / rel, repo / rel)
+            (repo / ".gitignore").write_text("__pycache__/\n")
+            git(repo, "add", "."); git(repo, "commit", "-qm", "Reviewed source")
+            source = git(repo, "rev-parse", "HEAD")
+            def run(tool, *args, success=True):
+                result = subprocess.run([sys.executable, str(repo / "tools" / tool), *map(str, args)], text=True, capture_output=True, timeout=30)
+                if success:
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                return result
+            hosts = root / "hosts"; kit = root / "kit"
+            for host in publisher.HOSTS:
+                executable = root / host; executable.write_bytes(binary(host))
+                run("swiftpm_distribution.py", "host", "--host", host, "--binary", executable, "--output", hosts)
+            run("swiftpm_distribution.py", "build", "--archives", hosts, "--output", kit, "--version", VERSION)
+            record = json.loads((kit / "package/RELEASE.json").read_bytes())
+            maven = kit / "maven"
+            def module(group, artifact, packaging, dependency=""):
+                directory = maven / group.replace(".", "/") / artifact / VERSION
+                directory.mkdir(parents=True)
+                stem = directory / f"{artifact}-{VERSION}"
+                stem.with_suffix(stem.suffix + ".pom").write_text(f'''<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>{group}</groupId><artifactId>{artifact}</artifactId><version>{VERSION}</version><packaging>{packaging}</packaging><name>RiveAssetGenerator</name><description>Fixture</description><url>{central.REPO_URL}</url><developers><developer><name>Alexey Matjuk</name></developer></developers><scm><url>{central.REPO_URL}</url><tag>source/{VERSION}</tag><connection>scm:git:url</connection><developerConnection>scm:git:url</developerConnection></scm><licenses><license><name>MIT</name></license></licenses><properties><rive.sourceCommit>{source}</rive.sourceCommit><rive.sourceTree>{record['sourceTree']}</rive.sourceTree></properties>{dependency}</project>''')
+                return stem
+            plugin = module(central.GROUP, central.PLUGIN, "jar")
+            for suffix in (".jar", "-sources.jar", "-javadoc.jar"):
+                with ZipFile(str(plugin) + suffix, "w") as z:
+                    for notice in ("LICENSE", "LICENSE.Rive"):
+                        z.writestr("META-INF/" + notice, (repo / notice).read_bytes())
+            Path(str(plugin) + ".module").write_text("{}")
+            module(central.MARKER_GROUP, central.MARKER, "pom", f"<dependencies><dependency><groupId>{central.GROUP}</groupId><artifactId>{central.PLUGIN}</artifactId><version>{VERSION}</version></dependency></dependencies>")
+            cli = module(central.GROUP, central.CLI, "pom")
+            for host in publisher.HOSTS:
+                shutil.copyfile(hosts / f"rive-catalog-{host}.zip", str(cli) + f"-{host}.zip")
+            run("central_bundle.py", "--repository", maven, "--release", kit / "package/RELEASE.json", "--write-manifest", kit / "MAVEN-SHA256SUMS")
+            # Publication workflow can advance main after preparation, without
+            # running any historical source or requiring another native build.
+            (repo / "publish-workflow.txt").write_text("new trusted publishing workflow")
+            git(repo, "add", "."); git(repo, "commit", "-qm", "Publisher on main")
+            archive = root / "kit.zip"
+            with ZipFile(archive, "w") as zipped:
+                for path in kit.rglob("*"):
+                    if path.is_file():
+                        zipped.write(path, path.relative_to(kit).as_posix())
+            args = ("--kit", archive, "--outer-sha256", hashlib.sha256(archive.read_bytes()).hexdigest(),
+                    "--checkout", repo, "--source", source, "--version", VERSION)
+            self.assertIn("8 release assets, 7 thin package files, 10 Maven artifacts", run("verify_release_kit.py", *args).stdout)
+            (kit / "package/Package.swift").write_text("tampered manifest")
+            self.assertIn("manifest differs", run("verify_release_kit.py", "--kit", kit, "--checkout", repo,
+                          "--source", source, "--version", VERSION, success=False).stderr)
+            # Different verifier/code at a later main commit cannot verify an
+            # older artifact under silently changed release semantics.
+            with (repo / "tools/central_bundle.py").open("a") as stream:
+                stream.write("\n# Different verifier\n")
+            self.assertIn("verification code differs", run("verify_release_kit.py", *args, success=False).stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
