@@ -22,6 +22,8 @@ REPO = Path(__file__).resolve().parents[1]
 REPOSITORY = "Alexey-Matjuk/RiveAssetGenerator"
 OWNER = REPOSITORY.split("/", 1)[0]
 SOURCE_WORKFLOW = ".github/workflows/release-artifacts.yml"
+PUBLISH_WORKFLOW = ".github/workflows/publish-release.yml"
+COMBINED_WORKFLOW = ".github/workflows/build-and-publish-release.yml"
 API = f"https://api.github.com/repos/{REPOSITORY}"
 UPLOADS = f"https://uploads.github.com/repos/{REPOSITORY}"
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", re.ASCII)
@@ -118,28 +120,52 @@ def context(env):
     return head
 
 
+def trusted_caller(env, head):
+    # For workflow_call, GitHub's context belongs to the top-level caller.
+    # Local reusable workflows are selected from that same reviewed commit.
+    expect(env.get("GITHUB_WORKFLOW_SHA") == head, "Workflow SHA differs from reviewed checkout")
+    for path in (PUBLISH_WORKFLOW, COMBINED_WORKFLOW):
+        if env.get("GITHUB_WORKFLOW_REF") == f"{REPOSITORY}/{path}@refs/heads/main":
+            return path
+    raise ValueError("Unexpected release workflow caller")
+
+
+def same_run_artifact(env, caller, head, run_id, source, artifact_id, artifact_digest):
+    if caller == PUBLISH_WORKFLOW:
+        expect(not artifact_id and not artifact_digest, "Same-run artifact inputs are private to the combined workflow")
+        return None
+    expect(caller == COMBINED_WORKFLOW and env.get("GITHUB_RUN_ID") == str(run_id) and source == head,
+           "Combined publication requires this exact run and source SHA")
+    expect(re.fullmatch(r"[1-9][0-9]{0,18}", artifact_id) and SHA.fullmatch(artifact_digest),
+           "Combined publication requires the assembly artifact ID and SHA-256 output")
+    return int(artifact_id), "sha256:" + artifact_digest
+
+
 def git(*args):
     return subprocess.check_output(["git", "-C", str(REPO), *args]).decode().strip()
 
 
-def validate_run(api, run_id, source, version):
+def validate_run_identity(api, run_id, source, workflow_path, status, conclusion):
     repo = api.json("")
     expect(repo["full_name"] == REPOSITORY and repo["default_branch"] == "main" and repo["private"] is False,
            "Wrong public repository")
-    workflow = api.json("/actions/workflows/release-artifacts.yml")
-    expect(workflow["path"] == SOURCE_WORKFLOW, "Wrong release preparation workflow")
+    workflow = api.json(f"/actions/workflows/{Path(workflow_path).name}")
+    expect(workflow["path"] == workflow_path, "Wrong release workflow")
     run = api.json(f"/actions/runs/{run_id}")
-    expect(run["id"] == run_id and run["workflow_id"] == workflow["id"] and run["path"] == SOURCE_WORKFLOW and
+    expect(run["id"] == run_id and run["workflow_id"] == workflow["id"] and run["path"] == workflow_path and
            run["event"] == "workflow_dispatch" and run["head_branch"] == "main" and
-           run["head_sha"] == source and run["status"] == "completed" and run["conclusion"] == "success" and
+           run["head_sha"] == source and run["status"] == status and run["conclusion"] == conclusion and
            all(run[key]["id"] == repo["id"] and run[key]["full_name"] == REPOSITORY
-               for key in ("repository", "head_repository")), "Run must be successful release preparation on exact main SHA")
-    artifacts = api.json(f"/actions/runs/{run_id}/artifacts?per_page=100")
-    expect(artifacts["total_count"] == len(artifacts["artifacts"]), "Unexpected paginated release artifacts")
-    matches = [a for a in artifacts["artifacts"] if a["name"] == f"release-kit-{version}"]
-    expect(len(matches) == 1, "Expected exactly one matching release kit")
-    artifact = matches[0]
-    expect(type(artifact["id"]) is int and artifact["id"] > 0, "Invalid artifact identifier")
+               for key in ("repository", "head_repository")), "Run does not match the approved release workflow and source")
+    if workflow_path == COMBINED_WORKFLOW:
+        expect(all(run[key]["login"].casefold() == OWNER.casefold() for key in ("actor", "triggering_actor")),
+               "Combined run must have been dispatched by the repository owner")
+    return repo
+
+
+def validate_artifact(artifact, repo, run_id, source, version):
+    expect(artifact["name"] == f"release-kit-{version}" and type(artifact["id"]) is int and artifact["id"] > 0,
+           "Invalid release kit identity")
     expect(artifact["expired"] is False and
            datetime.fromisoformat(artifact["expires_at"].replace("Z", "+00:00")) > datetime.now(timezone.utc) and
            0 < artifact["size_in_bytes"] <= MAX_KIT and
@@ -148,9 +174,31 @@ def validate_run(api, run_id, source, version):
     expect(origin["id"] == run_id and origin["repository_id"] == repo["id"] and
            origin["head_repository_id"] == repo["id"] and origin["head_branch"] == "main" and
            origin["head_sha"] == source, "Artifact does not belong to the approved run")
+
+
+def validate_run(api, run_id, source, version):
+    # Standalone recovery keeps requiring a completed, successful Build run.
+    repo = validate_run_identity(api, run_id, source, SOURCE_WORKFLOW, "completed", "success")
+    artifacts = api.json(f"/actions/runs/{run_id}/artifacts?per_page=100")
+    expect(artifacts["total_count"] == len(artifacts["artifacts"]), "Unexpected paginated release artifacts")
+    matches = [a for a in artifacts["artifacts"] if a["name"] == f"release-kit-{version}"]
+    expect(len(matches) == 1, "Expected exactly one matching release kit")
+    artifact = matches[0]
+    validate_artifact(artifact, repo, run_id, source, version)
     exact = api.json(f"/actions/artifacts/{artifact['id']}")
     expect(all(exact[key] == artifact[key] for key in ("id", "name", "digest", "size_in_bytes", "expired", "workflow_run")),
            "Artifact metadata changed")
+    return artifact
+
+
+def validate_combined_run(api, run_id, source, version, artifact_id, artifact_digest):
+    # This run cannot be completed yet: its successful Build dependency has
+    # already uploaded the immutable v4 artifact, and Publish is its next job.
+    repo = validate_run_identity(api, run_id, source, COMBINED_WORKFLOW, "in_progress", None)
+    artifact = api.json(f"/actions/artifacts/{artifact_id}")
+    validate_artifact(artifact, repo, run_id, source, version)
+    expect(artifact["id"] == artifact_id and artifact["digest"] == artifact_digest,
+           "Artifact ID or digest differs from successful Build output")
     return artifact
 
 
@@ -344,6 +392,8 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     create = sub.add_parser("publish")
     create.add_argument("--run-id", required=True)
+    create.add_argument("--artifact-id", default="")
+    create.add_argument("--artifact-digest", default="")
     attest = sub.add_parser("verify-attestation")
     attest.add_argument("--distribution", required=True)
     attest.add_argument("--release-id", required=True)
@@ -352,8 +402,11 @@ def main():
         p.add_argument("--source", required=True)
     args = parser.parse_args()
     head = context(os.environ)
+    caller = trusted_caller(os.environ, head)
     expect(git("rev-parse", "HEAD^{commit}") == head, "Wrong trusted workflow checkout")
     expect(VERSION.fullmatch(args.version) and GIT_SHA.fullmatch(args.source), "Invalid version or source SHA")
+    if caller == COMBINED_WORKFLOW:
+        expect(args.source == head, "Combined publication requires the exact workflow source SHA")
     git("merge-base", "--is-ancestor", args.source, head)
     gh_preflight()
     api = GitHub(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"))
@@ -362,10 +415,12 @@ def main():
         verify_attestation(api, args.version, args.source, args.distribution, int(args.release_id))
         return
     run_id = validate_inputs(args.version, args.run_id, args.source)
+    same_run = same_run_artifact(os.environ, caller, head, run_id, args.source, args.artifact_id, args.artifact_digest)
     check_protection(api)
     expect(api.json("/releases/latest")["immutable"] is True, "Previous release is not immutable; check repository settings")
     unused(api, args.version)
-    artifact = validate_run(api, run_id, args.source, args.version)
+    artifact = (validate_combined_run(api, run_id, args.source, args.version, *same_run) if same_run else
+                validate_run(api, run_id, args.source, args.version))
     with tempfile.TemporaryDirectory(prefix="rive-release-publish-") as temp:
         archive = Path(temp) / "release-kit.zip"
         api.download(artifact, archive)

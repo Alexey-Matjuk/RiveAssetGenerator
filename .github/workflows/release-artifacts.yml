@@ -1,13 +1,27 @@
-name: Prepare release artifacts
+name: Build Release Artifacts
 
 # Build from the reviewed main SHA. No publication or tag mutation.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'New release version (e.g. 0.1.0)'
+        description: 'New stable release version (e.g. 0.1.1)'
         required: true
         type: string
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+    outputs:
+      run_id:
+        value: ${{ jobs.validate.outputs.run_id }}
+      source_sha:
+        value: ${{ jobs.validate.outputs.release_sha }}
+      artifact_id:
+        value: ${{ jobs.assemble.outputs.artifact_id }}
+      artifact_digest:
+        value: ${{ jobs.assemble.outputs.artifact_digest }}
 
 permissions:
   contents: read
@@ -26,6 +40,7 @@ jobs:
     outputs:
       release_sha: ${{ steps.source.outputs.sha }}
       release_tree: ${{ steps.source.outputs.tree }}
+      run_id: ${{ steps.source.outputs.run_id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -38,7 +53,18 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = Alexey-Matjuk/RiveAssetGenerator
           test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$GITHUB_ACTOR" = Alexey-Matjuk
+          test "$GITHUB_TRIGGERING_ACTOR" = Alexey-Matjuk
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          case "$GITHUB_WORKFLOW_REF" in
+            "$GITHUB_REPOSITORY/.github/workflows/release-artifacts.yml@refs/heads/main"|"$GITHUB_REPOSITORY/.github/workflows/build-and-publish-release.yml@refs/heads/main") ;;
+            *) echo "Unexpected release workflow caller"; exit 1 ;;
+          esac
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           for tag in "$VERSION" "source/$VERSION"; do
@@ -46,7 +72,7 @@ jobs:
               echo "Tag already exists: $tag"; exit 1
             fi
           done
-          printf 'sha=%s\ntree=%s\n' "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+          printf 'sha=%s\ntree=%s\nrun_id=%s\n' "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
 
   host-cli:
     needs: validate
@@ -198,6 +224,9 @@ jobs:
   assemble:
     needs: [validate, host-cli]
     runs-on: ubuntu-24.04
+    outputs:
+      artifact_id: ${{ steps.kit.outputs.artifact-id }}
+      artifact_digest: ${{ steps.kit.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -237,6 +266,7 @@ jobs:
             --write-manifest "$RUNNER_TEMP/release-kit/MAVEN-SHA256SUMS"
           cp -R gradle-plugin/build/test-repository "$RUNNER_TEMP/release-kit/maven"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: kit
         with:
           name: release-kit-${{ inputs.version }}
           path: ${{ runner.temp }}/release-kit/
