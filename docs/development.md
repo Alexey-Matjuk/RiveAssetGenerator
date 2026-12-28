@@ -58,14 +58,25 @@ small SwiftPM package commit. Host binaries are release archives, not Git files.
 1. Choose an unused semantic version and run the read-only
    [release-artifacts workflow](../.github/workflows/release-artifacts.yml)
    on reviewed main. All three host architectures must pass.
-2. Download the kit and verify `RELEASE.json`, checksums and source commit/tree.
-   Create `source/<version>` at that exact commit. Create a parentless
-   distribution commit from the unchanged `package/` directory and push a
-   new distribution branch so GitHub can target it.
-3. Verify `io.github.alexey-matjuk` in the
-   [Maven Central Portal](https://central.sonatype.com/) using GitHub and follow
-   the [PGP key requirements](https://central.sonatype.org/publish/requirements/gpg/).
-   Prepare the signed upload locally with an explicitly chosen key:
+2. Keep immutable releases enabled and the `main` and `source/*` protections
+   active. As the repository owner, manually run the separate
+   [publish-release workflow](../.github/workflows/publish-release.yml) on
+   `main`, supplying the unused version, successful preparation run ID, and
+   exact reviewed source SHA. It verifies the downloaded kit, uploads the
+   eight staged assets to a draft at the exact thin commit, creates the
+   protected source tag, publishes once, and checks both exact tags, immutable
+   assets, and signed attestations. A temporary release branch is removed
+   only after the immutable stable tag points to that same commit. It never rebuilds the
+   host tools or uses a personal token. No publication occurs automatically.
+   If publication is interrupted, inspect the recorded draft, temporary branch,
+   and tags before taking any further action; a second dispatch refuses any
+   existing refs/releases rather than replacing or resuming them.
+3. To publish Maven separately, download the verified kit, verify
+   `RELEASE.json`, `MAVEN-SHA256SUMS`, and source commit/tree, and verify
+   `io.github.alexey-matjuk` in the
+   [Maven Central Portal](https://central.sonatype.com/) using GitHub. Follow the
+   [PGP key requirements](https://central.sonatype.org/publish/requirements/gpg/),
+   then prepare the signed upload locally with an explicitly chosen key:
 
    ```sh
    python3 tools/central_bundle.py --repository /path/to/release-kit/maven \
@@ -78,15 +89,10 @@ small SwiftPM package commit. Host binaries are release archives, not Git files.
    Check the namespace, version and artifacts before publishing. The plugin
    marker and matching host ZIPs are published together; Gradle Plugin Portal
    registration is optional.
-4. Prepare a GitHub draft release targeting the exact distribution commit.
-   Attach the kit's `assets/` files and verify checksums and tag target before
-   publishing. The public package uses standard `releases/download/<version>/`
-   URLs, selecting the host ZIP in `Package.swift` so Xcode and SwiftPM
-   use the same direct archive without downloading other architectures.
-5. Verify both published distributions with
+4. Once both distributions are published, verify with
    `./tools/check-distribution.sh remote <version>`. Never overwrite an
    existing tag or version.
-6. Once the repository is public and has a working semantic-version release,
+5. Once the repository is public and has a working semantic-version release,
    submit its HTTPS `.git` URL to the [Swift Package Index](https://swiftpackageindex.com/add-a-package)
    if desired. Add its dynamic compatibility badges after indexing.
 
