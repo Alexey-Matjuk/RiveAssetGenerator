@@ -17,7 +17,7 @@ build and stage a local-only host executable, then test an actual binary SwiftPM
 consumer and a local Maven publication. The script prints the kit and Maven
 directory paths; reuse them with the `local` mode. Local checks use the
 verified host archive directly; `remote` exercises the published HTTPS
-artifact index and Maven registry. Both scripts accept `--offline` for cached
+host ZIP and Maven registry. Both scripts accept `--offline` for cached
 Gradle dependencies and `--help` for usage.
 Add `--android` to the distribution check to include Android compilation and
 APK resource packaging (Android SDK 36 required).
@@ -81,7 +81,8 @@ small SwiftPM package commit. Host binaries are release archives, not Git files.
 4. Prepare a GitHub draft release targeting the exact distribution commit.
    Attach the kit's `assets/` files and verify checksums and tag target before
    publishing. The public package uses standard `releases/download/<version>/`
-   URLs.
+   URLs, selecting the host ZIP in `Package.swift` so Xcode and SwiftPM
+   use the same direct archive without downloading other architectures.
 5. Verify both published distributions with
    `./tools/check-distribution.sh remote <version>`. Never overwrite an
    existing tag or version.

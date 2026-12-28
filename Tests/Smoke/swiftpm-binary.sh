@@ -8,6 +8,49 @@ ref="${1:?Usage: swiftpm-binary.sh <release-kit|repository-https-url> [version]}
 version="${2:-}"
 mkdir -p "$fixture/Consumer/Sources/Probe/Resources"
 python3 "$repo/gradle-plugin/smoke/fixture.py" "$fixture/Consumer/Sources/Probe/Resources/sample.riv"
+args=(--cache-path "$fixture/cache" --disable-dependency-cache --disable-netrc)
+if [[ "$(uname -s)" == Darwin ]]; then args+=(--disable-keychain); fi
+verify_host() {
+    # Check the reviewed manifest before evaluating its host selection. Local
+    # smoke then substitutes only the selected URL with the verified archive.
+    python3 - "$1" "$2" "${3:-}" "${args[@]}" <<'PYTHON'
+import hashlib, json, platform, shutil, subprocess, sys
+from pathlib import Path
+package = Path(sys.argv[1]); version, assets_dir = sys.argv[2:4]
+record_bytes = (package / "RELEASE.json").read_bytes()
+record = json.loads(record_bytes)
+if version:
+    assert record["version"] == version
+manifest = package / "Package.swift"
+original = manifest.read_bytes()
+assert hashlib.sha256(original).hexdigest() == record["packageManifestSHA256"]
+assert hashlib.sha256((package / "Plugins/RiveCatalogPlugin/plugin.swift").read_bytes()).hexdigest() == record["pluginSHA256"]
+host = {("Darwin", "arm64"): "macos-aarch64",
+        ("Darwin", "x86_64"): "macos-x86_64",
+        ("Linux", "x86_64"): "linux-x86_64"}[(platform.system(), platform.machine())]
+entry = record["hosts"][host]
+archive_name = entry["swiftPMArchive"]
+assert Path(archive_name).name == archive_name
+checksum = entry["swiftPMArchiveSHA256"]
+url = f"https://github.com/Alexey-Matjuk/RiveAssetGenerator/releases/download/{record['version']}/{archive_name}"
+# Use the actual SwiftPM manifest evaluator, not a Python reimplementation
+# of Swift's conditional compilation.
+dumped = json.loads(subprocess.check_output(["swift", "package", "--package-path", str(package), *sys.argv[4:], "dump-package"]))
+binary = [target for target in dumped["targets"] if target["name"] == "RiveCatalogBinary"]
+assert len(binary) == 1 and binary[0]["type"] == "binary"
+assert binary[0]["url"] == url and binary[0]["checksum"] == checksum
+if assets_dir:
+    assets = Path(assets_dir)
+    assert (assets / "RELEASE.json").read_bytes() == record_bytes
+    archive = assets / archive_name
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == checksum
+    shutil.copyfile(archive, package / archive_name)
+    remote = f'url: "{url}", checksum: "{checksum}"'.encode()
+    assert original.count(remote) == 1
+    manifest.write_bytes(original.replace(remote, f'path: "{archive_name}"'.encode(), 1))
+print("Verified SwiftPM host:", host, "source:", record["sourceCommit"])
+PYTHON
+}
 case "$ref" in
   https://*)
     test -n "$version"
@@ -15,39 +58,7 @@ case "$ref" in
     ;;
   *)
     cp -R "$ref/package" "$fixture/RiveAssetGenerator"
-    # Exercise identical plugin and host bytes locally. The real HTTPS archive
-    # index selection is checked in remote mode after publication.
-    python3 - "$ref/assets" "$fixture/RiveAssetGenerator" <<'PY'
-import hashlib, json, platform, re, shutil, sys
-from pathlib import Path
-assets, package = map(Path, sys.argv[1:])
-record_bytes = (package / "RELEASE.json").read_bytes()
-assert (assets / "RELEASE.json").read_bytes() == record_bytes
-record = json.loads(record_bytes)
-assert hashlib.sha256((package / "Plugins/RiveCatalogPlugin/plugin.swift").read_bytes()).hexdigest() == record["pluginSHA256"]
-index_name = record["swiftPMIndex"]
-assert Path(index_name).name == index_name
-index_bytes = (assets / index_name).read_bytes()
-assert hashlib.sha256(index_bytes).hexdigest() == record["swiftPMIndexSHA256"]
-index = json.loads(index_bytes)
-host = {("Darwin", "arm64"): "macos-aarch64",
-        ("Darwin", "x86_64"): "macos-x86_64",
-        ("Linux", "x86_64"): "linux-x86_64"}[(platform.system(), platform.machine())]
-entry = record["hosts"][host]
-archive_name = entry["swiftPMArchive"]
-assert Path(archive_name).name == archive_name
-assert {"fileName": archive_name, "checksum": entry["swiftPMArchiveSHA256"],
-        "supportedTriples": entry["supportedTriples"]} in index["archives"]
-archive = assets / archive_name
-assert hashlib.sha256(archive.read_bytes()).hexdigest() == entry["swiftPMArchiveSHA256"]
-manifest = package / "Package.swift"
-original = manifest.read_text()
-assert hashlib.sha256(original.encode()).hexdigest() == record["packageManifestSHA256"]
-shutil.copyfile(archive, package / archive.name)
-local, count = re.subn(r'url: "[^"]+", checksum: "[^"]+"', f'path: "{archive.name}"', original)
-assert count == 1
-manifest.write_text(local)
-PY
+    verify_host "$fixture/RiveAssetGenerator" "$version" "$ref/assets"
     dependency='.package(path: "../RiveAssetGenerator")'
     ;;
 esac
@@ -72,21 +83,11 @@ precondition(machineSize.width == selectedSize.width && machineSize.height == se
 print("Binary SwiftPM catalog: PASS")
 SWIFT
 cd "$fixture/Consumer"
-args=(--cache-path "$fixture/cache" --disable-dependency-cache --disable-netrc)
-if [[ "$(uname -s)" == Darwin ]]; then args+=(--disable-keychain); fi
 swift run "${args[@]}" Probe
 if [[ "$ref" == https://* ]]; then
     checkout="$(find .build/checkouts -mindepth 1 -maxdepth 1 -type d -iname 'RiveAssetGenerator*' -print -quit)"
     test -n "$checkout"
     test ! -e "$checkout/Sources"
     test ! -e "$checkout/.gitmodules"
-    python3 - "$checkout" "$version" <<'PY'
-import hashlib, json, sys
-from pathlib import Path
-p = Path(sys.argv[1]); record = json.loads((p / "RELEASE.json").read_text())
-assert record["version"] == sys.argv[2]
-assert hashlib.sha256((p / "Package.swift").read_bytes()).hexdigest() == record["packageManifestSHA256"]
-assert hashlib.sha256((p / "Plugins/RiveCatalogPlugin/plugin.swift").read_bytes()).hexdigest() == record["pluginSHA256"]
-print("Source commit:", record["sourceCommit"])
-PY
+    verify_host "$checkout" "$version"
 fi

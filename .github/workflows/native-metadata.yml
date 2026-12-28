@@ -96,6 +96,8 @@ jobs:
       - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9 # v3
         with:
           swift-version: ${{ env.SWIFT_VERSION }}
+      - name: Check generated SwiftPM host manifests with the native toolchain
+        run: python3 -m unittest discover -s Tests/CI -p 'test_swiftpm_distribution.py'
       - name: Verify source snapshot and probe debug compiler CAS
         id: debug-cache
         env:

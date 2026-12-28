@@ -181,6 +181,14 @@ jobs:
           fi
           git status --porcelain --untracked-files=all
           python3 tools/swiftpm_distribution.py host --host "$HOST" --binary "$stage/rive-catalog" --output "$RUNNER_TEMP/host-artifacts"
+      - name: Verify staged SwiftPM binary consumer on this host
+        env:
+          HOST: ${{ matrix.host }}
+        run: |
+          set -euo pipefail
+          python3 tools/swiftpm_distribution.py build --archives "$RUNNER_TEMP/host-artifacts" \
+            --output "$RUNNER_TEMP/local-swiftpm-kit" --version "0.0.0-ci" --test-host "$HOST"
+          ./Tests/Smoke/swiftpm-binary.sh "$RUNNER_TEMP/local-swiftpm-kit"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: rive-catalog-${{ matrix.host }}
