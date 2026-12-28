@@ -1,0 +1,52 @@
+{
+  "hosts": {
+    "linux-x86_64": {
+      "archiveSHA256": "ee6aa85355fc60b90a92bc553d27029681843f15ad9b52eaeb669bb8e155aef5",
+      "executableSHA256": "c375d79a1bc826ad2260b8fd177d3e08594be0fa7f51b442a23b892327df35c9",
+      "host": "linux-x86_64",
+      "runtimeCommit": "bf865e6df4cf57789504a84566627314322e210a",
+      "sourceCommit": "92ced750dc423edcb05137cf0634b0a5a10c76f6",
+      "sourceTree": "279fa2ebf2bc146660c84017a26facbdf8972f64",
+      "supportedTriples": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl"
+      ],
+      "swiftPMArchive": "rive-catalog-swiftpm-0.1.0-linux-x86_64.zip",
+      "swiftPMArchiveSHA256": "54dbd9530547dff931546c862291df3906a3a94b6da817b9cc97ccd10bdc1321"
+    },
+    "macos-aarch64": {
+      "archiveSHA256": "18a2fed72057e66f4999a989ddb426dae431a245086f7e63697453c836fca0a5",
+      "executableSHA256": "9d0a79bb558b6b341bbec751e8397fc76650620aa8ec0abfe504f2d9681f31bc",
+      "host": "macos-aarch64",
+      "runtimeCommit": "bf865e6df4cf57789504a84566627314322e210a",
+      "sourceCommit": "92ced750dc423edcb05137cf0634b0a5a10c76f6",
+      "sourceTree": "279fa2ebf2bc146660c84017a26facbdf8972f64",
+      "supportedTriples": [
+        "arm64-apple-macosx"
+      ],
+      "swiftPMArchive": "rive-catalog-swiftpm-0.1.0-macos-aarch64.zip",
+      "swiftPMArchiveSHA256": "a977d624163b2dcb6824618bf85965cd4b9fb5b26ef12259cea819b9cf5c35ac"
+    },
+    "macos-x86_64": {
+      "archiveSHA256": "8a748509c84a2490e7625a830ce124a0d31eee2f3a9f25f2c4beca77512adcd0",
+      "executableSHA256": "5d4668d193f59966087a0a7f4dd6e48945bc17e0301d4265667546ae8757afad",
+      "host": "macos-x86_64",
+      "runtimeCommit": "bf865e6df4cf57789504a84566627314322e210a",
+      "sourceCommit": "92ced750dc423edcb05137cf0634b0a5a10c76f6",
+      "sourceTree": "279fa2ebf2bc146660c84017a26facbdf8972f64",
+      "supportedTriples": [
+        "x86_64-apple-macosx"
+      ],
+      "swiftPMArchive": "rive-catalog-swiftpm-0.1.0-macos-x86_64.zip",
+      "swiftPMArchiveSHA256": "620625b457fc54e7f891157643955a0847fc68a2c710e0306da4138bcb001ab9"
+    }
+  },
+  "packageManifestSHA256": "edafec6381796373d534831950443fb7a5d62dde79e1c4bd9eb2ee3195bb3305",
+  "pluginSHA256": "96ba100b3565019f5e62f4d94a9adebdb347adad9c827206d3a7718181487ce4",
+  "runtimeCommit": "bf865e6df4cf57789504a84566627314322e210a",
+  "sourceCommit": "92ced750dc423edcb05137cf0634b0a5a10c76f6",
+  "sourceTree": "279fa2ebf2bc146660c84017a26facbdf8972f64",
+  "swiftPMIndex": "rive-catalog-swiftpm-0.1.0.artifactbundleindex",
+  "swiftPMIndexSHA256": "39c708ab3fe631cba2b2ffc77e943530f35ceea5bf956e399eeac01d14557cf5",
+  "version": "0.1.0"
+}
