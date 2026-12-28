@@ -1,6 +1,13 @@
 # RiveAssetGenerator
 
-Generates typed Swift and Kotlin resource and playback paths from `.riv` files, with optional timeline and binding metadata.
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+![Swift: 6.2+](https://img.shields.io/badge/Swift-6.2%2B-F05138?logo=swift&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-generated-7F52FF?logo=kotlin&logoColor=white)
+![Build hosts: macOS and Linux](https://img.shields.io/badge/hosts-macOS%20arm64%20%2F%20x86__64%20%7C%20Linux%20x86__64-blue)
+
+Use Rive animations like typed resources. Generate Swift and Kotlin file,
+artboard and state-machine paths at build time instead of passing strings.
+Optional metadata exposes timeline and binding details.
 
 ## Setup
 
@@ -81,8 +88,10 @@ The build tools discover Rive files from the target’s declared resources. An o
 
 See [configuration](docs/configuration.md) for defaults and resource discovery.
 
+## Development & releases
+
+[Contributor checks, smoke tests and release workflow](docs/development.md).
+
 ## License
 
 [MIT](LICENSE). The host-side official Rive core retains the [Rive and Skia notices](LICENSE.Rive); Linux host archives include [static SDK notices](LICENSE.StaticSDK). Independent project, not affiliated with Rive Inc.
-
-[Development](docs/development.md)

@@ -21,12 +21,24 @@ case "$ref" in
 import hashlib, json, platform, re, shutil, sys
 from pathlib import Path
 assets, package = map(Path, sys.argv[1:])
-record = json.loads((package / "RELEASE.json").read_text())
+record_bytes = (package / "RELEASE.json").read_bytes()
+assert (assets / "RELEASE.json").read_bytes() == record_bytes
+record = json.loads(record_bytes)
+assert hashlib.sha256((package / "Plugins/RiveCatalogPlugin/plugin.swift").read_bytes()).hexdigest() == record["pluginSHA256"]
+index_name = record["swiftPMIndex"]
+assert Path(index_name).name == index_name
+index_bytes = (assets / index_name).read_bytes()
+assert hashlib.sha256(index_bytes).hexdigest() == record["swiftPMIndexSHA256"]
+index = json.loads(index_bytes)
 host = {("Darwin", "arm64"): "macos-aarch64",
         ("Darwin", "x86_64"): "macos-x86_64",
         ("Linux", "x86_64"): "linux-x86_64"}[(platform.system(), platform.machine())]
 entry = record["hosts"][host]
-archive = assets / entry["swiftPMArchive"]
+archive_name = entry["swiftPMArchive"]
+assert Path(archive_name).name == archive_name
+assert {"fileName": archive_name, "checksum": entry["swiftPMArchiveSHA256"],
+        "supportedTriples": entry["supportedTriples"]} in index["archives"]
+archive = assets / archive_name
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == entry["swiftPMArchiveSHA256"]
 manifest = package / "Package.swift"
 original = manifest.read_text()
