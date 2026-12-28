@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+# Real Android compiler/package smoke against a published plugin marker and host ZIP.
+# Requires JDK 17+, Gradle 8.14.1 and Android SDK 36 (ANDROID_HOME or ANDROID_SDK_ROOT).
+# Usage: GRADLE=gradle ./smoke/android.sh REPOSITORY_URL VERSION [--offline]
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+export RIVE_SMOKE_REPOSITORY="${1:?Maven repository URL required}" RIVE_SMOKE_VERSION="${2:?Publication version required}"
+shift 2
+unset RIVE_CATALOG_EXECUTABLE
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+test -d "$sdk/platforms/android-36" || { echo "Android SDK 36 required" >&2; exit 1; }
+work="$(mktemp -d)"
+trap 'rc=$?; if [ "$rc" -eq 0 ]; then rm -rf "$work"; else echo "Android smoke logs: $work" >&2; fi' EXIT
+cd "$work"
+cat > settings.gradle.kts <<'KTS'
+pluginManagement {
+    resolutionStrategy.eachPlugin {
+        when (requested.id.id) {
+            "org.jetbrains.kotlin.android" -> useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${requested.version}")
+            "org.jetbrains.kotlin.plugin.compose" -> useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:${requested.version}")
+            "com.android.application" -> useModule("com.android.tools.build:gradle:${requested.version}")
+            "io.github.alexey-matjuk.rive-assets" -> useVersion(System.getenv("RIVE_SMOKE_VERSION"))
+        }
+    }
+    repositories {
+        maven {
+            url = uri(System.getenv("RIVE_SMOKE_REPOSITORY"))
+            content { includeGroup("io.github.alexey-matjuk"); includeGroup("io.github.alexey-matjuk.rive-assets") }
+        }
+        google()
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        maven {
+            url = uri(System.getenv("RIVE_SMOKE_REPOSITORY"))
+            content { includeGroup("io.github.alexey-matjuk") }
+        }
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "rive-android-smoke"
+KTS
+cat > build.gradle.kts <<'KTS'
+plugins {
+    id("com.android.application") version "8.13.2"
+    kotlin("android") version "2.1.20"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.1.20"
+    id("io.github.alexey-matjuk.rive-assets") version "0.0.0"
+}
+android {
+    namespace = "sample.feature"
+    sourceSets.getByName("main").res.setSrcDirs(listOf("custom-res"))
+    sourceSets.getByName("main").assets.setSrcDirs(listOf("custom-assets"))
+    compileSdk = 36
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    defaultConfig {
+        applicationId = "sample.demo"
+        minSdk = 23
+        targetSdk = 36
+    }
+    buildFeatures { compose = true }
+}
+riveAssets { androidCompose.set(true) }
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2025.11.01"))
+    implementation("androidx.compose.runtime:runtime")
+    implementation("androidx.compose.ui:ui")
+    implementation("app.rive:rive-android:11.17.2")
+}
+KTS
+printf 'sdk.dir=%s\n' "$sdk" > local.properties
+echo android.useAndroidX=true > gradle.properties
+mkdir -p src/main/kotlin
+echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application /></manifest>' > src/main/AndroidManifest.xml
+cat > RiveCatalog.json <<'JSON'
+{"aliases":{"asset_panel":"assetAlias"},"includeMetadata":true}
+JSON
+python3 "$here/fixture.py" custom-res/raw/opening_panel.riv
+python3 "$here/fixture.py" custom-assets/characters/asset_panel.riv
+python3 "$here/fixture.py" catalog-only/not_declared.riv
+python3 "$here/fixture.py" src/main/res/raw/old_default.riv
+python3 "$here/fixture.py" src/main/assets/old_assets.riv
+python3 "$here/fixture.py" custom-assets/_ignored/ignored_asset.riv
+python3 "$here/fixture.py" custom-assets/CVS/ignored_asset2.riv
+python3 "$here/fixture.py" custom-res/raw-night/qualifier_only.riv
+python3 "$here/fixture.py" src/debug/assets/debug_only.riv
+python3 "$here/fixture.py" src/test/res/raw/opening_panel.riv
+cat > src/main/kotlin/Consumer.kt <<'KTS'
+package sample
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import app.rive.Fit
+import app.rive.Alignment
+import app.rive.rememberRiveWorker
+import rive.generated.Rive
+import rive.generated.RiveAssets
+import sample.feature.R
+@Composable fun NativePaths() {
+    val worker = rememberRiveWorker()
+    Rive(R.raw.opening_panel, worker)
+    Rive(RiveAssets.OpeningPanel, worker)
+    Rive(RiveAssets.OpeningPanel.Panel, worker)
+    Rive(RiveAssets.OpeningPanel.Panel.Main, worker, modifier = Modifier, playing = false,
+         fit = Fit.Contain(Alignment.Center), loading = {}, error = { throw it })
+    Rive(RiveAssets.AssetAlias.Panel.Main, worker)
+}
+fun fullMetadata() = RiveAssets.asset_openingPanel.metadata.artboards.first().timelines.first().duration
+KTS
+run() { "${GRADLE:-gradle}" --configuration-cache --console=plain "$@"; }
+fail() {
+    logfile="$1"; reason="$2"; shift 2
+    if run "$@" > "$logfile" 2>&1; then
+        cat "$logfile"; echo "Expected build failure: $reason" >&2; exit 1
+    fi
+    grep -F "$reason" "$logfile"
+}
+generated=build/generated/riveCatalog/kotlin/RiveAssets.kt
+adapter=build/generated/riveCatalog/kotlin/RiveCompose.kt
+run "$@" compileDebugKotlin mergeDebugAssets | tee first.log
+grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"
+grep -F 'AndroidRiveSource.Asset("characters/asset_panel.riv")' "$generated"
+grep -F 'object AssetAlias : AndroidRivePath' "$generated"
+if grep -E 'object (NotDeclared|OldDefault|OldAssets|IgnoredAsset|IgnoredAsset2|QualifierOnly|DebugOnly)' "$generated"; then exit 1; fi
+grep -F 'rememberRiveFile(source, worker)' "$adapter"
+# This compiles the real SDK, while packaging confirms the nested asset survived.
+test "$(find build/intermediates -path '*/characters/asset_panel.riv' -type f | wc -l | tr -d ' ')" -gt 0
+run "$@" compileDebugKotlin mergeDebugAssets | tee repeat.log
+grep -F 'Reusing configuration cache.' repeat.log
+grep -F ':generateRiveCatalog UP-TO-DATE' repeat.log
+python3 "$here/fixture.py" custom-res/raw/extra.riv
+run "$@" compileDebugKotlin | tee added.log
+grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`extra`)' "$generated"
+rm custom-res/raw/extra.riv
+run "$@" compileDebugKotlin | tee removed.log
+if grep -F 'object Extra' "$generated"; then exit 1; fi
+# Compile-time prevention of independently paired resource and metadata paths.
+cat > src/main/kotlin/Invalid.kt <<'KTS'
+import app.rive.core.CommandQueue
+import androidx.compose.runtime.Composable
+import rive.generated.Rive
+import rive.generated.RiveAssets
+import sample.feature.R
+@Composable fun invalid(worker: CommandQueue) {
+    Rive(RiveAssets.NotDeclared, worker)
+    Rive(R.raw.opening_panel, RiveAssets.OpeningPanel.Panel, worker)
+}
+KTS
+fail invalid.log 'Invalid.kt:' "$@" compileDebugKotlin
+rm src/main/kotlin/Invalid.kt
+# Reject different possible bytes under the exact same Android resource ID or
+# AssetManager path, before any typed path can silently select an overlay.
+for conflict in custom-res/raw-night/opening_panel.riv src/debug/res/raw/opening_panel.riv; do
+    python3 "$here/fixture.py" "$conflict"
+    fail conflict.log 'Conflicting Android raw resource across source sets or qualifiers: opening_panel' "$@" generateRiveCatalog
+    rm "$conflict"
+done
+python3 "$here/fixture.py" src/debug/assets/characters/asset_panel.riv
+fail asset-conflict.log 'Conflicting Android asset across source sets: characters/asset_panel.riv' "$@" generateRiveCatalog
+rm src/debug/assets/characters/asset_panel.riv
+# Never hide a possible override merely because it is a symlink.
+ln -s "$work/custom-res/raw/opening_panel.riv" src/debug/res/raw/opening_panel.riv
+fail symlink.log 'Android Rive catalog cannot prove packaged resource ownership through a symbolic link' "$@" generateRiveCatalog
+rm src/debug/res/raw/opening_panel.riv
+# Core mode leaves typed paths unchanged.
+echo '{"aliases":{"asset_panel":"assetAlias"}}' > RiveCatalog.json
+run "$@" compileDebugKotlin | tee core.log
+grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"
+grep -F ', false)' "$generated"
+# An empty opted-in module still has the raw-ID overload and no invented paths.
+mkdir -p saved
+mv custom-res/raw/opening_panel.riv custom-assets/characters/asset_panel.riv saved/
+mv RiveCatalog.json saved/
+mv src/main/kotlin/Consumer.kt saved/
+cat > src/main/kotlin/Consumer.kt <<'KTS'
+import rive.generated.RiveAssets
+fun empty() = RiveAssets.entries
+KTS
+run "$@" compileDebugKotlin | tee empty.log
+grep -F 'val entries: List<RiveAsset> by lazy { emptyList() }' "$generated"
+grep -F '@RawRes resourceId: Int' "$adapter"
+mv saved/opening_panel.riv custom-res/raw/
+mv saved/asset_panel.riv custom-assets/characters/
+mv saved/RiveCatalog.json .
+mv saved/Consumer.kt src/main/kotlin/
+# Switching off adapter removes generated Android imports/source. Metadata-only
+# compilation no longer needs either the Compose compiler or Rive dependency.
+python3 - <<'PY'
+from pathlib import Path
+p = Path("build.gradle.kts")
+s = p.read_text().replace('    id("org.jetbrains.kotlin.plugin.compose") version "2.1.20"\n','').replace('    buildFeatures { compose = true }\n','').replace('riveAssets { androidCompose.set(true) }','riveAssets { androidCompose.set(false) }')
+s = s.split('dependencies {')[0]
+p.write_text(s)
+PY
+cat > src/main/kotlin/Consumer.kt <<'KTS'
+import rive.generated.RiveAssets
+import rive.generated.RivePath
+fun paths(): List<RivePath> = listOf(RiveAssets.OpeningPanel.Panel.Main, RiveAssets.AssetAlias.Panel.Main)
+KTS
+run "$@" compileDebugKotlin | tee metadata.log
+test ! -e "$adapter"
+if grep -F 'AndroidResourceIds' "$generated"; then exit 1; fi
+# Matching custom Android ignore patterns remove symbols, rather than making
+# nonexistent assets metadata-only. Unmatched resources remain available.
+python3 "$here/fixture.py" custom-assets/skip_this.riv
+python3 "$here/fixture.py" custom-assets/keep_this.riv
+python3 - <<'PY2'
+from pathlib import Path
+p = Path("build.gradle.kts")
+p.write_text(p.read_text().replace('    namespace = "sample.feature"', '    namespace = "sample.feature"\n    androidResources { ignoreAssetsPatterns.add("skip*") }'))
+PY2
+run "$@" compileDebugKotlin mergeDebugAssets | tee custom-ignore.log
+grep -F 'object KeepThis : RivePath' "$generated"
+if grep -F 'object SkipThis' "$generated"; then exit 1; fi
+test "$(find build/intermediates -name 'skip_this.riv' -type f | wc -l | tr -d ' ')" -eq 0
+test "$(find build/intermediates -name 'keep_this.riv' -type f | wc -l | tr -d ' ')" -gt 0
+# ANDROID_AAPT_IGNORE also applies to Android raw resources (verified against
+# the real AGP resource packaging task), not just native assets.
+ANDROID_AAPT_IGNORE=opening_panel.riv run "$@" --rerun-tasks generateRiveCatalog packageDebugResources | tee environment-ignore.log
+if grep -F 'object OpeningPanel' "$generated"; then exit 1; fi
+if find build/intermediates/packaged_res -name opening_panel.riv | grep .; then exit 1; fi
+echo "Android Compose compiler/package smoke passed (no device rendering)."

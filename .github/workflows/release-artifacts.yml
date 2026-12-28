@@ -1,0 +1,239 @@
+name: Prepare release artifacts
+
+# Build from the reviewed main SHA. No publication or tag mutation.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'New release version (e.g. 0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rive-assets-release-artifacts
+  cancel-in-progress: false
+
+env:
+  SWIFT_VERSION: '6.4.4'
+  GRADLE_VERSION: '8.14.1'
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    outputs:
+      release_sha: ${{ steps.source.outputs.sha }}
+      release_tree: ${{ steps.source.outputs.tree }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact source and unused tag names
+        id: source
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          for tag in "$VERSION" "source/$VERSION"; do
+            if git show-ref --verify --quiet "refs/tags/$tag"; then
+              echo "Tag already exists: $tag"; exit 1
+            fi
+          done
+          printf 'sha=%s\ntree=%s\n' "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+
+  host-cli:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            host: macos-aarch64
+          - runner: macos-26-intel
+            host: macos-x86_64
+          - runner: ubuntu-24.04
+            host: linux-x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.validate.outputs.release_sha }}
+          persist-credentials: false
+          submodules: true
+      - name: Import pinned Swift signing keys on Linux
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          # The pinned setup action verifies the Swiftly bootstrap before
+          # importing signing keys; a clean runner has no matching public key.
+          # Source: https://www.swift.org/keys/active/
+          export GNUPGHOME="$RUNNER_TEMP/rive-swift-gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          keyfile="$(mktemp "$RUNNER_TEMP/swift-signing-key.XXXXXX")"
+          trap 'rm -f "$keyfile"' EXIT
+          import_key() {
+            local url="$1" expected="$2" actual
+            curl --proto '=https' --proto-redir '=https' --fail --silent --show-error \
+              --location --retry 3 --output "$keyfile" "$url"
+            # Require exactly one primary fingerprint, not a matching suffix or
+            # a fingerprint of a subkey. Do not import an unverified key.
+            actual="$(gpg --batch --no-tty --with-colons --with-fingerprint --show-keys "$keyfile" | \
+              awk -F: '$1 == "pub" { primary = 1; next } primary && $1 == "fpr" { print $10; primary = 0 }')"
+            if [ "$actual" != "$expected" ]; then
+              echo "Unexpected Swift signing-key fingerprint: $actual" >&2
+              exit 1
+            fi
+            gpg --batch --no-tty --import "$keyfile"
+            gpg --batch --no-tty --fingerprint "$expected"
+          }
+          import_key https://swift.org/keys/automatic-signing-key-4.asc E813C892820A6FA13755B268F167DF1ACF9CE069
+          import_key https://swift.org/keys/release-key-swift-6.x.asc 52BB7E3DE28A71BE22EC05FFEF80A866B47A981F
+          # Subsequent setup-swift and Swiftly processes use this job-local
+          # keyring. Their ordinary signature verification remains enabled.
+          printf 'GNUPGHOME=%s\n' "$GNUPGHOME" >> "$GITHUB_ENV"
+      - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9 # v3
+        with:
+          swift-version: ${{ env.SWIFT_VERSION }}
+      - name: Build and stage host binary
+        env:
+          HOST: ${{ matrix.host }}
+          RELEASE_SHA: ${{ needs.validate.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          swift --version
+          python3 tools/check_rive_runtime.py
+          stage="$RUNNER_TEMP/host-stage"
+          mkdir -p "$stage"
+          swift test
+          if [ "$HOST" = linux-x86_64 ]; then
+            test "$(uname -m)" = x86_64
+            swift sdk install https://download.swift.org/swift-6.4.4-release/static-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz --checksum 3360d7f1266fa76c74dd5ab91faab000486d536b3fcebea7166e36580c398e2c
+            sdk=x86_64-swift-linux-musl
+            swift build -c release --swift-sdk "$sdk" --product rive-catalog
+            cp "$(swift build -c release --swift-sdk "$sdk" --show-bin-path)/rive-catalog" "$stage"/
+            # The static SDK includes DWARF and nonessential symbols even in
+            # release builds. Strip the staged copy before all runtime checks.
+            echo "Linux executable before strip: $(wc -c < "$stage"/rive-catalog) bytes"
+            strip --strip-unneeded "$stage"/rive-catalog
+            echo "Linux executable after strip: $(wc -c < "$stage"/rive-catalog) bytes"
+            file "$stage"/rive-catalog
+            readelf -l "$stage"/rive-catalog > "$stage"/program-headers.txt
+            readelf -d "$stage"/rive-catalog > "$stage"/dynamic-section.txt
+            if grep -q INTERP "$stage"/program-headers.txt; then exit 1; fi
+            if grep -q NEEDED "$stage"/dynamic-section.txt; then exit 1; fi
+          else
+            case "$HOST:$(uname -m)" in
+              macos-aarch64:arm64|macos-x86_64:x86_64) ;;
+              *) echo "Incorrect runner architecture"; exit 1 ;;
+            esac
+            swift build -c release --product rive-catalog
+            cp "$(swift build -c release --show-bin-path)/rive-catalog" "$stage"/
+            file "$stage"/rive-catalog
+            otool -L "$stage"/rive-catalog | tee "$stage"/dylibs.txt
+            # Consumer macOS supplies system Swift/Foundation libraries only.
+            # Reject unexpected toolchain or Homebrew runtime dependencies.
+            if awk 'NR>1 && $1 !~ /^\/(usr\/lib|System\/Library)\// { print; bad=1 } END { exit !bad }' "$stage"/dylibs.txt; then
+              echo "Non-system dynamic library required by host executable"; exit 1
+            fi
+          fi
+          # Match the consumer HostArchive limits before exercising or
+          # archiving any host binary. These are uncompressed sizes.
+          binary_bytes=$(wc -c < "$stage"/rive-catalog)
+          project_license_bytes=$(wc -c < LICENSE)
+          rive_license_bytes=$(wc -c < LICENSE.Rive)
+          echo "$HOST executable: $binary_bytes bytes; licenses: $project_license_bytes, $rive_license_bytes bytes"
+          if (( binary_bytes <= 0 || binary_bytes > 128 * 1024 * 1024 ||
+                project_license_bytes <= 0 || project_license_bytes > 64 * 1024 ||
+                rive_license_bytes <= 0 || rive_license_bytes > 64 * 1024 )); then
+            echo "Host archive entries exceed the consumer's size limits" >&2
+            exit 1
+          fi
+          if [ "$HOST" = linux-x86_64 ]; then
+            static_sdk_bytes=$(wc -c < LICENSE.StaticSDK)
+            if (( static_sdk_bytes <= 0 || static_sdk_bytes > 256 * 1024 )); then
+              echo "Static SDK notice exceeds the consumer's size limit" >&2
+              exit 1
+            fi
+          fi
+          # Remove the build directory from its original path before exercising the copy.
+          mv .build "$RUNNER_TEMP/build-before-smoke"
+          python3 gradle-plugin/smoke/fixture.py "$stage"/sample.riv
+          printf '{"includeMetadata":true}\n' > "$stage"/RiveCatalog.json
+          if [ "$HOST" = linux-x86_64 ]; then
+            docker run --rm --network none -v "$stage:/smoke" ubuntu:24.04 \
+              /smoke/rive-catalog --format json --config /smoke/RiveCatalog.json --output /smoke/catalog.json /smoke/sample.riv
+          else
+            (cd "$stage"; env -i PATH=/usr/bin:/bin HOME="$HOME" ./rive-catalog --format json --config RiveCatalog.json --output catalog.json sample.riv)
+          fi
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import os
+
+          output = json.loads(Path(os.environ["RUNNER_TEMP"], "host-stage", "catalog.json").read_text())
+          assert len(output) == 1 and output[0]["resource"] == "sample" and output[0]["includesMetadata"]
+          boards = output[0]["metadata"]["artboards"]
+          assert len(boards) == 2 and boards[0]["width"] == 320
+          assert boards[0]["timelines"][0]["duration"] == 2
+          PY
+          python3 tools/swiftpm_distribution.py host --host "$HOST" --binary "$stage/rive-catalog" --output "$RUNNER_TEMP/host-artifacts"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rive-catalog-${{ matrix.host }}
+          path: ${{ runner.temp }}/host-artifacts/
+          if-no-files-found: error
+
+  assemble:
+    needs: [validate, host-cli]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.validate.outputs.release_sha }}
+          persist-credentials: false
+          submodules: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: rive-catalog-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/cli-artifacts
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+      - name: Assemble SwiftPM and verify unsigned Maven staging
+        env:
+          VERSION: ${{ inputs.version }}
+          RELEASE_SHA: ${{ needs.validate.outputs.release_sha }}
+          RELEASE_TREE: ${{ needs.validate.outputs.release_tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$RELEASE_TREE"
+          python3 tools/check_rive_runtime.py
+          python3 tools/swiftpm_distribution.py build --archives "$RUNNER_TEMP/cli-artifacts" \
+            --output "$RUNNER_TEMP/release-kit" --version "$VERSION"
+          gradle -p gradle-plugin --no-daemon -PreleaseVersion="$VERSION" \
+            -PreleaseSourceCommit="$RELEASE_SHA" -PreleaseSourceTree="$RELEASE_TREE" \
+            -PcliArtifactsDir="$RUNNER_TEMP/cli-artifacts" test validatePlugins publishAllPublicationsToLocalTestRepository
+          ./gradle-plugin/smoke/run.sh "file://$PWD/gradle-plugin/build/test-repository" "$VERSION"
+          python3 tools/central_bundle.py --repository gradle-plugin/build/test-repository \
+            --release "$RUNNER_TEMP/release-kit/package/RELEASE.json" \
+            --write-manifest "$RUNNER_TEMP/release-kit/MAVEN-SHA256SUMS"
+          cp -R gradle-plugin/build/test-repository "$RUNNER_TEMP/release-kit/maven"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-kit-${{ inputs.version }}
+          path: ${{ runner.temp }}/release-kit/
+          if-no-files-found: error

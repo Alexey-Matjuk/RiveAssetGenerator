@@ -1,0 +1,278 @@
+#!/usr/bin/env bash
+# Consumer resolves a real published plugin marker and matching host ZIP.
+# Usage: GRADLE=gradle ./smoke/run.sh REPOSITORY_URL VERSION [--offline]
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="${1:?Maven repository URL required}"
+version="${2:?Publication version required}"
+shift 2
+export RIVE_SMOKE_REPOSITORY="$repo" RIVE_SMOKE_VERSION="$version"
+unset RIVE_CATALOG_EXECUTABLE
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+cat > settings.gradle.kts <<'KTS'
+pluginManagement {
+    repositories {
+        maven {
+            url = uri(System.getenv("RIVE_SMOKE_REPOSITORY"))
+            content { includeGroup("io.github.alexey-matjuk"); includeGroup("io.github.alexey-matjuk.rive-assets") }
+        }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+    // Also works offline when KGP module is cached but its plugin marker is not.
+    resolutionStrategy.eachPlugin {
+        if (requested.id.id == "org.jetbrains.kotlin.jvm") {
+            useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${requested.version}")
+        }
+        if (requested.id.id == "io.github.alexey-matjuk.rive-assets") {
+            useVersion(System.getenv("RIVE_SMOKE_VERSION"))
+        }
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        maven {
+            url = uri(System.getenv("RIVE_SMOKE_REPOSITORY"))
+            content { includeGroup("io.github.alexey-matjuk") }
+        }
+        mavenCentral()
+    }
+}
+rootProject.name = "rive-assets-smoke"
+KTS
+cat > build.gradle.kts <<'KTS'
+plugins {
+    kotlin("jvm") version "2.2.21"
+    id("io.github.alexey-matjuk.rive-assets") version "0.0.0"
+}
+riveAssets {
+    packageName.set("example.generated")
+}
+tasks.register<JavaExec>("verifyRiveSizes") {
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("UsePathKt")
+}
+KTS
+mkdir -p src/main/kotlin
+cat > src/main/kotlin/UseCatalog.kt <<'KTS'
+import example.generated.RiveAssets
+fun assetWidth() = RiveAssets.entries.firstOrNull()?.metadata?.artboards?.firstOrNull()?.width
+fun metadataIncluded() = RiveAssets.entries.firstOrNull()?.includesMetadata
+KTS
+cat > src/main/kotlin/UsePath.kt <<'KTS'
+import example.generated.RiveAssets
+import example.generated.RivePath
+import example.generated.RiveSize
+
+fun filePath(): RivePath = RiveAssets.Sample
+fun boardPath(): RivePath = RiveAssets.Sample.Panel
+fun machinePath(): RivePath = RiveAssets.Sample.Panel.Main
+fun main() {
+    val defaultSize: RiveSize = filePath().size
+    val otherSize: RiveSize = RiveAssets.Sample.Other.size
+    val otherMachineSize: RiveSize = RiveAssets.Sample.Other.OtherMachine.size
+    check(defaultSize == RiveSize(320.0, 540.0))
+    check(boardPath().size == defaultSize && machinePath().size == defaultSize)
+    check(otherSize == RiveSize(640.0, 360.0) && otherMachineSize == otherSize)
+    println("Kotlin scoped size PASS")
+}
+KTS
+python3 "$here/fixture.py" src/main/resources/sample.riv
+python3 "$here/fixture.py" src/main/assets/not_declared.riv
+python3 "$here/fixture.py" src/main/res/raw/not_declared_raw.riv
+python3 "$here/fixture.py" src/test/resources/test_only.riv
+run() { "${GRADLE:-gradle}" --no-daemon --configuration-cache --console=plain "$@" compileKotlin; }
+generated=build/generated/riveCatalog/kotlin/RiveAssets.kt
+run "$@" | tee first.log
+"${GRADLE:-gradle}" --no-daemon --configuration-cache --console=plain "$@" verifyRiveSizes | tee sizes.log
+grep -F "Kotlin scoped size PASS" sizes.log
+grep -F 'val asset_sample:' "$generated"
+if grep -E 'val asset_(notDeclared|notDeclaredRaw|testOnly):' "$generated"; then exit 1; fi
+grep -F '320.0' "$generated"
+grep -F 'object Sample : RivePath' "$generated"
+grep -F 'object Panel : RivePath' "$generated"
+grep -F 'object Main : RivePath' "$generated"
+if grep -F 'RiveTimeline("Idle"' "$generated"; then
+    echo "Expected core-only catalog without opt-in metadata" >&2; exit 1
+fi
+grep -F ', false)' "$generated"
+if grep -E 'data class Rive(Selection|Phase)|val selection:' "$generated"; then
+    echo "Unexpected generated playback configuration types" >&2; exit 1
+fi
+run "$@" | tee repeat.log
+grep -F ':generateRiveCatalog UP-TO-DATE' repeat.log
+grep -F 'Reusing configuration cache.' repeat.log
+# A nested authored name must never shadow Kotlin's types, annotations or
+# the catalog's metadata constructors. Exercise all scopes through real compilation.
+for asset in string rive-asset list size rive-size; do
+    python3 "$here/fixture.py" "src/main/resources/$asset.riv" --shadowing
+done
+cat > src/main/kotlin/ShadowPaths.kt <<'KTS'
+import example.generated.RiveAsset
+import example.generated.RiveAssets
+import example.generated.RivePath
+
+fun shadowFiles(): List<RivePath> = listOf(RiveAssets.String_2, RiveAssets.RiveAsset_2, RiveAssets.List_2)
+fun shadowBoards(): List<RivePath> = listOf(RiveAssets.String_2.String_2, RiveAssets.RiveAsset_2.Deprecated_2,
+    RiveAssets.List_2.DeprecationLevel_2, RiveAssets.List_2.RiveAsset_2, RiveAssets.List_2.List_2)
+fun shadowMachines(): List<RivePath> = listOf(RiveAssets.String_2.String_2.String_2,
+    RiveAssets.String_2.String_2.Deprecated_2, RiveAssets.String_2.String_2.DeprecationLevel_2,
+    RiveAssets.RiveAsset_2.String_2.RiveAsset_2, RiveAssets.List_2.String_2.List_2)
+fun shadowSizes(): List<RivePath> = listOf(RiveAssets.SizeAsset.Size_2.Size_2,
+    RiveAssets.RiveSize_2.RiveSize_2.RiveSize_2, RiveAssets.String_2.String_2.Size_2,
+    RiveAssets.String_2.String_2.RiveSize_2)
+fun metadataStillCompiles(): List<RiveAsset> = RiveAssets.entries
+KTS
+run "$@" | tee shadowing.log
+cat > src/main/kotlin/AmbiguousPaths.kt <<'KTS'
+import example.generated.RiveAssets
+import example.generated.RivePath
+
+fun ambiguousBoard(): RivePath = RiveAssets.String_2.Duplicate
+fun ambiguousMachine(): RivePath = RiveAssets.String_2.String_2.Duplicate
+KTS
+if run "$@" > ambiguous.log 2>&1; then
+    cat ambiguous.log
+    echo "Expected ambiguous named paths to fail compilation" >&2
+    exit 1
+fi
+grep -F 'Artboard name "Duplicate" is ambiguous in its owner' ambiguous.log
+grep -F 'State machine name "Duplicate" is ambiguous in its owner' ambiguous.log
+rm src/main/kotlin/ShadowPaths.kt src/main/kotlin/AmbiguousPaths.kt
+rm src/main/resources/string.riv src/main/resources/rive-asset.riv src/main/resources/list.riv src/main/resources/size.riv src/main/resources/rive-size.riv
+python3 "$here/fixture.py" src/main/resources/sample.riv 480
+run "$@" | tee changed.log
+grep -F '480.0' "$generated"
+if grep -F ':generateRiveCatalog UP-TO-DATE' changed.log; then exit 1; fi
+python3 "$here/fixture.py" src/main/resources/nested/extra.riv
+run "$@" | tee added.log
+grep -F 'val asset_extra:' "$generated"
+rm src/main/resources/nested/extra.riv
+run "$@" | tee removed.log
+if grep -F 'val asset_extra:' "$generated"; then exit 1; fi
+rm src/main/kotlin/UsePath.kt
+rm src/main/resources/sample.riv
+run "$@" | tee empty.log
+grep -F 'val entries: List<RiveAsset> by lazy { emptyList() }' "$generated"
+if grep -F 'val asset_sample:' "$generated"; then exit 1; fi
+python3 "$here/fixture.py" src/main/resources/restored.riv
+run "$@" | tee restored.log
+grep -F 'val asset_restored:' "$generated"
+# The target declares another resource directory via its ordinary Gradle DSL,
+# including a source-set exclusion. Config only supplies an alias/metadata.
+cat >> build.gradle.kts <<'KTS'
+sourceSets.main {
+    resources.srcDir("DeclaredAnimations")
+    resources.exclude("excluded/**")
+}
+KTS
+python3 "$here/fixture.py" DeclaredAnimations/outside.riv
+python3 "$here/fixture.py" DeclaredAnimations/excluded/ignored.riv
+cat > RiveCatalog.json <<'JSON'
+{"aliases":{"outside":"specialPanel"},"includeMetadata":true}
+JSON
+cat > src/main/kotlin/ConfiguredPath.kt <<'KTS'
+import example.generated.RiveAssets
+fun configuredPath() = RiveAssets.SpecialPanel.Panel.Main
+fun configuredTimeline() = RiveAssets.asset_specialPanel.metadata.artboards.first().timelines.first().duration
+fun configuredMetadataIncluded() = RiveAssets.asset_specialPanel.includesMetadata
+KTS
+run "$@" | tee paths.log
+grep -F 'val asset_specialPanel:' "$generated"
+grep -F 'RiveTimeline("Idle"' "$generated"
+grep -F ', true)' "$generated"
+if grep -F 'val asset_ignored:' "$generated"; then exit 1; fi
+run "$@" | tee paths-repeat.log
+grep -F ':generateRiveCatalog UP-TO-DATE' paths-repeat.log
+grep -F 'Reusing configuration cache.' paths-repeat.log
+python3 "$here/fixture.py" DeclaredAnimations/new.riv
+run "$@" | tee declared-added.log
+grep -F 'val asset_new:' "$generated"
+# Files the target does not own must not be read by the catalog CLI.
+printf 'NOT A RIVE FILE' > src/main/assets/not_declared.riv
+printf 'NOT A RIVE FILE' > DeclaredAnimations/excluded/ignored.riv
+run "$@" | tee excluded-changed.log
+grep -F ':generateRiveCatalog UP-TO-DATE' excluded-changed.log
+rm DeclaredAnimations/new.riv DeclaredAnimations/outside.riv
+run "$@" > alias-removed.log 2>&1 && { cat alias-removed.log; exit 1; }
+grep -F 'Configured resources missing: outside' alias-removed.log
+rm src/main/kotlin/ConfiguredPath.kt RiveCatalog.json
+cat > rive-catalog.json <<'JSON'
+{"aliases":{"restored":"restoredAlias"}}
+JSON
+cat >> build.gradle.kts <<'KTS'
+riveAssets {
+    configFile.set(layout.projectDirectory.file("rive-catalog.json"))
+}
+KTS
+cat > src/main/kotlin/AliasPath.kt <<'KTS'
+import example.generated.RiveAssets
+fun aliasPath() = RiveAssets.RestoredAlias.Panel.Main
+KTS
+run "$@" | tee configured.log
+grep -F 'val asset_restoredAlias:' "$generated"
+grep -F 'override val resource: String = "restored"' "$generated"
+rm src/main/resources/restored.riv
+fail_config() {
+    local log="$1" pattern="$2"
+    shift 2
+    if run "$@" > "$log" 2>&1; then
+        cat "$log"
+        echo "Expected invalid config to fail: $log" >&2
+        exit 1
+    fi
+    grep -F "$pattern" "$log"
+}
+# The CLI still validates explicit configs in an otherwise empty module.
+fail_config missing-alias.log 'Configured resources missing: restored' "$@"
+rm src/main/kotlin/AliasPath.kt
+cat > rive-catalog.json <<'JSON'
+{"resourceDirectories":["/not-a-resource-directory"]}
+JSON
+fail_config unknown-directory-key.log 'Unknown catalog configuration keys: resourceDirectories' "$@"
+cat > rive-catalog.json <<'JSON'
+{"assets":{"restored":{}}}
+JSON
+fail_config unknown-asset-key.log 'Unknown catalog configuration keys: assets' "$@"
+cat > rive-catalog.json <<'JSON'
+{"unexpected":true}
+JSON
+fail_config unknown-key.log 'Unknown catalog configuration keys: unexpected' "$@"
+cat > rive-catalog.json <<'JSON'
+{"paths":null}
+JSON
+fail_config null-paths.log 'Unknown catalog configuration keys: paths' "$@"
+cat > rive-catalog.json <<'JSON'
+{"includeMetadata":null}
+JSON
+fail_config null-metadata.log 'error:' "$@"
+cat > rive-catalog.json <<'JSON'
+{"paths":["DeclaredAnimations"]}
+JSON
+fail_config legacy-paths.log 'Unknown catalog configuration keys: paths' "$@"
+cat > rive-catalog.json <<'JSON'
+{"aliases":{},"includeMetadata":false}
+JSON
+run "$@" | tee configured-empty.log
+grep -F 'val entries: List<RiveAsset> by lazy { emptyList() }' "$generated"
+# Even a declared resource directory built by another task needs the host CLI.
+rm rive-catalog.json
+python3 - <<'PYBUILD'
+from pathlib import Path
+p = Path("build.gradle.kts")
+p.write_text(p.read_text().replace('    configFile.set(layout.projectDirectory.file("rive-catalog.json"))\n', ''))
+PYBUILD
+python3 "$here/fixture.py" source-animation/generated.riv
+cat >> build.gradle.kts <<'KTS'
+val prepareDeclaredRive by tasks.registering(Copy::class) {
+    from("source-animation")
+    into(layout.buildDirectory.dir("declared-generated"))
+}
+sourceSets.main { resources.srcDir(prepareDeclaredRive) }
+KTS
+run "$@" | tee generated-resource.log
+grep -F 'val asset_generated:' "$generated"
+grep -F ':prepareDeclaredRive' generated-resource.log
+printf 'Local/remote Maven resolution, typed paths and Kotlin compilation, name shadowing and ambiguity diagnostics, metadata opt-in, declared resources and configuration-cache paths, add/change/delete/empty, missing alias and rejected invalid configuration passed.\n'

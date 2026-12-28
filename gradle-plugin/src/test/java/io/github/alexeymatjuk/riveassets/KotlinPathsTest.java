@@ -1,0 +1,156 @@
+package io.github.alexeymatjuk.riveassets;
+
+import org.junit.Test;
+import java.util.List;
+import java.util.Map;
+import static org.junit.Assert.*;
+
+public class KotlinPathsTest {
+    @Test public void defaultsAndScopedNamesDoNotChangeMetadata() {
+        var opening = asset("opening_panel", "openingPanel",
+            board("Panel", "Main controls"), board("Other", "Other machine"));
+        var unrelated = asset("unrelated", "unrelated", board("Panel", "Main controls"));
+        String source = KotlinCatalog.render("sample.generated", List.of(opening, unrelated));
+        assertTrue(source.contains("val asset_openingPanel: RiveAsset"));
+        assertTrue(source.contains("val entries: List<RiveAsset>"));
+        assertTrue(source.contains("object OpeningPanel : RivePath {\n" +
+            "        override val resource: String = \"opening_panel\"\n" +
+            "        override val artboardName: String? = null\n" +
+            "        override val stateMachineName: String? = null"));
+        assertTrue(source.contains("object Panel : RivePath {\n" +
+            "            override val resource: String get() = RiveAssets.OpeningPanel.resource\n" +
+            "            override val artboardName: String = \"Panel\"\n" +
+            "            override val stateMachineName: String? = null"));
+        assertTrue(source.contains("get() = RiveAssets.OpeningPanel.Panel.artboardName"));
+        assertTrue(source.contains("override val stateMachineName: String = \"Main controls\""));
+        assertTrue(source.contains("get() = RiveAssets.Unrelated.Panel.artboardName"));
+    }
+
+    @Test public void allSelectionLevelsExposeNonoptionalSizeFromTheirOwningArtboard() {
+        var opening = asset("opening_panel", "openingPanel",
+            board("Panel", "Main controls"), board("Other", "Other machine"));
+        String source = KotlinCatalog.render("sample.generated", List.of(opening));
+        assertTrue(source.contains("data class RiveSize(val width: Double, val height: Double)"));
+        assertTrue(source.contains("val size: RiveSize"));
+        assertTrue(source.contains("override val size: RiveSize get() = RiveAssets.asset_openingPanel.metadata.artboards[0].size"));
+        assertTrue(source.contains("override val size: RiveSize get() = RiveAssets.asset_openingPanel.metadata.artboards[1].size"));
+        assertTrue(source.contains("override val size: RiveSize get() = RiveAssets.OpeningPanel.Other.size"));
+        assertFalse(source.contains("artboardSize"));
+    }
+
+    @Test public void ambiguousRawNamesPreserveInventoryButCannotBeSelected() {
+        var opening = asset("sample", "sample",
+            board("Duplicate", "Unused"), board("Duplicate", "Different"),
+            board("Panel", "Same", "Same", "Main controls", "Main-controls"));
+        String source = KotlinCatalog.render("sample.generated", List.of(opening));
+        assertEquals(2, occurrences(source, "RiveArtboard(\"Duplicate\""));
+        assertEquals(2, occurrences(source, "RiveStateMachine(\"Same\""));
+        assertTrue(source.contains("Artboard name \\\"Duplicate\\\" is ambiguous"));
+        assertTrue(source.contains("State machine name \\\"Same\\\" is ambiguous"));
+        assertTrue(source.contains("level = DeprecationLevel.ERROR)"));
+        assertFalse(source.contains("object Duplicate : RivePath"));
+        assertFalse(source.contains("object Same : RivePath"));
+        assertTrue(source.contains("object MainControls : RivePath"));
+        assertTrue(source.contains("object MainControls_2 : RivePath"));
+        assertTrue(source.contains("RiveAssets.asset_sample.metadata.artboards[2].size"));
+    }
+
+    @Test public void collisionsAndUnusualNamesAreDeterministicAndOwnerScoped() {
+        var assets = List.of(
+            asset("first", "example", board("PANEL", "Rive path"), board("Panel", "Main")),
+            asset("second", "Example", board("Panel", "Main"), board("123", "雪")));
+        String first = KotlinCatalog.render("sample.generated", assets);
+        assertEquals(first, KotlinCatalog.render("sample.generated", assets));
+        assertTrue(first.contains("object Example : RivePath"));
+        assertTrue(first.contains("object Example_2 : RivePath"));
+        assertTrue(first.contains("object PANEL : RivePath"));
+        assertTrue(first.contains("object Panel_2 : RivePath"));
+        assertTrue(first.contains("object RivePath_2 : RivePath"));
+        assertTrue(first.contains("object Item123 : RivePath"));
+        assertTrue(first.contains("object _u96EA_ : RivePath"));
+        assertTrue(first.contains("get() = RiveAssets.Example_2.Panel.artboardName"));
+    }
+
+    @Test public void generatedTypesAndAnnotationNamesCannotBeShadowedAtAnyScope() {
+        var assets = List.of(
+            asset("string", "string", board("String", "String", "Deprecated", "DeprecationLevel", "Size", "RiveSize"),
+                board("Deprecated", "RiveAsset"), board("DeprecationLevel", "List"), board("Size", "Size"), board("RiveSize", "RiveSize")),
+            asset("rive-asset", "riveAsset", board("RiveMetadata", "RiveArtboard")),
+            asset("list", "list", board("List", "Map")),
+            asset("case-collision", "String", board("String", "String")));
+        String source = KotlinCatalog.render("sample.generated", assets);
+        for (String reserved : List.of("String", "Deprecated", "DeprecationLevel", "RiveAsset",
+            "RiveMetadata", "RiveArtboard", "List", "Map", "RiveSize", "Size")) {
+            assertTrue(source, source.contains("object " + reserved + "_2 : RivePath"));
+            assertFalse(source, source.contains("object " + reserved + " : RivePath"));
+        }
+        assertTrue(source.contains("object String_3 : RivePath"));
+        assertTrue(source.contains("get() = RiveAssets.String_2.String_2.artboardName"));
+        assertTrue(source.contains("override val stateMachineName: String = \"Deprecated\""));
+        assertTrue(source.contains("val asset_riveAsset: RiveAsset"));
+        assertTrue(source.contains("val entries: List<RiveAsset>"));
+    }
+
+    @Test public void aliasKeepsFilenameAndAuthoredDefaultPath() {
+        var entry = asset("opening_panel", "panelAlias",
+            board("Panel", "Main"), board("Other", "Alternate"));
+        String source = KotlinCatalog.render("sample.generated", List.of(entry));
+        assertTrue(source.contains("object PanelAlias : RivePath {\n" +
+            "        override val resource: String = \"opening_panel\"\n" +
+            "        override val artboardName: String? = null\n" +
+            "        override val stateMachineName: String? = null"));
+        assertTrue(source.contains("get() = RiveAssets.PanelAlias.Panel.artboardName"));
+        assertFalse(source.contains("object OpeningPanel : RivePath"));
+    }
+
+    @Test public void androidAdapterBindsAliasesAndChildrenToTheirActualPackagedSource() {
+        var assets = List.of(asset("opening_panel", "opening", board("Panel", "Main controls")),
+            asset("custom", "custom", board("Panel", "Main controls")));
+        var source = KotlinCatalog.render("sample.generated", assets, "sample.feature",
+            Map.of("opening_panel", new AndroidSources.Source(true, "opening_panel")));
+        assertTrue(source.contains("import `sample`.`feature`.R as AndroidResourceIds"));
+        assertTrue(source.contains("object Opening : AndroidRivePath"));
+        assertTrue(source.contains("AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)"));
+        assertTrue(source.contains("get() = RiveAssets.Opening.androidSource"));
+        assertTrue(source.contains("get() = RiveAssets.Opening.Panel.androidSource"));
+        assertTrue(source.contains("object Custom : RivePath"));
+        assertFalse(source.contains("object Custom : AndroidRivePath"));
+        var generic = KotlinCatalog.render("sample.generated", assets);
+        assertFalse(generic.contains("AndroidResourceIds"));
+        assertFalse(generic.contains("AndroidRivePath"));
+        assertFalse(generic.contains("AndroidRiveSource"));
+    }
+
+    @Test public void composeAdapterKeepsStockLifecycleAndErrorSlots() {
+        String source = AndroidComposeCatalog.render("sample.generated");
+        assertTrue(source.contains("@RawRes resourceId: Int"));
+        assertTrue(source.contains("path: AndroidRivePath"));
+        assertTrue(source.contains("RiveFileSource.RawRes.from(source.id)"));
+        assertTrue(source.contains("rememberRiveFile(source, worker)"));
+        assertTrue(source.contains("rememberArtboardResult(file, artboardName)"));
+        assertTrue(source.contains("rememberStateMachineResult(board, machineName)"));
+        assertTrue(source.contains("catch (cancelled: CancellationException)"));
+        assertTrue(source.contains("throw cancelled"));
+        assertTrue(source.contains("error(loaded.throwable)"));
+        assertTrue(source.contains("playing = playing"));
+        assertFalse(source.contains("getIdentifier"));
+        assertFalse(source.contains("withFrameNanos"));
+    }
+
+    @SafeVarargs
+    private static Map<String,Object> asset(String resource, String id, Map<String,Object>... boards) {
+        return Map.of("resource", resource, "identifier", id, "includesMetadata", false, "metadata",
+            Map.of("majorVersion", 7, "minorVersion", 4, "artboards", List.of(boards),
+                "unknownObjectTypes", List.of(), "viewModels", List.of()));
+    }
+
+    private static Map<String,Object> board(String name, String... machines) {
+        return Map.of("name", name, "width", 600, "height", 540, "timelines", List.of(),
+            "stateMachines", java.util.Arrays.stream(machines)
+                .map(machine -> Map.of("name", machine, "numericRoutes", List.of())).toList());
+    }
+
+    private static long occurrences(String text, String value) {
+        return java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(value)).matcher(text).results().count();
+    }
+}
