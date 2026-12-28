@@ -58,6 +58,26 @@ class GitHub:
             # Do not print a signed storage URL or HTTP request headers.
             raise ValueError("GitHub request failed") from None
 
+    @staticmethod
+    def error_detail(response):
+        # Only report bounded, recognized API messages. Never echo arbitrary
+        # response bodies, request headers, signed URLs, or credentials.
+        content = response.read(4097)
+        if len(content) > 4096:
+            return ""
+        try:
+            message = json.loads(content).get("message", "")
+        except (ValueError, AttributeError):
+            return ""
+        if not isinstance(message, str):
+            return ""
+        if "workflow" in message.casefold() and "permission" in message.casefold():
+            return " (GitHub requires Workflows permission)"
+        if message in ("Resource not accessible by integration", "Reference already exists",
+                       "Validation Failed", "Not Found"):
+            return f" ({message})"
+        return ""
+
     def json(self, path, method="GET", payload=None, *, missing=False, upload=None):
         url = (UPLOADS if upload is not None else API) + path
         data = upload.read_bytes() if upload is not None else (json.dumps(payload).encode() if payload is not None else None)
@@ -65,7 +85,8 @@ class GitHub:
         with self.request(url, method, data, content_type) as response:
             if missing and response.code == 404:
                 return None
-            expect(200 <= response.code < 300, f"GitHub API {method} {path}: HTTP {response.code}")
+            if not 200 <= response.code < 300:
+                raise ValueError(f"GitHub API {method} {path}: HTTP {response.code}" + self.error_detail(response))
             content = response.read(16 * 1024 * 1024 + 1)
             expect(len(content) <= 16 * 1024 * 1024, "Oversized GitHub response")
             if response.code == 204:
@@ -220,25 +241,31 @@ def ref_path(ref):
     return "/git/ref/" + quote(ref, safe="/")
 
 
-def verify_ref(api, ref, sha):
-    current = api.json(ref_path(ref))
+def verify_ref(api, ref, sha, *, missing=False):
+    current = api.json(ref_path(ref), missing=missing)
+    if current is None and missing:
+        return False
     expect(current["ref"] == "refs/" + ref and current["object"]["type"] == "commit" and
            current["object"]["sha"] == sha, f"Wrong ref target: {ref}")
+    return True
 
 
 def require_absent(api, ref):
     expect(api.json(ref_path(ref), missing=True) is None, f"Ref already exists: {ref}")
 
 
-def unused(api, version):
-    for ref in ("tags/source/" + version, "tags/" + version, "heads/release/" + version):
+def unused(api, version, source):
+    # A protected source tag alone is safe to reuse only for the exact
+    # verified source. Never replace it or accept an annotated tag.
+    source_exists = verify_ref(api, "tags/source/" + version, source, missing=True)
+    for ref in ("tags/" + version, "heads/release/" + version):
         require_absent(api, ref)
     # Unlike the by-tag endpoint, the authenticated list also catches drafts.
     for page in range(1, 101):
         releases = api.json(f"/releases?per_page=100&page={page}")
         expect(not any(r["tag_name"] == version for r in releases), f"Release/draft already exists: {version}")
         if len(releases) < 100:
-            return
+            return source_exists
     raise ValueError("Too many releases to prove version is unused")
 
 
@@ -315,11 +342,23 @@ def verify_release(api, release_id, version, distribution, *, draft):
 
 def publish(api, root, version, source, run_id):
     expected = asset_facts(root / "assets", version)
-    distribution = create_distribution_commit(api, root / "package", version)
     branch, source_tag, stable_tag = "heads/release/" + version, "tags/source/" + version, "tags/" + version
+    # The caller has verified the entire kit and approved source. Protect
+    # that source as the first mutation, before any draft or release branch.
+    if not unused(api, version, source):
+        try:
+            api.json("/git/refs", "POST", {"ref": "refs/" + source_tag, "sha": source})
+        except ValueError as error:
+            raise ValueError(f"Cannot create {source_tag} at {source}: {error}. "
+                             "No release branch or draft was created by this run. "
+                             "For an older source with changed workflows, the owner must create "
+                             "this exact lightweight tag with Workflows-capable authorization.") from None
+    verify_ref(api, source_tag, source)
+    print(f"Verified source/{version} tag at {source}", flush=True)
+    distribution = create_distribution_commit(api, root / "package", version)
     # The temporary branch makes the parentless commit reachable without
     # exposing a stable SemVer tag before every release asset is public.
-    unused(api, version)
+    expect(unused(api, version, source), "Source tag disappeared before release branch creation")
     api.json("/git/refs", "POST", {"ref": "refs/" + branch, "sha": distribution})
     verify_ref(api, branch, distribution)
     print(f"Temporary release/{version} branch at {distribution}", flush=True)
@@ -339,12 +378,7 @@ def publish(api, root, version, source, run_id):
     verify_release(api, release_id, version, distribution, draft=True)
     verify_ref(api, branch, distribution)
     require_absent(api, stable_tag)
-    # Protect exact reviewed source only after draft assets have all passed.
-    require_absent(api, source_tag)
-    api.json("/git/refs", "POST", {"ref": "refs/" + source_tag, "sha": source})
     verify_ref(api, source_tag, source)
-    require_absent(api, stable_tag)
-    verify_ref(api, branch, distribution)
     print("All assets and source ref verified; publishing once (GitHub creates stable tag)", flush=True)
     api.json(f"/releases/{release_id}", "PATCH", {"draft": False})
     verify_release(api, release_id, version, distribution, draft=False)
@@ -418,7 +452,7 @@ def main():
     same_run = same_run_artifact(os.environ, caller, head, run_id, args.source, args.artifact_id, args.artifact_digest)
     check_protection(api)
     expect(api.json("/releases/latest")["immutable"] is True, "Previous release is not immutable; check repository settings")
-    unused(api, args.version)
+    unused(api, args.version, args.source)
     artifact = (validate_combined_run(api, run_id, args.source, args.version, *same_run) if same_run else
                 validate_run(api, run_id, args.source, args.version))
     with tempfile.TemporaryDirectory(prefix="rive-release-publish-") as temp:

@@ -65,13 +65,18 @@ small SwiftPM package commit. Host binaries are release archives, not Git files.
    [Build Release Artifacts](../.github/workflows/release-artifacts.yml), then
    [Publish Release](../.github/workflows/publish-release.yml) with that
    successful build's version, run ID, and exact reviewed source SHA.
-   Both publication paths verify the same kit, upload all eight assets to a
-   draft at the exact thin commit, create the protected source tag, publish
-   once, verify the immutable release and signed attestations, and remove the
-   temporary release branch only after the stable tag is confirmed.
-   If a combined run fails before creating any release refs or draft, rerun
-   failed jobs. If publication was interrupted after creating refs or a draft,
-   inspect them first; the publisher refuses to replace existing refs/releases.
+   Both publication paths verify the same kit, create or verify the exact
+   protected source tag first, upload all eight assets to a draft at the exact
+   thin commit, publish once, verify the immutable release and signed
+   attestations, and remove the temporary release branch only after the stable
+   tag is confirmed.
+   If main's workflows have changed since a separate build, GitHub may require
+   the owner to create the exact lightweight source tag using authorization
+   with Workflows permission. No draft or release branch is created if that
+   source tag cannot be created or verified. Rerun failed jobs if only the
+   matching source tag exists (or no release refs exist); inspect any existing
+   draft, stable tag, or temporary branch first. The publisher never replaces
+   existing refs/releases and accepts a source tag only at the exact source.
 3. To publish Maven separately, download the verified kit, verify
    `RELEASE.json`, `MAVEN-SHA256SUMS`, and source commit/tree, and verify
    `io.github.alexey-matjuk` in the
