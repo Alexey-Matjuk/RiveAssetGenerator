@@ -22,6 +22,11 @@ Gradle dependencies and `--help` for usage.
 Add `--android` to the distribution check to include Android compilation and
 APK resource packaging (Android SDK 36 required).
 
+CI checks pull requests and pushes to main. README/docs Markdown-only changes
+run link, classifier and whitespace checks; all other changes run the full
+macOS arm64, macOS x86_64 and Linux x86_64 native matrix. Manual validation
+and release artifact preparation always require full checks.
+
 ### Smoke tests
 
 Each smoke test creates a disposable consumer with synthetic .riv fixtures.

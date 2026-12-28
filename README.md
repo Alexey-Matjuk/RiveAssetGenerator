@@ -1,9 +1,10 @@
 # RiveAssetGenerator
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![CI](https://github.com/Alexey-Matjuk/RiveAssetGenerator/actions/workflows/native-metadata.yml/badge.svg?branch=main)](https://github.com/Alexey-Matjuk/RiveAssetGenerator/actions/workflows/native-metadata.yml?query=branch%3Amain)
+![Build platforms: macOS / Linux](https://img.shields.io/badge/Platforms-macOS%20%2F%20Linux-blue)
 ![Swift: 6.2+](https://img.shields.io/badge/Swift-6.2%2B-F05138?logo=swift&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-generated-7F52FF?logo=kotlin&logoColor=white)
-![Build hosts: macOS and Linux](https://img.shields.io/badge/hosts-macOS%20arm64%20%2F%20x86__64%20%7C%20Linux%20x86__64-blue)
+![Kotlin tested: 2.1 / 2.2](https://img.shields.io/badge/Kotlin-2.1%20%2F%202.2-7F52FF?logo=kotlin&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Use Rive animations like typed resources. Generate Swift and Kotlin file,
 artboard and state-machine paths at build time instead of passing strings.

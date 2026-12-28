@@ -2,19 +2,74 @@ name: Validate native Rive metadata
 
 on:
   pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: rive-metadata-${{ github.event.pull_request.number }}
+  group: rive-metadata-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
   SWIFT_VERSION: '6.4.4'
 
 jobs:
+  classify:
+    name: Change scope and documentation
+    runs-on: ubuntu-24.04
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select documentation-only or full validation
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          scope=full
+          # Use the classifier from the base commit, not code introduced by
+          # the PR. An absent, unavailable or failed classifier means full CI.
+          if [[ "$EVENT_NAME" == pull_request || "$EVENT_NAME" == push ]] &&
+             [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             git show "${BASE_SHA}:tools/ci_change_scope.py" > "$RUNNER_TEMP/ci_change_scope.py" 2>/dev/null; then
+            if candidate="$(python3 "$RUNNER_TEMP/ci_change_scope.py" --event "$EVENT_NAME" \
+                --base "$BASE_SHA" --head "$HEAD_SHA")" && [[ "$candidate" == docs ]]; then
+              scope=docs
+            fi
+          fi
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          echo "Validation scope: $scope"
+      - name: Check Markdown links and classifier tests
+        run: |
+          set -euo pipefail
+          python3 tools/check_docs.py
+          python3 -m unittest discover -s Tests/CI -p 'test_*.py'
+      - name: Check documentation diff whitespace
+        if: steps.scope.outputs.scope == 'docs'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            git diff --check "$BASE_SHA...$HEAD_SHA" --
+          else
+            git diff --check "$BASE_SHA" "$HEAD_SHA" --
+          fi
+
   metadata:
+    needs: classify
+    if: needs.classify.outputs.scope != 'docs'
     strategy:
       fail-fast: false
       matrix:
@@ -148,3 +203,23 @@ jobs:
           gradle -p gradle-plugin --no-daemon -PreleaseVersion="$version" -PcliArtifactsDir="$PWD/host-stage" -PcliHosts=linux-x86_64 \
             test validatePlugins publishAllPublicationsToLocalTestRepository
           ./gradle-plugin/smoke/run.sh "file://$PWD/gradle-plugin/build/test-repository" "$version"
+
+  ci:
+    name: CI
+    needs: [classify, metadata]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify selected validation completed
+        env:
+          CLASSIFY_RESULT: ${{ needs.classify.result }}
+          SCOPE: ${{ needs.classify.outputs.scope }}
+          NATIVE_RESULT: ${{ needs.metadata.result }}
+        run: |
+          set -euo pipefail
+          test "$CLASSIFY_RESULT" = success
+          case "$SCOPE:$NATIVE_RESULT" in
+            docs:skipped) echo "Documentation checks passed (native build not required)." ;;
+            full:success) echo "Full native host validation passed." ;;
+            *) echo "Validation incomplete: $SCOPE / $NATIVE_RESULT" >&2; exit 1 ;;
+          esac
