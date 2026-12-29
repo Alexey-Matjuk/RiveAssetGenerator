@@ -57,7 +57,8 @@ def check(raw, now, *, existing=list_issues, create=create_issue):
         return f"Maven signing key expires {date}; no reminder needed."
 
     marker = f"<!-- maven-signing-key:{fingerprint}:{expiry} -->"
-    if any(marker in (issue.get("body") or "") for issue in existing()):
+    if any((issue.get("user") or {}).get("login") in (OWNER, "github-actions[bot]")
+           and marker in (issue.get("body") or "") for issue in existing()):
         return "A reminder issue already exists for this signing key and expiry."
 
     status = "expired" if expiry <= now else "expires soon"

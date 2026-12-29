@@ -41,13 +41,22 @@ class TestSigningKeyReminder(unittest.TestCase):
             self.assertIn("rotate", body)
 
     def test_existing_closed_issue_deduplicates_but_new_key_does_not(self):
-        existing = lambda: [{"state": "closed", "body": f"<!-- maven-signing-key:{FINGERPRINT}:{EXPIRY} -->"}]
+        existing = lambda: [{"state": "closed", "user": {"login": "github-actions[bot]"}, "body": f"<!-- maven-signing-key:{FINGERPRINT}:{EXPIRY} -->"}]
         create = Mock()
         self.assertIn("already exists", reminder.check(RAW, EXPIRY, existing=existing, create=create))
         create.assert_not_called()
         rotated = json.dumps({**RECORD, "fingerprint": "B" * 40})
         reminder.check(rotated, EXPIRY, existing=existing, create=create)
         create.assert_called_once()
+
+    def test_untrusted_issue_cannot_suppress_reminder(self):
+        marker = f"<!-- maven-signing-key:{FINGERPRINT}:{EXPIRY} -->"
+        create = Mock()
+        reminder.check(RAW, EXPIRY, existing=lambda: [{"user": {"login": "someone-else"}, "body": marker}], create=create)
+        create.assert_called_once()
+        create.reset_mock()
+        reminder.check(RAW, EXPIRY, existing=lambda: [{"user": {"login": reminder.OWNER}, "body": marker}], create=create)
+        create.assert_not_called()
 
     def test_invalid_metadata_fails_without_creating_issue(self):
         for record in ("", "not JSON", "[]", json.dumps({**RECORD, "fingerprint": "bad"}),
