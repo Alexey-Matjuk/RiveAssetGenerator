@@ -22,11 +22,24 @@ Gradle dependencies and `--help` for usage.
 Add `--android` to the distribution check to include Android compilation and
 APK resource packaging (Android SDK 36 required).
 
-CI checks pull requests and pushes to main. README/docs Markdown-only changes
-run link, classifier and whitespace checks; other changes validate macOS arm64
-and Linux x86_64. Manual validation and release artifact preparation also
-include macOS x86_64. Publication builds from reviewed source without
-compiler caches.
+## CI
+
+The [CI workflow](../.github/workflows/native-metadata.yml) selects its
+validation scope automatically on pull requests and pushes to `main`.
+The [change classifier](../tools/ci_change_scope.py) reads the Git diff using
+the trusted base commit's classifier; missing or ambiguous history defaults
+to full validation.
+
+| Mode | When | Native hosts |
+| --- | --- | --- |
+| Fast | Only README/docs Markdown or allowlisted publication workflows, signing/publishing scripts and their offline tests | None |
+| Standard | Generator, Swift/Kotlin, dependencies, build recipes, CI rules, unknown paths or mixed changes | macOS arm64, Linux x86_64 |
+| Full | Manual CI or release artifact preparation | macOS arm64, macOS x86_64, Linux x86_64 |
+
+Every CI run checks documentation links, Python tests and the classifier.
+Fast validation also checks diff whitespace. The final required `CI` job
+verifies that all selected checks succeeded. Release builds always use
+reviewed source and do not reuse compiler caches.
 
 Native validation can reuse a bounded Clang compilation cache. Each host and
 debug/release configuration first proves a cache hit in a tiny SwiftPM fixture;
