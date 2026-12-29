@@ -41,14 +41,29 @@ Fast validation also checks diff whitespace. The final required `CI` job
 verifies that all selected checks succeeded. Release builds always use
 reviewed source and do not reuse compiler caches.
 
-Native validation can reuse a bounded Clang compilation cache. Each host and
-debug/release configuration first proves a cache hit in a tiny SwiftPM fixture;
-unsupported toolchains or failed cached builds use a fresh uncached build.
-Cache identity includes the exact compiler/SDK, host, runtime gitlink and C++
-build inputs. PRs and manual validation restore only; successful trusted main
-pushes can save. Each entry is capped at 1.5 GiB, within GitHub's ordinary cache
-eviction limit. No source build directory, credentials or release artifacts
-are cached.
+CI uses the native SwiftPM backend for cached compilation (the default backend
+does not honor the compiler wrapper), but tests consumer resources with the
+default backend and the freshly built host executable. This preserves actual
+asset-catalog compilation on macOS. Full manual validation also exercises
+the original source-backed SwiftPM consumer. Linux native test discovery still
+requires Swift index data; CI enables it for the Swift compiler only, leaving
+C/C++ compiler indexing disabled for object-cache compatibility.
+
+Native validation uses the SwiftPM native build backend to reuse compiled
+C/C++ objects through ccache when a
+fresh-build probe proves the pinned toolchain supports it. SwiftPM still
+rebuilds changed sources and links and tests a fresh executable. The cache key
+includes the runtime gitlink, build recipe, compiler/SDK and host/configuration,
+not the generator commit. A missing or unsupported cache simply compiles from
+source; a cached build failure retries once without caching. Each cache is
+limited to 1 GiB (with a 1.5 GiB save guard). CI logs object hits, misses and
+elapsed build time.
+
+Successful trusted main pushes can save to the default-branch cache. Owner
+PRs from this repository can save in their isolated PR merge ref for a
+repeat-run benchmark, without writing a main cache. Fork and manual
+validation restore only. No Swift build directory, credentials or public
+release artifacts are cached.
 
 ### Smoke tests
 
@@ -56,7 +71,7 @@ Each smoke test creates a disposable consumer with synthetic .riv fixtures.
 
 | Test | Verifies |
 | --- | --- |
-| [SwiftPM resources](../Tests/Smoke/swiftpm-resources.sh) | Declared resources, generated source and incremental builds from the source package |
+| [SwiftPM resources](../Tests/Smoke/swiftpm-resources.sh) | Declared resources, generated source and incremental builds; CI uses the freshly built executable, manual validation also tests the source dependency |
 | [SwiftPM binary](../Tests/Smoke/swiftpm-binary.sh) | A consuming app compiles and runs against the staged or released binary plugin |
 | [Gradle JVM](../gradle-plugin/smoke/run.sh) | Maven plugin resolution, generated Kotlin API, configuration cache and resource changes |
 | [Gradle KMP](../gradle-plugin/smoke/kmp.sh) | Shared resource discovery and compiled multiplatform catalog |

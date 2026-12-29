@@ -98,7 +98,20 @@ jobs:
           swift-version: ${{ env.SWIFT_VERSION }}
       - name: Check generated SwiftPM host manifests with the native toolchain
         run: python3 -m unittest discover -s Tests/CI -p 'test_swiftpm_distribution.py'
-      - name: Verify source snapshot and probe debug compiler CAS
+      - name: Install ccache for native compiler outputs
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if ! command -v ccache >/dev/null; then
+            if [[ "$(uname -s)" == Darwin ]]; then
+              HOMEBREW_NO_AUTO_UPDATE=1 brew install ccache
+            else
+              sudo apt-get update -qq
+              sudo apt-get install -y ccache
+            fi
+          fi
+          ccache --version
+      - name: Verify source snapshot and probe debug compiler cache
         id: debug-cache
         env:
           HOST: ${{ matrix.host }}
@@ -106,52 +119,67 @@ jobs:
           set -euo pipefail
           swift --version
           python3 tools/check_rive_runtime.py
-          python3 tools/ci_compiler_cache.py prepare --host "$HOST" --config debug --cas "$RUNNER_TEMP/rive-cas-debug"
-      - name: Restore debug compiler CAS (read only)
+          python3 tools/ci_compiler_cache.py prepare --host "$HOST" --config debug --cache "$RUNNER_TEMP/rive-objects-debug"
+      - name: Restore debug compiler cache
         id: restore-debug
         if: steps.debug-cache.outputs.enabled == 'true'
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: ${{ runner.temp }}/rive-cas-debug
+          path: ${{ runner.temp }}/rive-objects-debug
           key: ${{ steps.debug-cache.outputs.key }}
-      - name: Run native Swift tests and source resource smoke
+      - name: Run native Swift tests and resource smoke
         env:
-          CAS_ENABLED: ${{ steps.debug-cache.outputs.enabled }}
+          CACHE_ENABLED: ${{ steps.debug-cache.outputs.enabled }}
         run: |
           set -euo pipefail
-          args=(--enabled "$CAS_ENABLED" --cas "$RUNNER_TEMP/rive-cas-debug" --disabled "$RUNNER_TEMP/rive-cas-debug-disabled")
-          python3 tools/ci_compiler_cache.py run "${args[@]}" --scratch "$RUNNER_TEMP/rive-native-debug" -- swift test
-          python3 tools/ci_compiler_cache.py run "${args[@]}" -- ./Tests/Smoke/swiftpm-resources.sh
+          args=(--enabled "$CACHE_ENABLED" --cache "$RUNNER_TEMP/rive-objects-debug" --disabled "$RUNNER_TEMP/rive-objects-debug-disabled")
+          python3 tools/ci_compiler_cache.py run "${args[@]}" --scratch "$RUNNER_TEMP/rive-native-debug" \
+            --result "$RUNNER_TEMP/rive-debug-build-root" -- ./tools/ci_swift_test.sh
+          build_root="$(cat "$RUNNER_TEMP/rive-debug-build-root")"
+          if [[ "$build_root" == "$RUNNER_TEMP/rive-native-debug" ]]; then
+            bin_path="$(swift build --build-system native --scratch-path "$build_root" --show-bin-path)"
+          else
+            bin_path="$(swift build --scratch-path "$build_root" --show-bin-path)"
+          fi
+          test -x "$bin_path/rive-catalog"
+          # SwiftBuild compiles .xcassets; the native backend copies raw catalogs.
+          # Test the actual plugin and resource bundle with SwiftBuild using the
+          # executable compiled and tested above, not another Runtime build.
+          RIVE_CI_SMOKE_EXECUTABLE="$bin_path/rive-catalog" RIVE_CI_SMOKE_FIXTURE="$RUNNER_TEMP/rive-resource-smoke" \
+            ./Tests/Smoke/swiftpm-resources.sh
+      - name: Verify source-backed SwiftPM plugin on full manual validation
+        if: github.event_name == 'workflow_dispatch'
+        run: ./Tests/Smoke/swiftpm-resources.sh
       - name: Install pinned static SDK for Linux validation
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
           swift sdk install https://download.swift.org/swift-6.4.4-release/static-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz --checksum "$STATIC_SDK_CHECKSUM"
-      - name: Probe release-validation compiler CAS
+      - name: Probe release-validation compiler cache
         id: release-cache
         env:
           HOST: ${{ matrix.host }}
         run: |
           set -euo pipefail
           # Keep the array nonempty for macOS Bash 3.2 with nounset.
-          probe_args=(--host "$HOST" --config release --cas "$RUNNER_TEMP/rive-cas-release")
+          probe_args=(--host "$HOST" --config release --cache "$RUNNER_TEMP/rive-objects-release")
           if [[ "$HOST" == linux-x86_64 ]]; then
             probe_args+=(--sdk x86_64-swift-linux-musl --sdk-checksum "$STATIC_SDK_CHECKSUM")
           fi
           python3 tools/ci_compiler_cache.py prepare "${probe_args[@]}"
-      - name: Restore release-validation compiler CAS (read only)
+      - name: Restore release-validation compiler cache
         id: restore-release
         if: steps.release-cache.outputs.enabled == 'true'
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: ${{ runner.temp }}/rive-cas-release
+          path: ${{ runner.temp }}/rive-objects-release
           key: ${{ steps.release-cache.outputs.key }}
       - name: Build and exercise release host executable
         env:
           HOST: ${{ matrix.host }}
-          CAS_ENABLED: ${{ steps.release-cache.outputs.enabled }}
+          CACHE_ENABLED: ${{ steps.release-cache.outputs.enabled }}
         run: |
           set -euo pipefail
           mkdir -p host-stage
@@ -161,10 +189,14 @@ jobs:
           esac
           build_args=(-c release)
           if [[ "$HOST" == linux-x86_64 ]]; then build_args+=(--swift-sdk x86_64-swift-linux-musl); fi
-          python3 tools/ci_compiler_cache.py run --enabled "$CAS_ENABLED" --cas "$RUNNER_TEMP/rive-cas-release" \
-            --disabled "$RUNNER_TEMP/rive-cas-release-disabled" --scratch "$RUNNER_TEMP/rive-native-release" \
+          python3 tools/ci_compiler_cache.py run --enabled "$CACHE_ENABLED" --cache "$RUNNER_TEMP/rive-objects-release" \
+            --disabled "$RUNNER_TEMP/rive-objects-release-disabled" --scratch "$RUNNER_TEMP/rive-native-release" \
             --result "$RUNNER_TEMP/rive-release-build-root" -- swift build "${build_args[@]}" --product rive-catalog
           build_root="$(cat "$RUNNER_TEMP/rive-release-build-root")"
+          # Resolve the executable using the same backend as the successful build.
+          if [[ "$build_root" == "$RUNNER_TEMP/rive-native-release" ]]; then
+            build_args+=(--build-system native)
+          fi
           cp "$(swift build "${build_args[@]}" --scratch-path "$build_root" --show-bin-path)/rive-catalog" host-stage/
           if [ "$HOST" = linux-x86_64 ]; then
             strip --strip-unneeded host-stage/rive-catalog
@@ -227,9 +259,11 @@ jobs:
             test validatePlugins publishAllPublicationsToLocalTestRepository
           ./gradle-plugin/smoke/run.sh "file://$PWD/gradle-plugin/build/test-repository" "$version"
 
-      # Only a successful trusted main push may seed the repository cache.
-      # PR and manual validation restore at most; release-artifacts never uses it.
-      - name: Check compiler CAS size limits
+      # Only trusted main pushes may seed the default-branch cache. Owner
+      # PRs from this repository can save in their isolated pull-request merge
+      # ref to benchmark re-use before merging. Forks and manual runs restore
+      # at most; release-artifacts never uses compiler caches.
+      - name: Check compiler cache size limits
         id: cache-size
         env:
           DEBUG_ENABLED: ${{ steps.debug-cache.outputs.enabled }}
@@ -242,23 +276,23 @@ jobs:
             # Each cache has a 1.5 GiB raw cap: six host/config entries <=9 GiB.
             result="$(mktemp "$RUNNER_TEMP/rive-cache-size.XXXXXX")"
             GITHUB_OUTPUT="$result" python3 tools/ci_compiler_cache.py eligible --enabled "$enabled" \
-              --cas "$RUNNER_TEMP/rive-cas-$config" --disabled "$RUNNER_TEMP/rive-cas-$config-disabled"
+              --cache "$RUNNER_TEMP/rive-objects-$config" --disabled "$RUNNER_TEMP/rive-objects-$config-disabled"
             printf '%s_%s\n' "$config" "$(cat "$result")" >> "$GITHUB_OUTPUT"
             rm -f "$result"
           done
-      - name: Save trusted main debug compiler CAS
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Alexey-Matjuk/RiveAssetGenerator' && steps.cache-size.outputs.debug_save == 'true' && steps.restore-debug.outputs.cache-hit != 'true'
+      - name: Save validated debug compiler cache
+        if: github.repository == 'Alexey-Matjuk/RiveAssetGenerator' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'Alexey-Matjuk')) && steps.cache-size.outputs.debug_save == 'true' && steps.restore-debug.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: ${{ runner.temp }}/rive-cas-debug
+          path: ${{ runner.temp }}/rive-objects-debug
           key: ${{ steps.debug-cache.outputs.key }}
-      - name: Save trusted main release-validation compiler CAS
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Alexey-Matjuk/RiveAssetGenerator' && steps.cache-size.outputs.release_save == 'true' && steps.restore-release.outputs.cache-hit != 'true'
+      - name: Save validated release compiler cache
+        if: github.repository == 'Alexey-Matjuk/RiveAssetGenerator' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'Alexey-Matjuk')) && steps.cache-size.outputs.release_save == 'true' && steps.restore-release.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: ${{ runner.temp }}/rive-cas-release
+          path: ${{ runner.temp }}/rive-objects-release
           key: ${{ steps.release-cache.outputs.key }}
 
   ci:

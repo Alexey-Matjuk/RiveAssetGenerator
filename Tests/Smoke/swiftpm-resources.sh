@@ -2,9 +2,48 @@
 # Exercise the actual build plugin, not a separate inventory implementation.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
-fixture="$(mktemp -d)"
+if [[ -n "${RIVE_CI_SMOKE_FIXTURE:-}" ]]; then
+    # Keep CI fixture paths deterministic. Fail rather than reuse a tree.
+    fixture="$RIVE_CI_SMOKE_FIXTURE"
+    mkdir -- "$fixture"
+else
+    fixture="$(mktemp -d)"
+fi
 trap 'rm -rf "$fixture"' EXIT
 cd "$fixture"
+dependency="$repo"
+# Normal source mode remains available. CI can use the freshly compiled
+# executable to test the exact same plugin through the default build system
+# (including Apple's compiled asset-catalog handling), without compiling C++ again.
+if [[ -n "${RIVE_CI_SMOKE_EXECUTABLE:-}" ]]; then
+    dependency="$fixture/LocalGenerator"
+    python3 - "$repo" "$dependency" "$RIVE_CI_SMOKE_EXECUTABLE" <<'PYTHON'
+import json, platform, shutil, sys
+from pathlib import Path
+repo, package, executable = map(Path, sys.argv[1:])
+sys.path.insert(0, str(repo / "tools"))
+from swiftpm_distribution import HOSTS
+host = {("Darwin", "arm64"): "macos-aarch64",
+        ("Darwin", "x86_64"): "macos-x86_64",
+        ("Linux", "x86_64"): "linux-x86_64"}[(platform.system(), platform.machine())]
+root = package / "RiveCatalog.artifactbundle"
+binary = root / host / "bin/rive-catalog"
+binary.parent.mkdir(parents=True)
+shutil.copy2(executable, binary)
+assert binary.is_file() and binary.stat().st_size > 0
+(root / "info.json").write_text(json.dumps({"schemaVersion": "1.0", "artifacts": {
+    "rive-catalog": {"type": "executable", "version": "0.0.0",
+                     "variants": [{"path": f"{host}/bin/rive-catalog", "supportedTriples": HOSTS[host]}]}}}))
+shutil.copytree(repo / "Plugins/RiveCatalogPlugin", package / "Plugins/RiveCatalogPlugin")
+(package / "Package.swift").write_text("""// swift-tools-version: 6.2
+import PackageDescription
+let package = Package(name: "LocalGenerator", platforms: [.macOS(.v14)],
+    products: [.plugin(name: "RiveCatalogPlugin", targets: ["RiveCatalogPlugin"])],
+    targets: [.binaryTarget(name: "RiveCatalogBinary", path: "RiveCatalog.artifactbundle"),
+              .plugin(name: "RiveCatalogPlugin", capability: .buildTool(), dependencies: ["RiveCatalogBinary"])])
+""")
+PYTHON
+fi
 mkdir -p Sources/{Probe,OtherTarget,Empty}/
 asset_catalog=""
 if [[ "$(uname -s)" == Darwin ]]; then
@@ -18,12 +57,12 @@ cat >Package.swift <<SWIFT
 // swift-tools-version: 6.2
 import PackageDescription
 let package = Package(name: "ResourceProbe", platforms: [.macOS(.v14)],
-    dependencies: [.package(path: "$repo")], targets: [
+    dependencies: [.package(path: "$dependency")], targets: [
     .executableTarget(name: "Probe", exclude: ["Excluded"], resources: [.copy("Copied"), .process("Processed")$asset_catalog],
-        plugins: [.plugin(name: "RiveCatalogPlugin", package: "$(basename "$repo")")]),
+        plugins: [.plugin(name: "RiveCatalogPlugin", package: "$(basename "$dependency")")]),
     .target(name: "OtherTarget", resources: [.copy("other.riv")],
-        plugins: [.plugin(name: "RiveCatalogPlugin", package: "$(basename "$repo")")]),
-    .target(name: "Empty", plugins: [.plugin(name: "RiveCatalogPlugin", package: "$(basename "$repo")")])
+        plugins: [.plugin(name: "RiveCatalogPlugin", package: "$(basename "$dependency")")]),
+    .target(name: "Empty", plugins: [.plugin(name: "RiveCatalogPlugin", package: "$(basename "$dependency")")])
 ])
 SWIFT
 cat >Sources/Probe/main.swift <<'SWIFT'
