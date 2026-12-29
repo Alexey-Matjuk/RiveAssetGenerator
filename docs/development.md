@@ -60,10 +60,10 @@ small SwiftPM package commit. Host binaries are release archives, not Git files.
    [Build and Publish Release](../.github/workflows/build-and-publish-release.yml)
    on `main` with an unused stable version. All three host builds must pass
    before the exact assembled kit can be published. No publication is
-   triggered by ordinary CI, and no Mac or personal token is required.
+   triggered by ordinary CI, and no Mac is required after the one-time Maven credential setup below.
 2. To prepare and publish separately, run
    [Build Release Artifacts](../.github/workflows/release-artifacts.yml), then
-   [Publish Release](../.github/workflows/publish-release.yml) with that
+   [Publish GitHub Release](../.github/workflows/publish-release.yml) with that
    successful build's version, run ID, and exact reviewed source SHA.
    Both publication paths verify the same kit, create or verify the exact
    protected source tag first, upload all eight assets to a draft at the exact
@@ -77,24 +77,28 @@ small SwiftPM package commit. Host binaries are release archives, not Git files.
    matching source tag exists (or no release refs exist); inspect any existing
    draft, stable tag, or temporary branch first. The publisher never replaces
    existing refs/releases and accepts a source tag only at the exact source.
-3. To publish Maven separately, download the verified kit, verify
-   `RELEASE.json`, `MAVEN-SHA256SUMS`, and source commit/tree, and verify
-   `io.github.alexey-matjuk` in the
-   [Maven Central Portal](https://central.sonatype.com/) using GitHub. Follow the
-   [PGP key requirements](https://central.sonatype.org/publish/requirements/gpg/),
-   then prepare the signed upload locally with an explicitly chosen key:
-
-   ```sh
-   python3 tools/central_bundle.py --repository /path/to/release-kit/maven \
-     --release /path/to/release-kit/package/RELEASE.json \
-     --manifest /path/to/release-kit/MAVEN-SHA256SUMS \
-     --key "$SIGNING_KEY_FINGERPRINT" --output central-upload.zip
-   ```
-
-   [Upload and validate the bundle](https://central.sonatype.org/publish/publish-portal-upload/).
-   Check the namespace, version and artifacts before publishing. The plugin
-   marker and matching host ZIPs are published together; Gradle Plugin Portal
-   registration is optional.
+3. Maven Central publication runs after GitHub release verification. Configure
+   the `maven-central` GitHub environment to allow deployments only from `main`.
+   Run [Configure Maven Signing Key](../.github/workflows/configure-maven-signing.yml)
+   on `main` with a short-lived fine-grained token scoped to this repository
+   (`Environments: write`) in the environment secret `MAVEN_SETUP_TOKEN`.
+   It creates a dedicated PGP key, publishes and checks its public key, and
+   stores the encrypted private key, passphrase and fingerprint in one
+   `MAVEN_SIGNING_CREDENTIALS` secret. Select `rotate` to replace an existing
+   signing key. After success, revoke the temporary token in GitHub settings.
+   Existing release artifacts remain immutable.
+   Set the environment secrets `MAVEN_CENTRAL_USERNAME` and
+   `MAVEN_CENTRAL_PASSWORD` from the [Central Portal user token](https://central.sonatype.org/publish/generate-portal-token/);
+   replace these secrets when that token expires. No credentials are workflow inputs.
+   Never commit these values. The release job signs the exact verified kit and
+   publishes via the Central Portal API. Ordinary CI does not use the secrets.
+   To publish only Maven for an existing immutable GitHub release, run
+   [Publish Maven Central](../.github/workflows/publish-maven.yml) with the
+   version, successful build run ID and exact source SHA. If upload or
+   validation fails, inspect the deployment in Central Portal before starting
+   a new run; never re-upload a pending deployment. Already published matching
+   artifacts are verified and skipped. A different or incomplete publication
+   stops the workflow. The Maven plugin marker and host ZIPs are published together.
 4. Once both distributions are published, verify with
    `./tools/check-distribution.sh remote <version>`. Never overwrite an
    existing tag or version.

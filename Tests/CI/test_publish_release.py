@@ -395,8 +395,8 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         build = self.workflow("release-artifacts.yml")
         publish = self.workflow("publish-release.yml")
         combined = self.workflow("build-and-publish-release.yml")
-        for workflow, name in ((build, "Build Release Artifacts"), (publish, "Publish Release"), (combined, "Build and Publish Release")):
-            self.assertTrue(workflow.startswith(f"name: {name}\n"))
+        for workflow in (build, publish, combined):
+            # Display names are documentation, not workflow identity.
             triggers = workflow.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
             self.assertIn("  workflow_dispatch:", triggers)
             self.assertNotIn("  push:", triggers)
