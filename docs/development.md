@@ -54,61 +54,99 @@ Each smoke test creates a disposable consumer with synthetic .riv fixtures.
 Source history stays on `main`. A release has two immutable references:
 `source/<version>` for the reviewed source commit and `<version>` for a
 small SwiftPM package commit. Host binaries are release archives, not Git files.
-
-1. Keep immutable releases enabled and the `main` and `source/*` protections
-   active. As the repository owner, manually run
-   [Build and Publish Release](../.github/workflows/build-and-publish-release.yml)
-   on `main` with an unused stable version. All three host builds must pass
-   before the exact assembled kit can be published. No publication is
-   triggered by ordinary CI, and no Mac is required after the one-time Maven credential setup below.
-2. To prepare and publish separately, run
-   [Build Release Artifacts](../.github/workflows/release-artifacts.yml), then
-   [Publish GitHub Release](../.github/workflows/publish-release.yml) with that
-   successful build's version, run ID, and exact reviewed source SHA.
-   Both publication paths verify the same kit, create or verify the exact
-   protected source tag first, upload all eight assets to a draft at the exact
-   thin commit, publish once, verify the immutable release and signed
-   attestations, and remove the temporary release branch only after the stable
-   tag is confirmed.
-   If main's workflows have changed since a separate build, GitHub may require
-   the owner to create the exact lightweight source tag using authorization
-   with Workflows permission. No draft or release branch is created if that
-   source tag cannot be created or verified. Rerun failed jobs if only the
-   matching source tag exists (or no release refs exist); inspect any existing
-   draft, stable tag, or temporary branch first. The publisher never replaces
-   existing refs/releases and accepts a source tag only at the exact source.
-3. Maven Central publication runs after GitHub release verification. Configure
-   the `maven-central` GitHub environment to allow deployments only from `main`.
-   Run [Configure Maven Signing Key](../.github/workflows/configure-maven-signing.yml)
-   on `main` with a short-lived fine-grained token scoped to this repository
-   (`Environments: write`) in the environment secret `MAVEN_SETUP_TOKEN`.
-   It creates a dedicated PGP key, publishes and checks its public key, and
-   stores the encrypted private key, passphrase and fingerprint in one
-   `MAVEN_SIGNING_CREDENTIALS` secret. Select `rotate` to replace an existing
-   signing key. After success, revoke the temporary token in GitHub settings.
-   Existing release artifacts remain immutable.
-   Set the environment secrets `MAVEN_CENTRAL_USERNAME` and
-   `MAVEN_CENTRAL_PASSWORD` from the [Central Portal user token](https://central.sonatype.org/publish/generate-portal-token/);
-   replace these secrets when that token expires. No credentials are workflow inputs.
-   Never commit these values. The release job signs the exact verified kit and
-   publishes via the Central Portal API. Ordinary CI does not use the secrets.
-   To publish only Maven for an existing immutable GitHub release, run
-   [Publish Maven Central](../.github/workflows/publish-maven.yml) with the
-   version, successful build run ID and exact source SHA. If upload or
-   validation fails, inspect the deployment in Central Portal before starting
-   a new run; never re-upload a pending deployment. Already published matching
-   artifacts are verified and skipped. A different or incomplete publication
-   stops the workflow. The Maven plugin marker and host ZIPs are published together.
-4. Once both distributions are published, verify with
-   `./tools/check-distribution.sh remote <version>`. Never overwrite an
-   existing tag or version.
-5. Once the repository is public and has a working semantic-version release,
-   submit its HTTPS `.git` URL to the [Swift Package Index](https://swiftpackageindex.com/add-a-package)
-   if desired. Add its dynamic compatibility badges after indexing.
-
 Both distributions use identical verified host executable bytes and record
 SHA-256 hashes and exact source/runtime commits. Release archives retain
-all required license notices. Publishing credentials never belong in the repo.
+all required license notices.
+
+### Release Workflows
+
+Keep immutable releases enabled and the `main` and `source/*` protections
+active. The repository owner runs these workflows on protected `main`:
+
+| Workflow | Inputs | Purpose |
+| --- | --- | --- |
+| [Build and Publish Release](../.github/workflows/build-and-publish-release.yml) | Unused stable version | Build, publish to GitHub, verify, then publish to Maven Central |
+| [Build Release Artifacts](../.github/workflows/release-artifacts.yml) | Unused stable version | Build and assemble a release kit without publishing |
+| [Publish GitHub Release](../.github/workflows/publish-release.yml) | Version, successful build run ID, exact source SHA | Publish and verify a prepared SwiftPM release |
+| [Publish Maven Central](../.github/workflows/publish-maven.yml) | Version, successful build run ID, exact source SHA | Publish the matching Maven artifacts for an existing immutable GitHub release |
+| [Configure Maven Signing Key](../.github/workflows/configure-maven-signing.yml) | `initialize` or `rotate` | Set up or replace Maven signing credentials |
+
+Use **Build and Publish Release** for new versions after configuring Maven
+credentials below. All three host builds must pass before publication.
+Ordinary CI never publishes releases or uses the publishing credentials.
+The hosted workflows do not require a local Mac.
+
+For separate GitHub publication, use the successful build's run ID and exact
+reviewed source SHA, not the current main SHA. Both GitHub publication paths
+verify the same kit, create or verify the exact protected source tag first,
+upload all eight assets to a draft at the exact thin commit, publish once,
+verify the immutable release and signed attestations, then remove the
+temporary release branch only after confirming the stable tag.
+
+If main's workflows have changed since a separate build, GitHub may require
+the owner to create the exact lightweight source tag with authorization that
+has Workflows permission. No draft or release branch is created if that tag
+cannot be created or verified. Rerun failed GitHub publication jobs only if no
+release refs exist or only the matching source tag exists; inspect any existing
+draft, stable tag, or temporary branch first. The publisher never replaces
+existing refs or releases and accepts a source tag only at the exact source.
+
+For Maven-only recovery, use the original successful build run ID, version and
+source SHA with **Publish Maven Central** while the release kit is available.
+It validates the immutable GitHub release, signs the exact verified kit,
+publishes the plugin marker and host ZIPs together, and verifies the public
+artifacts. Already published matching artifacts are verified and skipped; a
+different or incomplete publication stops the workflow. If upload or
+validation fails, inspect the [Central Portal deployments](https://central.sonatype.com/publishing/deployments)
+before starting a new run. Never re-upload a pending deployment.
+
+After both distributions are published, verify with
+`./tools/check-distribution.sh remote <version>`. Never overwrite an existing
+tag or version. The [Swift Package Index](https://swiftpackageindex.com/add-a-package)
+is a catalog: submit the repository once, and it discovers subsequent tags.
+
+### Maven Central Token
+
+In GitHub **Settings → Environments → maven-central**, restrict deployment to
+`main` only. Generate a [Central Portal user token](https://central.sonatype.org/publish/generate-portal-token/)
+and save its username and password as environment secrets
+`MAVEN_CENTRAL_USERNAME` and `MAVEN_CENTRAL_PASSWORD`, respectively.
+
+These credentials are used only for Maven publication. Replace both secrets
+when the token expires or when rotating it; a non-expiring token can still be
+rotated or revoked. No GitHub personal access token is needed for this update.
+
+### Maven Signing Key
+
+The PGP key is separate from the Central Portal user token. CI generates a
+dedicated RSA 3072-bit key valid for two years. The key and its randomly
+generated passphrase are stored together with its fingerprint in the
+`MAVEN_SIGNING_CREDENTIALS` environment secret.
+
+To initialize or replace it:
+
+1. Create a short-lived [fine-grained GitHub personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token)
+   restricted to this repository, with **Environments: Read and write**.
+   Save it as the `MAVEN_SETUP_TOKEN` environment secret in `maven-central`.
+   This access is required only to manage the signing-credentials secret,
+   not to publish releases.
+2. Run **Configure Maven Signing Key** on `main`, choosing `initialize`
+   for first setup or `rotate` to replace the existing key before expiry.
+   The workflow publishes the public key and verifies retrieval before
+   writing the new signing credentials. It removes the setup-token secret
+   after success.
+3. Revoke the temporary PAT itself in
+   [GitHub settings](https://github.com/settings/personal-access-tokens).
+   Deleting the secret does not revoke its token.
+
+There is no independent backup of the private key. Replacing the signing
+credentials does not change existing immutable releases, and the old private
+key cannot be restored from CI. If the workflow stops after reporting that the
+new fingerprint was saved, inspect that result before retrying: resolve
+token cleanup separately rather than generating another key. If the key is
+compromised or lost, rotate it for future releases.
+
+Never put publishing credentials in Git, workflow inputs, or artifacts.
 
 ## Official Rive metadata reader
 
