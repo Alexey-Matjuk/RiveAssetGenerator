@@ -2,8 +2,6 @@
 """Owner-dispatched initialization or rotation of the dedicated Maven signing key."""
 import json
 import os
-from pathlib import Path
-import re
 import secrets
 import subprocess
 import tempfile
@@ -11,6 +9,7 @@ import time
 
 import publish_release as github
 from verify_release_kit import expect
+from check_maven_signing_key import METADATA, public_metadata
 
 ENVIRONMENT = "maven-central"
 SECRET = "MAVEN_SIGNING_CREDENTIALS"
@@ -40,9 +39,9 @@ def generate(env):
     password = passphrase.encode() + b"\n"
     command(gpg + ["--quick-generate-key", IDENTITY, "rsa3072", "sign,cert", "2y"], env, data=password)
     listing = command(["gpg", "--batch", "--with-colons", "--list-keys"], env, capture=True).stdout.decode()
-    fingerprints = [line.split(":")[9] for line in listing.splitlines() if line.startswith("fpr:")]
-    expect(len(fingerprints) == 1 and re.fullmatch(r"[A-F0-9]{40}", fingerprints[0]), "Unexpected key identity")
-    fingerprint = fingerprints[0]
+    metadata = public_metadata(listing)
+    expect(metadata["expires_at"] > time.time(), "Signing key expiration must be in the future")
+    fingerprint = metadata["fingerprint"]
     key = command(gpg + ["--armor", "--export-secret-keys", fingerprint], env, data=password, capture=True).stdout.decode()
     expect(key.startswith("-----BEGIN PGP PRIVATE KEY BLOCK-----"), "Missing exported signing key")
     command(["gpg", "--batch", "--keyserver", KEYSERVER, "--send-keys", fingerprint], env)
@@ -60,11 +59,10 @@ def generate(env):
                 raise ValueError("Public key not retrievable; previous signing credentials unchanged")
             listed = command(["gpg", "--batch", "--with-colons", "--list-keys", fingerprint],
                              public_env, capture=True).stdout.decode()
-            expect([line.split(":")[9] for line in listed.splitlines() if line.startswith("fpr:")] == [fingerprint],
-                   "Keyserver fingerprint mismatch")
+            expect(public_metadata(listed) == metadata, "Keyserver fingerprint or expiration mismatch")
         finally:
             subprocess.run(["gpgconf", "--kill", "all"], env=public_env, check=False)
-    return {"key": key, "passphrase": passphrase, "fingerprint": fingerprint}
+    return {"key": key, "passphrase": passphrase, "fingerprint": fingerprint}, metadata
 
 
 def main():
@@ -82,11 +80,20 @@ def main():
     with tempfile.TemporaryDirectory(prefix="rive-key-", dir="/tmp") as home:
         env = {**os.environ, "GNUPGHOME": home}
         try:
-            credentials = generate(env)
+            credentials, metadata = generate(env)
             # One sealed secret gives atomic replacement; no private material in logs or artifacts.
             command(["gh", "secret", "set", SECRET, *args], gh_env,
                     data=json.dumps(credentials, separators=(",", ":")).encode())
-            print("Saved signing key fingerprint:", credentials["fingerprint"], flush=True)
+            # Only public identity and expiration are exposed to the reminder workflow.
+            public_json = json.dumps(metadata, separators=(",", ":"))
+            print("Saved signing key metadata:", public_json, flush=True)
+            try:
+                command(["gh", "variable", "set", METADATA, *args], gh_env, data=public_json.encode())
+            except subprocess.CalledProcessError:
+                raise ValueError("Signing credentials saved, but reminder metadata was not saved. "
+                                 f"Set environment variable {METADATA} to the public JSON above, "
+                                 "remove the setup secret and revoke the token; do not regenerate the key.") from None
+            print("Saved public signing key metadata for expiration reminders.", flush=True)
         finally:
             subprocess.run(["gpgconf", "--kill", "all"], env=env, check=False)
     # Remove the one-time token from the environment after success. The owner
