@@ -1,17 +1,39 @@
 #!/usr/bin/env python3
-"""Choose docs-only CI narrowly; unknown or unavailable changes require full CI."""
+"""Choose fast CI for documentation and release administration, otherwise full CI."""
 import argparse
 from pathlib import PurePosixPath
 import re
 import subprocess
 
 DOCS = "docs"
+AUTOMATION = "automation"
 FULL = "full"
+
+# Exact paths only. Native build recipes, generator inputs, dependencies,
+# packaging/consumer tests and unknown files always require full validation.
+AUTOMATION_PATHS = frozenset({
+    ".github/workflows/build-and-publish-release.yml",
+    ".github/workflows/check-maven-signing-key.yml",
+    ".github/workflows/configure-maven-signing.yml",
+    ".github/workflows/publish-maven.yml",
+    ".github/workflows/publish-release.yml",
+    "tools/central_bundle.py",
+    "tools/check_maven_signing_key.py",
+    "tools/configure_maven_signing.py",
+    "tools/publish_maven.py",
+    "tools/publish_release.py",
+    "Tests/CI/test_maven_signing_reminder.py",
+    "Tests/CI/test_publish_maven.py",
+    "Tests/CI/test_publish_release.py",
+})
 SHA = re.compile(r"[0-9a-f]{40}")
 RAW = re.compile(rb":([0-7]{6}) ([0-7]{6}) [0-9a-f]{40} [0-9a-f]{40} ([AMD])")
 MODES = {b"A": (b"000000", b"100644"),
          b"M": (b"100644", b"100644"),
          b"D": (b"100644", b"000000")}
+SCRIPT_MODES = {b"A": (b"000000", b"100755"),
+                b"M": (b"100755", b"100755"),
+                b"D": (b"100755", b"000000")}
 
 
 def doc_path(name):
@@ -27,17 +49,26 @@ def scope_for_raw_diff(diff):
     fields = diff.split(b"\0")
     if fields[-1:] != [b""] or len(fields) < 3 or len(fields) % 2 != 1:
         return FULL
+    scope = DOCS
     try:
         for header, path in zip(fields[::2], fields[1::2]):
             match = RAW.fullmatch(header)
             if not match:
                 return FULL
             old, new, status = match.groups()
-            if (old, new) != MODES[status] or not doc_path(path.decode("utf-8")):
+            name = path.decode("utf-8")
+            if name in AUTOMATION_PATHS:
+                # Existing release helpers can be executable regular files.
+                # Mode changes, symlinks and gitlinks still fail closed.
+                if ((old, new) != MODES[status] and
+                    not (name.startswith("tools/") and (old, new) == SCRIPT_MODES[status])):
+                    return FULL
+                scope = AUTOMATION
+            elif (old, new) != MODES[status] or not doc_path(name):
                 return FULL
     except UnicodeError:
         return FULL
-    return DOCS
+    return scope
 
 
 def git(repo, *args):

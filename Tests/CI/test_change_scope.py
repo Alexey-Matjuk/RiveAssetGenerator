@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from ci_change_scope import DOCS, FULL, change_scope, scope_for_raw_diff
+from ci_change_scope import AUTOMATION, AUTOMATION_PATHS, DOCS, FULL, change_scope, scope_for_raw_diff
 from check_docs import check
 
 
@@ -58,6 +58,49 @@ class ChangeScopeTests(unittest.TestCase):
     def test_code_mixed_with_docs(self):
         self.write("README.md", "# Changed\n")
         self.write("Sources/sample.swift", "let x = 2\n")
+        self.commit()
+        self.assertEqual(self.scope(), FULL)
+
+    def test_release_admin_paths_skip_native_build(self):
+        for name in sorted(AUTOMATION_PATHS):
+            with self.subTest(name=name):
+                self.git("reset", "--hard", self.base)
+                self.write(name, "changed")
+                self.write("README.md", "# Updated\n")
+                self.commit()
+                self.assertEqual(self.scope(), AUTOMATION)
+
+    def test_release_admin_mixed_with_native_or_build_inputs_is_full(self):
+        for name in ("Package.swift", "Package.resolved", "Sources/sample.swift",
+                     "Plugins/RiveCatalogPlugin/plugin.swift", "gradle-plugin/build.gradle.kts",
+                     "tools/verify_release_kit.py", "tools/swiftpm_distribution.py",
+                     "tools/ci_change_scope.py", ".github/workflows/native-metadata.yml",
+                     ".github/workflows/release-artifacts.yml"):
+            with self.subTest(name=name):
+                self.git("reset", "--hard", self.base)
+                self.write(".github/workflows/publish-maven.yml", "changed")
+                self.write(name, "changed")
+                self.commit()
+                self.assertEqual(self.scope(), FULL)
+
+    def test_executable_release_admin_scripts_stay_fast(self):
+        name = "tools/configure_maven_signing.py"
+        self.write(name, "initial")
+        path = self.repo / name
+        path.chmod(0o755)
+        base = self.commit()
+        self.assertEqual(self.scope(), AUTOMATION)
+        self.write(name, "modified")
+        self.commit()
+        self.assertEqual(self.scope(base=base), AUTOMATION)
+        path.chmod(0o644)
+        self.commit()
+        self.assertEqual(self.scope(base=base), FULL)
+
+    def test_release_admin_symlink_requires_full(self):
+        path = self.repo / "tools/publish_maven.py"
+        path.parent.mkdir()
+        path.symlink_to("../README.md")
         self.commit()
         self.assertEqual(self.scope(), FULL)
 

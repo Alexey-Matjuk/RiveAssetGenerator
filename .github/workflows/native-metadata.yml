@@ -29,7 +29,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Select documentation-only or full validation
+      - name: Select fast or full validation
         id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -44,8 +44,8 @@ jobs:
              [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
              git show "${BASE_SHA}:tools/ci_change_scope.py" > "$RUNNER_TEMP/ci_change_scope.py" 2>/dev/null; then
             if candidate="$(python3 "$RUNNER_TEMP/ci_change_scope.py" --event "$EVENT_NAME" \
-                --base "$BASE_SHA" --head "$HEAD_SHA")" && [[ "$candidate" == docs ]]; then
-              scope=docs
+                --base "$BASE_SHA" --head "$HEAD_SHA")" && [[ "$candidate" == docs || "$candidate" == automation ]]; then
+              scope="$candidate"
             fi
           fi
           echo "scope=$scope" >> "$GITHUB_OUTPUT"
@@ -64,8 +64,8 @@ jobs:
           set -euo pipefail
           python3 tools/check_docs.py
           python3 -m unittest discover -s Tests/CI -p 'test_*.py'
-      - name: Check documentation diff whitespace
-        if: steps.scope.outputs.scope == 'docs'
+      - name: Check fast-validation diff whitespace
+        if: steps.scope.outputs.scope != 'full'
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -80,7 +80,7 @@ jobs:
 
   metadata:
     needs: classify
-    if: needs.classify.outputs.scope != 'docs'
+    if: needs.classify.outputs.scope == 'full'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.classify.outputs.matrix) }}
@@ -276,7 +276,7 @@ jobs:
           set -euo pipefail
           test "$CLASSIFY_RESULT" = success
           case "$SCOPE:$NATIVE_RESULT" in
-            docs:skipped) echo "Documentation checks passed (native build not required)." ;;
+            docs:skipped|automation:skipped) echo "Fast validation passed (native build not required)." ;;
             full:success) echo "Selected native host validation passed." ;;
             *) echo "Validation incomplete: $SCOPE / $NATIVE_RESULT" >&2; exit 1 ;;
           esac
