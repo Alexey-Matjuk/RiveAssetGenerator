@@ -134,6 +134,17 @@ cp() { printf 'cp <%s>\n' "$@"; }
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(f"<{option}>" in result.stdout, host == "linux-x86_64")
 
+    def test_smoke_refuses_existing_fixture(self):
+        fixture = self.root / "existing"
+        fixture.mkdir()
+        keep = fixture / "sentinel"
+        keep.write_text("keep")
+        env = {**os.environ, "RIVE_CI_SMOKE_FIXTURE": str(fixture)}
+        result = subprocess.run(["bash", str(cache.REPO / "Tests/Smoke/swiftpm-resources.sh")],
+                                env=env, text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(keep.read_text(), "keep")
+
     def test_size_cap_links_and_disabled_marker(self):
         args = self.args(scratch=False)
         with patch.object(cache, "CAP", 4), patch.object(cache, "output") as output:

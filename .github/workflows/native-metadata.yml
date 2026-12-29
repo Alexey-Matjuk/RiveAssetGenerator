@@ -128,14 +128,29 @@ jobs:
         with:
           path: ${{ runner.temp }}/rive-objects-debug
           key: ${{ steps.debug-cache.outputs.key }}
-      - name: Run native Swift tests and source resource smoke
+      - name: Run native Swift tests and resource smoke
         env:
           CACHE_ENABLED: ${{ steps.debug-cache.outputs.enabled }}
         run: |
           set -euo pipefail
           args=(--enabled "$CACHE_ENABLED" --cache "$RUNNER_TEMP/rive-objects-debug" --disabled "$RUNNER_TEMP/rive-objects-debug-disabled")
-          python3 tools/ci_compiler_cache.py run "${args[@]}" --scratch "$RUNNER_TEMP/rive-native-debug" -- swift test
-          RIVE_CI_SMOKE_FIXTURE="$RUNNER_TEMP/rive-resource-smoke" python3 tools/ci_compiler_cache.py run "${args[@]}" -- ./Tests/Smoke/swiftpm-resources.sh
+          python3 tools/ci_compiler_cache.py run "${args[@]}" --scratch "$RUNNER_TEMP/rive-native-debug" \
+            --result "$RUNNER_TEMP/rive-debug-build-root" -- swift test
+          build_root="$(cat "$RUNNER_TEMP/rive-debug-build-root")"
+          if [[ "$build_root" == "$RUNNER_TEMP/rive-native-debug" ]]; then
+            bin_path="$(swift build --build-system native --scratch-path "$build_root" --show-bin-path)"
+          else
+            bin_path="$(swift build --scratch-path "$build_root" --show-bin-path)"
+          fi
+          test -x "$bin_path/rive-catalog"
+          # SwiftBuild compiles .xcassets; the native backend copies raw catalogs.
+          # Test the actual plugin and resource bundle with SwiftBuild using the
+          # executable compiled and tested above, not another Runtime build.
+          RIVE_CI_SMOKE_EXECUTABLE="$bin_path/rive-catalog" RIVE_CI_SMOKE_FIXTURE="$RUNNER_TEMP/rive-resource-smoke" \
+            ./Tests/Smoke/swiftpm-resources.sh
+      - name: Verify source-backed SwiftPM plugin on full manual validation
+        if: github.event_name == 'workflow_dispatch'
+        run: ./Tests/Smoke/swiftpm-resources.sh
       - name: Install pinned static SDK for Linux validation
         if: runner.os == 'Linux'
         run: |

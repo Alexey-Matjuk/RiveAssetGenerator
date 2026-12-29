@@ -41,6 +41,12 @@ Fast validation also checks diff whitespace. The final required `CI` job
 verifies that all selected checks succeeded. Release builds always use
 reviewed source and do not reuse compiler caches.
 
+CI uses the native SwiftPM backend for cached compilation (the default backend
+does not honor the compiler wrapper), but tests consumer resources with the
+default backend and the freshly built host executable. This preserves actual
+asset-catalog compilation on macOS. Full manual validation also exercises
+the original source-backed SwiftPM consumer.
+
 Native validation uses the SwiftPM native build backend to reuse compiled
 C/C++ objects through ccache when a
 fresh-build probe proves the pinned toolchain supports it. SwiftPM still
@@ -63,7 +69,7 @@ Each smoke test creates a disposable consumer with synthetic .riv fixtures.
 
 | Test | Verifies |
 | --- | --- |
-| [SwiftPM resources](../Tests/Smoke/swiftpm-resources.sh) | Declared resources, generated source and incremental builds from the source package |
+| [SwiftPM resources](../Tests/Smoke/swiftpm-resources.sh) | Declared resources, generated source and incremental builds; CI uses the freshly built executable, manual validation also tests the source dependency |
 | [SwiftPM binary](../Tests/Smoke/swiftpm-binary.sh) | A consuming app compiles and runs against the staged or released binary plugin |
 | [Gradle JVM](../gradle-plugin/smoke/run.sh) | Maven plugin resolution, generated Kotlin API, configuration cache and resource changes |
 | [Gradle KMP](../gradle-plugin/smoke/kmp.sh) | Shared resource discovery and compiled multiplatform catalog |
