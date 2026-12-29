@@ -70,6 +70,7 @@ active. The repository owner runs these workflows on protected `main`:
 | [Publish GitHub Release](../.github/workflows/publish-release.yml) | Version, successful build run ID, exact source SHA | Publish and verify a prepared SwiftPM release |
 | [Publish Maven Central](../.github/workflows/publish-maven.yml) | Version, successful build run ID, exact source SHA | Publish the matching Maven artifacts for an existing immutable GitHub release |
 | [Configure Maven Signing Key](../.github/workflows/configure-maven-signing.yml) | `initialize` or `rotate` | Set up or replace Maven signing credentials |
+| Check Maven Signing Key | None (weekly or manual) | Open a reminder issue before the signing key expires |
 
 Use **Build and Publish Release** for new versions after configuring Maven
 credentials below. All three host builds must pass before publication.
@@ -133,18 +134,28 @@ To initialize or replace it:
 2. Run **Configure Maven Signing Key** on `main`, choosing `initialize`
    for first setup or `rotate` to replace the existing key before expiry.
    The workflow publishes the public key and verifies retrieval before
-   writing the new signing credentials. It removes the setup-token secret
-   after success.
+   writing the new signing credentials. It records the verified public
+   fingerprint and expiration in `MAVEN_SIGNING_KEY_METADATA`, then removes
+   the setup-token secret after success.
 3. Revoke the temporary PAT itself in
    [GitHub settings](https://github.com/settings/personal-access-tokens).
    Deleting the secret does not revoke its token.
 
 There is no independent backup of the private key. Replacing the signing
 credentials does not change existing immutable releases, and the old private
-key cannot be restored from CI. If the workflow stops after reporting that the
-new fingerprint was saved, inspect that result before retrying: resolve
-token cleanup separately rather than generating another key. If the key is
-compromised or lost, rotate it for future releases.
+key cannot be restored from CI. If setup stops after saving the signing secret,
+check its output before retrying. If the metadata write failed, set the
+`MAVEN_SIGNING_KEY_METADATA` environment variable to the exact public JSON
+(`fingerprint` and `expires_at`, a UTC Unix timestamp) printed by the workflow.
+Remove `MAVEN_SETUP_TOKEN` from the environment and revoke the PAT itself.
+Do not generate another key just to finish cleanup. If the key is compromised
+or lost, rotate it for future releases.
+
+**Check Maven Signing Key** runs weekly and opens one issue assigned to the
+repository owner when the verified expiration is within 60 days (or already
+past). It avoids duplicates even if a reminder issue is closed, uses only the
+public environment variable, and never rotates the key. GitHub can pause
+scheduled workflows after inactivity; run the check manually if necessary.
 
 Never put publishing credentials in Git, workflow inputs, or artifacts.
 
