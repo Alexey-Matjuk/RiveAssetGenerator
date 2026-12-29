@@ -7,13 +7,48 @@ on:
         description: 'Unused stable release version (e.g. 0.1.1)'
         required: true
         type: string
+      discard_failed_0_1_1:
+        description: 'Discard only the verified failed 0.1.1 draft and temporary branch before rebuilding'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  discard-failed-release:
     if: >-
+      inputs.discard_failed_0_1_1 &&
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'Alexey-Matjuk/RiveAssetGenerator' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'Alexey-Matjuk' && github.triggering_actor == 'Alexey-Matjuk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: rive-assets-release-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Discard exact failed 0.1.1 release state
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: python3 tools/discard_failed_0_1_1.py "$VERSION"
+
+  build:
+    needs: discard-failed-release
+    if: >-
+      always() && !cancelled() &&
+      ((inputs.discard_failed_0_1_1 && needs.discard-failed-release.result == 'success') ||
+       (!inputs.discard_failed_0_1_1 && needs.discard-failed-release.result == 'skipped')) &&
       github.event_name == 'workflow_dispatch' &&
       github.repository == 'Alexey-Matjuk/RiveAssetGenerator' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
