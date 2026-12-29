@@ -31,6 +31,9 @@ RAW = re.compile(rb":([0-7]{6}) ([0-7]{6}) [0-9a-f]{40} [0-9a-f]{40} ([AMD])")
 MODES = {b"A": (b"000000", b"100644"),
          b"M": (b"100644", b"100644"),
          b"D": (b"100644", b"000000")}
+SCRIPT_MODES = {b"A": (b"000000", b"100755"),
+                b"M": (b"100755", b"100755"),
+                b"D": (b"100755", b"000000")}
 
 
 def doc_path(name):
@@ -53,12 +56,15 @@ def scope_for_raw_diff(diff):
             if not match:
                 return FULL
             old, new, status = match.groups()
-            if (old, new) != MODES[status]:
-                return FULL
             name = path.decode("utf-8")
             if name in AUTOMATION_PATHS:
+                # Existing release helpers can be executable regular files.
+                # Mode changes, symlinks and gitlinks still fail closed.
+                if ((old, new) != MODES[status] and
+                    not (name.startswith("tools/") and (old, new) == SCRIPT_MODES[status])):
+                    return FULL
                 scope = AUTOMATION
-            elif not doc_path(name):
+            elif (old, new) != MODES[status] or not doc_path(name):
                 return FULL
     except UnicodeError:
         return FULL

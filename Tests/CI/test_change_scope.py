@@ -83,6 +83,20 @@ class ChangeScopeTests(unittest.TestCase):
                 self.commit()
                 self.assertEqual(self.scope(), FULL)
 
+    def test_executable_release_admin_scripts_stay_fast(self):
+        name = "tools/configure_maven_signing.py"
+        self.write(name, "initial")
+        path = self.repo / name
+        path.chmod(0o755)
+        base = self.commit()
+        self.assertEqual(self.scope(), AUTOMATION)
+        self.write(name, "modified")
+        self.commit()
+        self.assertEqual(self.scope(base=base), AUTOMATION)
+        path.chmod(0o644)
+        self.commit()
+        self.assertEqual(self.scope(base=base), FULL)
+
     def test_release_admin_symlink_requires_full(self):
         path = self.repo / "tools/publish_maven.py"
         path.parent.mkdir()
