@@ -1,0 +1,37 @@
+name: Check Maven Signing Key
+
+on:
+  schedule:
+    - cron: '17 0 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: rive-maven-signing-key-reminder
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: >-
+      github.repository == 'Alexey-Matjuk/RiveAssetGenerator' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      (github.event_name == 'schedule' ||
+        (github.event_name == 'workflow_dispatch' && github.actor == 'Alexey-Matjuk' &&
+         github.triggering_actor == 'Alexey-Matjuk'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: maven-central
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          submodules: false
+      - name: Check public signing key expiration
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAVEN_SIGNING_KEY_METADATA: ${{ vars.MAVEN_SIGNING_KEY_METADATA }}
+        run: python3 tools/check_maven_signing_key.py
