@@ -61,7 +61,7 @@ jobs:
 
   publish:
     needs: build
-    if: needs.build.result == 'success'
+    if: always() && !cancelled() && needs.build.result == 'success'
     uses: ./.github/workflows/publish-release.yml
     permissions:
       contents: write

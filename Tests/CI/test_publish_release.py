@@ -410,14 +410,20 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         self.assertNotIn("artifact_digest:", manual)
         self.assertNotIn("  workflow_call:", combined)
         self.assertIn("uses: ./.github/workflows/release-artifacts.yml\n    permissions:\n      contents: read", combined)
-        self.assertIn("needs: build\n    if: needs.build.result == 'success'\n    uses: ./.github/workflows/publish-release.yml", combined)
+        self.assertIn("needs: build\n    if: always() && !cancelled() && needs.build.result == 'success'\n    uses: ./.github/workflows/publish-release.yml", combined)
+        self.assertIn("needs: discard-failed-release", combined)
+        self.assertIn("needs.discard-failed-release.result == 'success'", combined)
+        self.assertIn("needs.discard-failed-release.result == 'skipped'", combined)
         self.assertIn("      contents: write\n      actions: read\n      attestations: read", combined)
         self.assertIn("artifact_id: ${{ steps.kit.outputs.artifact-id }}", build)
         self.assertIn("artifact_digest: ${{ steps.kit.outputs.artifact-digest }}", build)
         self.assertIn("        id: kit\n        with:\n          name: release-kit-${{ inputs.version }}", build)
         for field in ("run_id", "source_sha", "artifact_id", "artifact_digest"):
             self.assertIn(f"{field}: ${{{{ needs.build.outputs.{field} }}}}", combined)
-        self.assertNotIn("    steps:", combined)
+        cleanup, reusable = combined.split("\n  build:\n", 1)
+        self.assertIn("default: false", cleanup)
+        self.assertIn("python3 tools/discard_failed_0_1_1.py", cleanup)
+        self.assertNotIn("    steps:", reusable)
 
     def test_actual_build_validation_step_accepts_only_reviewed_owner_dispatch(self):
         script = self.step(self.workflow("release-artifacts.yml"), "Verify exact source and unused tag names")
