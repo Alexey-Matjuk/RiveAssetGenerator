@@ -86,6 +86,16 @@ class CompilerCacheTests(unittest.TestCase):
             self.assertEqual(cache.run(self.args(scratch=False)), 0)
             execute.assert_called_once_with(["swift", "test"], None)
 
+    def test_cache_tool_exception_retries_fresh(self):
+        args = self.args()
+        error = subprocess.CalledProcessError(1, ["ccache", "--print-stats"])
+        with patch.object(cache, "execute", side_effect=[error, 0]) as execute:
+            self.assertEqual(cache.run(args), 0)
+            execute.assert_any_call(["swift", "test", "--scratch-path", str(args.scratch)], self.cache)
+            execute.assert_called_with(["swift", "test", "--scratch-path", str(args.scratch) + "-uncached"])
+            self.assertTrue(self.marker.exists())
+            self.assertEqual(args.result.read_text().strip(), str(args.scratch) + "-uncached")
+
     def test_uncached_failure_is_not_swallowed(self):
         with patch.object(cache, "execute", side_effect=[1, 2]):
             self.assertEqual(cache.run(self.args()), 2)
