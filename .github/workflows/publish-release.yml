@@ -1,4 +1,4 @@
-name: Publish Release
+name: Publish GitHub Release
 
 # Manual recovery, or called only by the owner-dispatched combined workflow.
 on:

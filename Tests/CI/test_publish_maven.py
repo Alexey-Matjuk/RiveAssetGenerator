@@ -12,6 +12,7 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import publish_maven as maven
+import configure_maven_signing as configure
 from test_publish_release import FakeGitHub, VERSION, SOURCE, RUN_ID
 
 
@@ -28,6 +29,25 @@ class TestMavenPublication(unittest.TestCase):
         combined = (root / "build-and-publish-release.yml").read_text()
         self.assertIn("needs: [build, publish]", combined)
         self.assertIn("uses: ./.github/workflows/publish-maven.yml", combined)
+
+    def test_setup_operations_fail_closed(self):
+        configure.check_operation("initialize", [configure.SETUP])
+        configure.check_operation("rotate", [configure.SETUP, configure.SECRET])
+        for operation, names in (("initialize", [configure.SETUP, configure.SECRET]),
+                                 ("rotate", [configure.SETUP]), ("initialize", []), ("invalid", [configure.SETUP])):
+            with self.assertRaises(ValueError):
+                configure.check_operation(operation, names)
+
+    def test_setup_workflow_is_manual_and_isolated(self):
+        root = Path(__file__).resolve().parents[2] / ".github/workflows"
+        workflow = (root / "configure-maven-signing.yml").read_text()
+        self.assertIn("environment: maven-central", workflow)
+        self.assertIn("github.ref == 'refs/heads/main' && github.ref_protected", workflow)
+        self.assertIn("github.actor == 'Alexey-Matjuk' && github.triggering_actor == 'Alexey-Matjuk'", workflow)
+        self.assertNotIn("pull_request:", workflow)
+        self.assertNotIn("upload-artifact", workflow)
+        self.assertNotIn("MAVEN_SETUP_TOKEN", (root / "publish-maven.yml").read_text())
+        self.assertNotIn("MAVEN_SIGNING_CREDENTIALS", (root / "native-metadata.yml").read_text())
 
     def test_manual_recovery_accepts_successful_combined_build(self):
         api = FakeGitHub()

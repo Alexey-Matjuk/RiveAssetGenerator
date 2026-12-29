@@ -1,0 +1,44 @@
+name: Configure Maven Signing Key
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'Initialize or replace the dedicated Maven signing key'
+        type: choice
+        required: true
+        default: initialize
+        options:
+          - initialize
+          - rotate
+
+permissions:
+  contents: read
+
+# Serialize key replacement with Maven publication.
+concurrency:
+  group: rive-assets-maven-publish
+  cancel-in-progress: false
+
+jobs:
+  configure:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'Alexey-Matjuk/RiveAssetGenerator' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'Alexey-Matjuk' && github.triggering_actor == 'Alexey-Matjuk' &&
+      github.workflow_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: maven-central
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          submodules: false
+      - name: Generate and store dedicated Maven signing key
+        env:
+          OPERATION: ${{ inputs.operation }}
+          MAVEN_SETUP_TOKEN: ${{ secrets.MAVEN_SETUP_TOKEN }}
+        run: python3 tools/configure_maven_signing.py

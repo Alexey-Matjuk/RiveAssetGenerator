@@ -63,7 +63,7 @@ small SwiftPM package commit. Host binaries are release archives, not Git files.
    triggered by ordinary CI, and no Mac is required after the one-time Maven credential setup below.
 2. To prepare and publish separately, run
    [Build Release Artifacts](../.github/workflows/release-artifacts.yml), then
-   [Publish Release](../.github/workflows/publish-release.yml) with that
+   [Publish GitHub Release](../.github/workflows/publish-release.yml) with that
    successful build's version, run ID, and exact reviewed source SHA.
    Both publication paths verify the same kit, create or verify the exact
    protected source tag first, upload all eight assets to a draft at the exact
@@ -79,12 +79,17 @@ small SwiftPM package commit. Host binaries are release archives, not Git files.
    existing refs/releases and accepts a source tag only at the exact source.
 3. Maven Central publication runs after GitHub release verification. Configure
    the `maven-central` GitHub environment to allow deployments only from `main`.
-   Create a dedicated [PGP signing key](https://central.sonatype.org/publish/requirements/gpg/)
-   and publish its public key. Store an encrypted backup separately. Set the
-   environment variable `MAVEN_SIGNING_FINGERPRINT` to its full fingerprint, and
-   environment secrets `MAVEN_SIGNING_KEY` (armored private key),
-   `MAVEN_SIGNING_PASSPHRASE`, `MAVEN_CENTRAL_USERNAME` and
-   `MAVEN_CENTRAL_PASSWORD` (the [Central Portal user token](https://central.sonatype.org/publish/generate-portal-token/)).
+   Run [Configure Maven Signing Key](../.github/workflows/configure-maven-signing.yml)
+   on `main` with a short-lived fine-grained token scoped to this repository
+   (`Environments: write`) in the environment secret `MAVEN_SETUP_TOKEN`.
+   It creates a dedicated PGP key, publishes and checks its public key, and
+   stores the encrypted private key, passphrase and fingerprint in one
+   `MAVEN_SIGNING_CREDENTIALS` secret. Select `rotate` to replace an existing
+   signing key. After success, revoke the temporary token in GitHub settings.
+   Existing release artifacts remain immutable.
+   Set the environment secrets `MAVEN_CENTRAL_USERNAME` and
+   `MAVEN_CENTRAL_PASSWORD` from the [Central Portal user token](https://central.sonatype.org/publish/generate-portal-token/);
+   replace these secrets when that token expires. No credentials are workflow inputs.
    Never commit these values. The release job signs the exact verified kit and
    publishes via the Central Portal API. Ordinary CI does not use the secrets.
    To publish only Maven for an existing immutable GitHub release, run

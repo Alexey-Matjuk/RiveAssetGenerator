@@ -167,7 +167,7 @@ def signing_key(key, passphrase, fingerprint):
 def main():
     # Strip secrets from the environment inherited by Git/GPG and other tools.
     credentials = {name: os.environ.pop(name, "") for name in
-                   ("MAVEN_SIGNING_KEY", "MAVEN_SIGNING_PASSPHRASE", "MAVEN_CENTRAL_USERNAME", "MAVEN_CENTRAL_PASSWORD")}
+                   ("MAVEN_SIGNING_CREDENTIALS", "MAVEN_CENTRAL_USERNAME", "MAVEN_CENTRAL_PASSWORD")}
     env = os.environ
     head = github.context(env)
     version, source = env.get("VERSION", ""), env.get("SOURCE_SHA", "")
@@ -189,9 +189,11 @@ def main():
                 return
             expect(env.get("GITHUB_RUN_ATTEMPT") == "1", "Inspect Central Portal; start a new manual run only if no deployment exists")
             bundle = Path(temp) / "central-upload.zip"
-            fingerprint = env.get("MAVEN_SIGNING_FINGERPRINT", "").upper()
+            signing = json.loads(credentials["MAVEN_SIGNING_CREDENTIALS"])
+            expect(set(signing) == {"key", "passphrase", "fingerprint"}, "Invalid signing credentials")
+            fingerprint = signing["fingerprint"]
             portal = Portal(credentials["MAVEN_CENTRAL_USERNAME"], credentials["MAVEN_CENTRAL_PASSWORD"])
-            with signing_key(credentials["MAVEN_SIGNING_KEY"], credentials["MAVEN_SIGNING_PASSPHRASE"], fingerprint):
+            with signing_key(signing["key"], signing["passphrase"], fingerprint):
                 central.sign_bundle(repository, files, (root / "MAVEN-SHA256SUMS").read_bytes(), fingerprint, bundle)
             deployment = portal.upload(bundle, version)
             print(f"Central deployment ID: {deployment}", flush=True)
