@@ -38,3 +38,17 @@ jobs:
       source_sha: ${{ needs.build.outputs.source_sha }}
       artifact_id: ${{ needs.build.outputs.artifact_id }}
       artifact_digest: ${{ needs.build.outputs.artifact_digest }}
+
+  maven:
+    needs: [build, publish]
+    if: needs.publish.result == 'success'
+    uses: ./.github/workflows/publish-maven.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      version: ${{ inputs.version }}
+      run_id: ${{ needs.build.outputs.run_id }}
+      source_sha: ${{ needs.build.outputs.source_sha }}
+      artifact_id: ${{ needs.build.outputs.artifact_id }}
+      artifact_digest: ${{ needs.build.outputs.artifact_digest }}
