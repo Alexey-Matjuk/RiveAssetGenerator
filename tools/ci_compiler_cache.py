@@ -26,7 +26,9 @@ REPO = Path(__file__).resolve().parents[1]
 HOSTS = ("macos-aarch64", "macos-x86_64", "linux-x86_64")
 # Index output is not a compilation product needed by CI; disabling it makes
 # compiler caching safe. Keep debug information, with a canonical debug cwd.
-BUILD_FLAGS = ["--disable-index-store", "-Xcxx", "-fdebug-compilation-dir=."]
+# SwiftBuild does not send Clang compilations through CC in the hosted
+# toolchains. The native build backend explicitly uses the toolchain CC.
+BUILD_FLAGS = ["--build-system", "native", "--disable-index-store", "-Xcxx", "-fdebug-compilation-dir=."]
 
 
 def capture(*command, env=None):
@@ -131,13 +133,14 @@ let package = Package(name: "CacheProbe", targets: [.target(name: "CProbe", publ
             command += ["--swift-sdk", sdk]
         for index in (1, 2):
             capture("ccache", "--zero-stats", env=env)
-            result = subprocess.run(command + ["--scratch-path", str(root / f"build-{index}")] + BUILD_FLAGS + ["Probe"],
+            result = subprocess.run(command + ["--scratch-path", str(root / f"build-{index}")] + BUILD_FLAGS + ["--verbose", "Probe"],
                                     cwd=package, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, timeout=120)
             hits, misses = cache_counts(env)
             print(f"Object cache probe {config} round {index}: hits={hits} misses={misses} exit={result.returncode}")
             if result.returncode or "Object cache probe PASS" not in result.stdout or (misses == 0 if index == 1 else hits == 0):
-                print("\n".join(result.stdout.splitlines()[-18:]))
+                print("\n".join(result.stdout.splitlines()[-30:]))
+                print(capture("ccache", "--show-stats", "--verbose", env=env).decode())
                 return False
         return True
 

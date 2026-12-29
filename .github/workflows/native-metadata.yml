@@ -178,6 +178,10 @@ jobs:
             --disabled "$RUNNER_TEMP/rive-objects-release-disabled" --scratch "$RUNNER_TEMP/rive-native-release" \
             --result "$RUNNER_TEMP/rive-release-build-root" -- swift build "${build_args[@]}" --product rive-catalog
           build_root="$(cat "$RUNNER_TEMP/rive-release-build-root")"
+          # Resolve the executable using the same backend as the successful build.
+          if [[ "$build_root" == "$RUNNER_TEMP/rive-native-release" ]]; then
+            build_args+=(--build-system native)
+          fi
           cp "$(swift build "${build_args[@]}" --scratch-path "$build_root" --show-bin-path)/rive-catalog" host-stage/
           if [ "$HOST" = linux-x86_64 ]; then
             strip --strip-unneeded host-stage/rive-catalog

@@ -41,7 +41,8 @@ Fast validation also checks diff whitespace. The final required `CI` job
 verifies that all selected checks succeeded. Release builds always use
 reviewed source and do not reuse compiler caches.
 
-Native validation reuses compiled C/C++ objects through ccache when a
+Native validation uses the SwiftPM native build backend to reuse compiled
+C/C++ objects through ccache when a
 fresh-build probe proves the pinned toolchain supports it. SwiftPM still
 rebuilds changed sources and links and tests a fresh executable. The cache key
 includes the runtime gitlink, build recipe, compiler/SDK and host/configuration,

@@ -22,6 +22,7 @@ class CompilerCacheTests(unittest.TestCase):
         self.marker = self.root / "disabled"
 
     def test_build_flags_and_isolated_cache_environment(self):
+        self.assertEqual(cache.BUILD_FLAGS[:2], ["--build-system", "native"])
         self.assertIn("--disable-index-store", cache.BUILD_FLAGS)
         self.assertIn("-fdebug-compilation-dir=.", cache.BUILD_FLAGS)
         with patch.dict(os.environ, {"CCACHE_SLOPPINESS": "time_macros", "LLVM_CACHE_CAS_PATH": "/old"}):
