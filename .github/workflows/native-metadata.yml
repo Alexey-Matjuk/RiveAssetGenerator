@@ -135,7 +135,7 @@ jobs:
           set -euo pipefail
           args=(--enabled "$CACHE_ENABLED" --cache "$RUNNER_TEMP/rive-objects-debug" --disabled "$RUNNER_TEMP/rive-objects-debug-disabled")
           python3 tools/ci_compiler_cache.py run "${args[@]}" --scratch "$RUNNER_TEMP/rive-native-debug" \
-            --result "$RUNNER_TEMP/rive-debug-build-root" -- swift test
+            --result "$RUNNER_TEMP/rive-debug-build-root" -- ./tools/ci_swift_test.sh
           build_root="$(cat "$RUNNER_TEMP/rive-debug-build-root")"
           if [[ "$build_root" == "$RUNNER_TEMP/rive-native-debug" ]]; then
             bin_path="$(swift build --build-system native --scratch-path "$build_root" --show-bin-path)"

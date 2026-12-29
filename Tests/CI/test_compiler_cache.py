@@ -134,6 +134,31 @@ cp() { printf 'cp <%s>\n' "$@"; }
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(f"<{option}>" in result.stdout, host == "linux-x86_64")
 
+    def test_linux_native_tests_enable_swift_index_only(self):
+        root = self.root / "bin"
+        root.mkdir()
+        swift = root / "swift"
+        swift.write_text('#!/bin/bash\nif [[ "$1" == build ]]; then printf "%s\\n" "$TEST_BIN"; else printf "<%s>\\n" "$@"; fi\n')
+        swift.chmod(0o755)
+        uname = root / "uname"
+        uname.write_text('#!/bin/bash\nprintf "%s\\n" "$TEST_OS"\n')
+        uname.chmod(0o755)
+        env = {**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"],
+               "TEST_BIN": str(self.root / "debug"), "TEST_OS": "Linux"}
+        command = ["bash", str(cache.REPO / "tools/ci_swift_test.sh"),
+                   "--scratch-path", str(self.root / "build")]
+        native = ["--build-system", "native", "--disable-index-store"]
+        result = subprocess.run(command + native, env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("<-index-store-path>", result.stdout)
+        self.assertIn("<" + env["TEST_BIN"] + "/index/store>", result.stdout)
+        self.assertEqual(result.stdout.count("<-Xswiftc>"), 2)
+        for os_name, flags in (("Linux", []), ("Darwin", native)):
+            result = subprocess.run(command + flags, env={**env, "TEST_OS": os_name},
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn("<-Xswiftc>", result.stdout)
+
     def test_smoke_refuses_existing_fixture(self):
         fixture = self.root / "existing"
         fixture.mkdir()

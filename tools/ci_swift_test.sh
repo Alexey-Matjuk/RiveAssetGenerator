@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# SwiftPM native test discovery on Linux requires Swift index data, even
+# when every test currently uses Swift Testing. C/C++ index output remains off.
+set -euo pipefail
+native=false
+scratch=""
+previous=""
+for arg in "$@"; do
+    case "$previous" in
+        --build-system) [[ "$arg" != native ]] || native=true ;;
+        --scratch-path) scratch="$arg" ;;
+    esac
+    previous="$arg"
+done
+if [[ "$(uname -s)" == Linux && "$native" == true ]]; then
+    test -n "$scratch"
+    bin_path="$(swift build --build-system native --scratch-path "$scratch" --show-bin-path)"
+    # Pass the index-store flag only to Swift, not Clang/ccache. XCTest
+    # discovery sees the expected index store and both test frameworks run.
+    exec swift test "$@" -Xswiftc -index-store-path -Xswiftc "$bin_path/index/store"
+fi
+exec swift test "$@"

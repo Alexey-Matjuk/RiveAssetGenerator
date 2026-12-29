@@ -45,7 +45,9 @@ CI uses the native SwiftPM backend for cached compilation (the default backend
 does not honor the compiler wrapper), but tests consumer resources with the
 default backend and the freshly built host executable. This preserves actual
 asset-catalog compilation on macOS. Full manual validation also exercises
-the original source-backed SwiftPM consumer.
+the original source-backed SwiftPM consumer. Linux native test discovery still
+requires Swift index data; CI enables it for the Swift compiler only, leaving
+C/C++ compiler indexing disabled for object-cache compatibility.
 
 Native validation uses the SwiftPM native build backend to reuse compiled
 C/C++ objects through ccache when a
