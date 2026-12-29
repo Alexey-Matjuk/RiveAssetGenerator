@@ -2,7 +2,14 @@
 # Exercise the actual build plugin, not a separate inventory implementation.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
-fixture="$(mktemp -d)"
+if [[ -n "${RIVE_CI_SMOKE_FIXTURE:-}" ]]; then
+    # A fixed fresh CI directory lets identical debug compilation commands
+    # reuse object files across workflow runs. Fail rather than reuse a tree.
+    fixture="$RIVE_CI_SMOKE_FIXTURE"
+    mkdir -- "$fixture"
+else
+    fixture="$(mktemp -d)"
+fi
 trap 'rm -rf "$fixture"' EXIT
 cd "$fixture"
 mkdir -p Sources/{Probe,OtherTarget,Empty}/
