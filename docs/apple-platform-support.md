@@ -23,8 +23,7 @@ refresh instead, because UIKit does not observe that SwiftUI storage.
 
 The newer Observation overload is availability-gated; it does not raise the
 minimum deployment target for plain playback or SwiftUI's `Binding`.
-watchOS is not listed because the official Rive XCFramework does not provide
-a watchOS runtime slice. Link `RiveAssetCore` for generated resources and metadata without the renderer;
+Link `RiveAssetCore` for generated resources and metadata without the renderer;
 link `RiveAssetRuntime` for playback and data binding. Generated targets contain
 asset-specific declarations only; common source is compiled in the two library
 modules.

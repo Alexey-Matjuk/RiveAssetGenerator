@@ -3,8 +3,7 @@
 ## Plain playback
 
 The shared runtime views use a generated file, artboard or State Machine
-selection; the same concrete catalog path also exposes metadata. Binding
-properties is optional, and complete metadata is always generated.
+selection; the same concrete catalog path also exposes metadata. Bindings are optional.
 
 **SwiftUI** (link and import `RiveAssetRuntime`):
 
@@ -75,7 +74,7 @@ The wrapper captures its selected Worker source for the view lifetime.
 Ordinary binding or selection changes do not recreate it. A new SwiftUI
 view identity intentionally starts a new lifecycle; UIKit selects the
 Worker at initialization. Native SDK `Rive(..., worker: worker)` takes the
-explicit Worker as before.
+explicit Worker.
 
 On Android the default view leases a shared Worker in its active lifecycle
 owner; separate generated catalogs use the same runtime module. You can
@@ -116,6 +115,8 @@ Rive(RiveAssets.OpeningPanel.Panel.MainControls, worker)
 ```
 
 These Android overloads (import `io.github.alexeymatjuk.riveassets.runtime.Rive`) require `androidCompose.set(true)` and a packaged resource; see [Android usage](android.md). A generated path scopes names to their owning file and artboard. Omitted selections use the authored defaults. Identical names within one owner remain in metadata but cannot be selected by an ambiguous name.
+
+Generic code can accept `RiveAssetSelection` for any Apple catalog path or `RiveAssetFileSelection` for a whole file. Use `RiveAssets.allCases` for all file selections, or qualify the generated catalog with its module name when two asset modules use the same symbols.
 
 ## Artboard size
 
@@ -208,7 +209,7 @@ cli="$(swift build -c release --show-bin-path)/rive-catalog"
 "$cli" --format swift --output RiveAsset.generated.swift --config RiveCatalog.json one.riv
 ```
 
-The CLI reads only the explicit file arguments. JSON and Swift contain the same resource, artboard and machine inventory. Metadata inventories are always emitted; empty arrays mean no matching authored objects. Output is deterministic.
+The CLI reads only the explicit file arguments. JSON and Swift contain the same resource, artboard and machine inventory. Empty metadata arrays mean no matching authored objects. Output is deterministic.
 
 For manual Swift generation, `--swift-bundle module` targets a SwiftPM resource bundle; `--swift-resource-root <directory>` provides a relative bundle path base (repeatable for copied directories). It does not scan that directory. The build plugin sets these automatically.
 

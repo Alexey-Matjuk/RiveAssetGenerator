@@ -122,9 +122,6 @@ public abstract class GenerateRiveCatalog extends DefaultTask {
         var directory = getOutputDirectory().get().getAsFile().toPath();
         Files.createDirectories(directory);
         writeSource(directory.resolve("RiveAssets.kt"), source);
-        var adapter = directory.resolve("RiveCompose.kt");
-        // Remove the legacy generated common implementation when upgrading.
-        Files.deleteIfExists(adapter);
     }
 
     private void writeSource(java.nio.file.Path output, String source) throws IOException {
