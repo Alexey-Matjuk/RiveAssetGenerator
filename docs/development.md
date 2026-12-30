@@ -123,9 +123,14 @@ render-dependent iOS test; deterministic layout checks do not need Metal.
 The Android UI check discovers the hosted runner's SDK tools (even if they
 are not on PATH), provisions missing official tools and an API 36 image, and
 verifies KVM before expensive native compilation. It later boots a disposable
-emulator on that same runner, installs the example and its instrumentation
-test APK, and retains failure diagnostics for seven days. Neither UI suite requires a personal Mac
-or phone; emulator/simulator results are not physical-device claims.
+API 36 x86_64 emulator on that same runner using Google's supported
+[`swangle` graphics mode](https://developer.android.com/studio/run/emulator-acceleration)
+(SwiftShader with ANGLE), installs the example and its instrumentation test APK,
+and retains per-test screenshots, sampled pixel diagnostics and logs for seven
+days. This mode was selected by actual hosted rendering comparisons; direct and
+deprecated indirect SwiftShader both produced blank Rive scenes in the stock
+SDK and generated adapter on the tested runner. Neither UI suite requires a
+personal Mac or phone; emulator/simulator results are not physical-device claims.
 
 ## Release
 

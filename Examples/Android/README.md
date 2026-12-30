@@ -61,9 +61,10 @@ RIVE_CATALOG_EXECUTABLE="$PWD/.build/release/rive-catalog" \
   -PriveExampleUiTests=true :app:connectedDebugAndroidTest
 ```
 
-CI provisions a fresh accelerated Linux x86_64 API 36 emulator, uses the actual
-local-test Maven publication, and requires all three instrumentation test cases
-to execute. On failure it preserves screenshots, Android logs, emulator logs
-and test results. These tests verify static natural size and explicit constraints;
+CI provisions a fresh accelerated Linux x86_64 API 36 emulator using the
+supported `swangle` graphics backend (SwiftShader with ANGLE), uses the
+actual local-test Maven publication, and requires all three instrumentation test
+cases to execute and pass. On failure it preserves per-test screenshots,
+sampled pixel diagnostics, Android logs, emulator logs and test results. These tests verify static natural size and explicit constraints;
 they do not exercise the known native SDK/emulator graphics issue when resizing an
 already-settled scene.
