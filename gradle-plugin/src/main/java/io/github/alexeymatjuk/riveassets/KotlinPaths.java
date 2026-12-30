@@ -17,10 +17,19 @@ final class KotlinPaths {
         "lazy", "listof", "emptylist", "mapof", "emptymap", "buildlist", "addall", "to",
         "androidrivepath", "androidrivesource", "androidresourceids", "androidsource"
     );
+    private static final Set<String> BINDING_RESERVED = Set.of(
+        "bindingschemas", "rivebindablepath", "rivemodel", "rivepreset", "rivebindingkey", "viewmodels", "riveconfiguration"
+    );
 
     static String render(List<?> assets, Map<String, AndroidSources.Source> androidSources) {
         var out = new StringBuilder();
         var names = occupied();
+        // Preserve every pre-existing render-only/JVM/KMP symbol unless a typed
+        // binding schema is actually emitted in the shared Kotlin namespace.
+        boolean hasBindingSchemas = assets.stream().map(KotlinCatalog::map).anyMatch(asset ->
+            new KotlinBindingSchemas("", map(asset.get("metadata")),
+                androidSources.containsKey(string(asset, "resource")) && Boolean.TRUE.equals(asset.get("includesMetadata"))).isEmitted());
+        if (hasBindingSchemas) names.addAll(BINDING_RESERVED);
         for (Object item : assets) {
             var asset = map(item);
             var identifier = string(asset, "identifier");
@@ -28,21 +37,27 @@ final class KotlinPaths {
             var owner = "RiveAssets." + file;
             out.append("\n");
             var source = androidSources.get(string(asset, "resource"));
-            open(out, 1, file, source != null);
+            var metadata = map(asset.get("metadata"));
+            var boards = list(metadata.get("artboards"));
+            var schemas = new KotlinBindingSchemas(owner, metadata, source != null && Boolean.TRUE.equals(asset.get("includesMetadata")));
+            String selector = schemas.selector(map(boards.get(0)));
+            open(out, 1, file, source != null, selector);
             property(out, 2, "resource", "String", quote(string(asset, "resource")));
             if (source != null) property(out, 2, "androidSource", "AndroidRiveSource", source.kotlin());
             property(out, 2, "artboardName", "String?", "null");
             property(out, 2, "stateMachineName", "String?", "null");
             var boardMetadata = "RiveAssets.asset_" + identifier + ".metadata.artboards";
             getter(out, 2, "size", "RiveSize", boardMetadata + "[0].size");
-            emitBoards(out, owner, boardMetadata, list(map(asset.get("metadata")).get("artboards")), source != null);
+            emitBoards(out, owner, boardMetadata, boards, source != null, schemas);
+            schemas.emit(out);
             close(out, 1);
         }
         return out.toString();
     }
 
-    private static void emitBoards(StringBuilder out, String owner, String boardMetadata, List<?> boards, boolean android) {
+    private static void emitBoards(StringBuilder out, String owner, String boardMetadata, List<?> boards, boolean android, KotlinBindingSchemas schemas) {
         var names = occupied();
+        if (schemas.isEmitted()) names.addAll(BINDING_RESERVED);
         for (var group : groupByName(boards).entrySet()) {
             String raw = group.getKey(), symbol = unique(name(raw), names);
             if (raw.isBlank() || group.getValue().size() != 1) {
@@ -50,26 +65,28 @@ final class KotlinPaths {
                 continue;
             }
             var board = group.getValue().get(0);
-            open(out, 2, symbol, android);
+            String selector = schemas.selector(board);
+            open(out, 2, symbol, android, selector);
             inherit(out, 3, owner, "resource", "String");
             if (android) inherit(out, 3, owner, "androidSource", "AndroidRiveSource");
             property(out, 3, "artboardName", "String", quote(raw));
             property(out, 3, "stateMachineName", "String?", "null");
             getter(out, 3, "size", "RiveSize", boardMetadata + "[" + boards.indexOf(board) + "].size");
-            emitMachines(out, owner + "." + symbol, list(board.get("stateMachines")), android);
+            emitMachines(out, owner + "." + symbol, list(board.get("stateMachines")), android, selector);
             close(out, 2);
         }
     }
 
-    private static void emitMachines(StringBuilder out, String owner, List<?> machines, boolean android) {
+    private static void emitMachines(StringBuilder out, String owner, List<?> machines, boolean android, String selector) {
         var names = occupied();
+        if (selector != null) names.addAll(BINDING_RESERVED);
         for (var group : groupByName(machines).entrySet()) {
             String raw = group.getKey(), symbol = unique(name(raw), names);
             if (raw.isBlank() || group.getValue().size() != 1) {
                 unavailable(out, 3, symbol, "State machine", raw);
                 continue;
             }
-            open(out, 3, symbol, android);
+            open(out, 3, symbol, android, selector);
             inherit(out, 4, owner, "resource", "String");
             if (android) inherit(out, 4, owner, "androidSource", "AndroidRiveSource");
             inherit(out, 4, owner, "artboardName", "String");
@@ -88,8 +105,9 @@ final class KotlinPaths {
         return result;
     }
 
-    private static void open(StringBuilder out, int depth, String symbol, boolean android) {
-        line(out, depth, "object " + symbol + " : " + (android ? "AndroidRivePath" : "RivePath") + " {");
+    private static void open(StringBuilder out, int depth, String symbol, boolean android, String selector) {
+        line(out, depth, "object " + symbol + " : " + (selector != null ? "RiveBindablePath<" + selector + ">" : android ? "AndroidRivePath" : "RivePath") + " {");
+        if (selector != null) property(out, depth + 1, "viewModels", selector, selector + "()");
     }
 
     private static void close(StringBuilder out, int depth) { line(out, depth, "}"); }

@@ -137,6 +137,63 @@ public class KotlinPathsTest {
         assertFalse(source.contains("withFrameNanos"));
     }
 
+    @Test public void bindingSchemasAreScopedAndOptInWithTypedPropertiesAndPresets() {
+        var model = Map.of("name", "Chest", "instances", List.of(
+                Map.of("name", "Closed", "index", 0, "isDefault", true),
+                Map.of("name", "Open", "index", 1, "isDefault", false)),
+            "properties", List.of(Map.of("name", "Progress", "type", "ViewModelPropertyNumber"),
+                Map.of("name", "Child", "type", "ViewModelPropertyViewModel", "viewModelIndex", 1),
+                Map.of("name", "Mode", "type", "ViewModelPropertyEnumCustom", "enumIndex", 0)));
+        var child = Map.of("name", "Details", "instances", List.of(), "properties", List.of(
+            Map.of("name", "Visible", "type", "ViewModelPropertyBoolean"),
+            Map.of("name", "Parent", "type", "ViewModelPropertyViewModel", "viewModelIndex", 0)));
+        var metadata = Map.of("majorVersion", 7, "minorVersion", 4, "unknownObjectTypes", List.of(),
+            "artboards", List.of(Map.of("name", "Panel", "width", 320, "height", 540, "viewModelIndex", 0,
+                "timelines", List.of(), "stateMachines", List.of(Map.of("name", "Main"))), board("Other", "Other")),
+            "viewModels", List.of(model, child), "enums", List.of(Map.of("name", "Mode", "cases", List.of("Off", "On"))));
+        var asset = Map.of("resource", "chest", "identifier", "chest", "includesMetadata", true, "metadata", metadata);
+        var source = KotlinCatalog.render("sample.generated", List.of(asset), "sample.feature",
+            Map.of("chest", new AndroidSources.Source(true, "chest")));
+        assertTrue(source.contains("object Panel : RiveBindablePath<RiveAssets.Chest.BindingSchemas.ChestViewModels>"));
+        assertTrue(source.contains("object Main : RiveBindablePath<RiveAssets.Chest.BindingSchemas.ChestViewModels>"));
+        assertTrue(source.contains("object Other : AndroidRivePath"));
+        assertTrue(source.contains("class ChestProperties internal constructor()"));
+        assertTrue(source.contains("val progress = RiveBindingKey.number(\"Progress\")"));
+        assertTrue(source.contains("val childVisible = RiveBindingKey.boolean(\"Child/Visible\")"));
+        assertTrue(source.contains("val closed = RivePreset(\"Closed\")"));
+        assertTrue(source.contains("val mode = RiveBindingKey.enumeration(\"Mode\""));
+        assertFalse(source.contains("Child/Parent/Progress"));
+        var generic = KotlinCatalog.render("sample.generated", List.of(asset));
+        assertFalse(generic.contains("RiveBindablePath"));
+        assertFalse(generic.contains("BindingSchemas"));
+    }
+
+    @Test public void renderOnlyCatalogDoesNotReserveUnusedBindingNames() {
+        var assets = List.of(asset("binding_schemas", "bindingSchemas", board("View Models", "RiveBindablePath")));
+        var generic = KotlinCatalog.render("sample.generated", assets);
+        assertTrue(generic.contains("object BindingSchemas : RivePath"));
+        assertTrue(generic.contains("object ViewModels : RivePath"));
+        assertTrue(generic.contains("object RiveBindablePath : RivePath"));
+        var android = KotlinCatalog.render("sample.generated", assets, "sample.feature",
+            Map.of("binding_schemas", new AndroidSources.Source(true, "binding_schemas")));
+        assertTrue(android.contains("object BindingSchemas : AndroidRivePath"));
+        assertTrue(android.contains("object ViewModels : AndroidRivePath"));
+        assertTrue(android.contains("object RiveBindablePath : AndroidRivePath"));
+    }
+
+    @Test public void boundViewUsesOneConfirmedInstanceAndRefreshesBindingDestinations() {
+        var source = AndroidComposeCatalog.render("sample.generated");
+        assertTrue(source.contains("key(configuration.path, configuration.source, worker)"));
+        assertTrue(source.contains("rememberViewModelInstanceResult(file, configuration.source)"));
+        assertTrue(source.contains("viewModelInstance = instance"));
+        assertTrue(source.contains("rememberUpdatedState(this)"));
+        assertTrue(source.contains("currentCoroutineContext().ensureActive()"));
+        assertTrue(source.contains("worker.getNumberProperty(instance.instanceHandle, path)"));
+        assertTrue(source.contains("instance.setNumber(path, value)"));
+        assertTrue(source.contains("instance.getNumberFlow(path)"));
+        assertTrue(source.contains("statuses.any { it is Result.Loading } -> loading()"));
+    }
+
     @SafeVarargs
     private static Map<String,Object> asset(String resource, String id, Map<String,Object>... boards) {
         return Map.of("resource", resource, "identifier", id, "includesMetadata", false, "metadata",
