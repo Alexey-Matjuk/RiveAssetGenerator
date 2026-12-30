@@ -47,6 +47,34 @@ public class KotlinCatalogTest {
 
     }
 
+    @Test public void rendersBindingInventoryAndEscapesEnumKeys() {
+        Object catalog = new JsonSlurper().parseText("""
+            [{
+              "resource":"chest", "identifier":"chest",
+              "metadata":{
+                "majorVersion":7, "minorVersion":4, "unknownObjectTypes":[],
+                "artboards":[{"name":"Panel","width":320,"height":540,"viewModelIndex":0,
+                  "timelines":[],"stateMachines":[]}],
+                "viewModels":[
+                  {"name":"Chest","properties":[{"name":"Progress","type":"ViewModelPropertyNumber"},
+                    {"name":"Child","type":"ViewModelPropertyViewModel","viewModelIndex":1},
+                    {"name":"Mode","type":"ViewModelPropertyEnumCustom","enumIndex":0}],
+                    "instances":[{"name":"Closed","index":0,"isDefault":true}],"isGlobal":false},
+                  {"name":"Details","properties":[],"instances":[],"isGlobal":true}
+                ],
+                "enums":[{"name":"Appearance","cases":["Light","Dark $mode"]}]
+              },
+              "includesMetadata":true
+            }]
+            """);
+        var source = KotlinCatalog.render("test.assets", catalog);
+        assertTrue(source.contains("RiveProperty(\"Child\", \"ViewModelPropertyViewModel\", 1, null)"));
+        assertTrue(source.contains("RiveProperty(\"Mode\", \"ViewModelPropertyEnumCustom\", null, 0)"));
+        assertTrue(source.contains("RiveViewModelInstance(\"Closed\", 0, true)"));
+        assertTrue(source.contains("RiveViewModel(\"Details\", emptyList(), emptyList(), true)"));
+        assertTrue(source.contains("RiveEnumDefinition(\"Appearance\", listOf(\"Light\", \"Dark \\$mode\"))"));
+    }
+
     @Test public void coreMetadataStillProvidesScopedPaths() {
         var source = KotlinCatalog.render("test.assets", List.of(coreAsset()));
         assertTrue(source.contains("RiveArtboard(\"Panel\", 320.0, 540.0, null, emptyList(), listOf(RiveStateMachine(\"Main\")))"));

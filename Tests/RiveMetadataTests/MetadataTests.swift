@@ -102,6 +102,67 @@ struct MetadataTests {
         #expect(Set(machineJSON.keys) == ["name"])
     }
 
+    @Test func bindingMetadataUsesRuntimeModelIDsAndFileLevelPresets() throws {
+        var fixture = Fixture()
+        // A bare DataEnum occupies a runtime enum ID even if no custom
+        // values are available. The following custom enum must remain ID 1.
+        fixture.object(510, [])
+        fixture.object(438, [(572, .text("Appearance"))])
+        fixture.object(445, [(578, .text("Light")), (579, .text("Light label"))])
+        fixture.object(445, [(578, .text("Dark")), (579, .text("Dark label"))])
+        fixture.object(435, [(557, .text("Chest"))])
+        fixture.object(431, [(557, .text("Progress"))])
+        fixture.object(436, [(557, .text("Child")), (565, .int(1))])
+        fixture.object(439, [(557, .text("Mode")), (574, .int(1))])
+        fixture.object(435, [(557, .text("Details"))])
+        fixture.object(443, [(557, .text("Label"))])
+        fixture.object(435, [(557, .text("Theme")), (981, .int(2))])
+        // File-level instances are grouped by their explicit owner, not
+        // the most recently declared ViewModel.
+        fixture.object(437, [(4, .text("Closed")), (566, .int(0))])
+        fixture.object(437, [(4, .text("Dark theme")), (566, .int(2))])
+        fixture.object(437, [(4, .text("Open")), (566, .int(0))])
+        fixture.object(1, [(4, .text("Panel")), (7, .number(320)), (8, .number(540)), (583, .int(0))])
+        fixture.machine("Main")
+        // Embedded artboard instances are not returned by the SDK's named
+        // ViewModel instance list and cannot become named presets.
+        fixture.object(437, [(4, .text("Local")), (566, .int(1))])
+
+        let metadata = try RiveMetadataReader().read(fixture.data)
+        #expect(metadata.viewModels.map(\.name) == ["Chest", "Details", "Theme"])
+        #expect(metadata.artboards[0].viewModelIndex == 0)
+        #expect(metadata.viewModels.map(\.isGlobal) == [false, false, true])
+        let chest = metadata.viewModels[0]
+        #expect(chest.properties.map(\.name) == ["Progress", "Child", "Mode"])
+        #expect(chest.properties[0].viewModelIndex == nil && chest.properties[0].enumIndex == nil)
+        #expect(chest.properties[1].viewModelIndex == 1)
+        #expect(chest.properties[2].enumIndex == 1)
+        #expect(chest.instances == [
+            .init(name: "Closed", index: 0, isDefault: true),
+            .init(name: "Open", index: 1, isDefault: false),
+        ])
+        #expect(metadata.viewModels[1].instances.isEmpty)
+        #expect(metadata.viewModels[2].instances == [.init(name: "Dark theme", index: 0, isDefault: true)])
+        #expect(metadata.enums.map(\.name) == ["", "Appearance"])
+        #expect(metadata.enums[0].cases.isEmpty)
+        #expect(metadata.enums[1].cases == ["Light", "Dark"])
+        let encoded = try JSONEncoder().encode(metadata)
+        #expect(try JSONDecoder().decode(RiveFileMetadata.self, from: encoded) == metadata)
+        let core = metadata.coreOnly()
+        #expect(core.viewModels.isEmpty && core.enums.isEmpty && core.artboards[0].viewModelIndex == nil)
+        #expect(core.artboards[0].stateMachines.map(\.name) == ["Main"])
+    }
+
+    @Test func oldCatalogJSONStillDecodesWithoutBindingFields() throws {
+        let json = Data(#"{"majorVersion":7,"minorVersion":4,"artboards":[{"name":"Panel","width":10,"height":20,"timelines":[],"stateMachines":[]}],"unknownObjectTypes":[],"viewModels":[{"name":"Controls","properties":[{"name":"progress","type":"ViewModelPropertyNumber"}]}]}"#.utf8)
+        let metadata = try JSONDecoder().decode(RiveFileMetadata.self, from: json)
+        #expect(metadata.enums.isEmpty)
+        #expect(metadata.viewModels[0].instances.isEmpty)
+        #expect(!metadata.viewModels[0].isGlobal)
+        #expect(metadata.viewModels[0].properties[0].viewModelIndex == nil)
+        #expect(metadata.viewModels[0].properties[0].enumIndex == nil)
+    }
+
     @Test func officialUnsetWorkAreaDefaults() throws {
         let reader = try RiveMetadataReader()
         var workArea = Fixture()

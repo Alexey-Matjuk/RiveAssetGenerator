@@ -7,6 +7,13 @@
 #include "rive/runtime_header.hpp"
 #include "rive/viewmodel/viewmodel.hpp"
 #include "rive/viewmodel/viewmodel_property.hpp"
+#include "rive/viewmodel/viewmodel_instance.hpp"
+#include "rive/viewmodel/viewmodel_property_viewmodel.hpp"
+#include "rive/viewmodel/viewmodel_property_enum_custom.hpp"
+#include "rive/viewmodel/data_enum.hpp"
+#include "rive/viewmodel/data_enum_custom.hpp"
+#include "rive/viewmodel/data_enum_value.hpp"
+#include "rive/view_model_type.hpp"
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -36,6 +43,7 @@ class Rows
 {
     std::ostringstream m_out;
     bool m_first = true;
+    bool m_insideArtboard = false;
 
     void quoted(const std::string& str)
     {
@@ -89,6 +97,12 @@ class Rows
         m_out << value;
     }
 
+    void boolean(const char* key, bool value)
+    {
+        field(key);
+        m_out << (value ? "true" : "false");
+    }
+
     void number(const char* key, double value)
     {
         if (!std::isfinite(value))
@@ -121,6 +135,7 @@ public:
         const auto type = object.coreType();
         if (type == Artboard::typeKey)
         {
+            m_insideArtboard = true;
             auto* board = object.as<Artboard>();
             nameRow("artboard",board->name());
             number("width",board->width());
@@ -145,11 +160,47 @@ public:
         else if (type == StateMachine::typeKey)
             nameRow("machine",object.as<StateMachine>()->name());
         else if (type == ViewModel::typeKey)
-            nameRow("viewModel",object.as<ViewModel>()->name());
+        {
+            auto* model = object.as<ViewModel>();
+            nameRow("viewModel",model->name());
+            boolean("isGlobal",static_cast<ViewModelType>(model->viewModelType()) == ViewModelType::global);
+        }
+        else if (type == ViewModelInstance::typeKey)
+        {
+            // Match ViewModelInstance::import: only file-level instances
+            // appear in the runtime model's list of named presets, not
+            // embedded artboard-local instances.
+            if (m_insideArtboard) return;
+            auto* instance = object.as<ViewModelInstance>();
+            nameRow("viewModelInstance",instance->name());
+            integer("viewModel",instance->viewModelId());
+        }
+        else if (type == DataEnum::typeKey || type == DataEnumCustom::typeKey)
+        {
+            // Both kinds occupy an entry in File::m_Enums. Keep even unnamed
+            // definitions so the following custom enum IDs stay aligned.
+            nameRow("dataEnum",object.as<DataEnum>()->enumName());
+            boolean("enumIsCustom",type == DataEnumCustom::typeKey);
+        }
+        else if (type == DataEnumValue::typeKey)
+        {
+            // SDK enum getters/setters use the key, not the value label.
+            nameRow("dataEnumCase",object.as<DataEnumValue>()->key());
+        }
         else if (object.is<ViewModelProperty>())
         {
             nameRow("viewModelProperty",object.as<ViewModelProperty>()->name());
             text("propertyType",viewModelPropertyName(type));
+            if (type == ViewModelPropertyViewModel::typeKey)
+            {
+                auto id = object.as<ViewModelPropertyViewModel>()->viewModelReferenceId();
+                if (id != kEmptyId) integer("viewModel",id);
+            }
+            else if (type == ViewModelPropertyEnumCustom::typeKey)
+            {
+                auto id = object.as<ViewModelPropertyEnumCustom>()->enumId();
+                if (id != kEmptyId) integer("enumIndex",id);
+            }
         }
         else return;
         end();

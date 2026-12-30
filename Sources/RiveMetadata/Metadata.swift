@@ -7,6 +7,8 @@ public struct RiveFileMetadata: Codable, Equatable, Sendable {
     public let artboards: [Artboard]
     public let unknownObjectTypes: [Int]
     public let viewModels: [ViewModel]
+    /// Runtime enum indexes are offsets into this file-level inventory.
+    public var enums: [EnumDefinition] = []
 
 
     /// Keep the shape and scoped names needed for native loading; omit
@@ -53,11 +55,53 @@ public struct RiveFileMetadata: Codable, Equatable, Sendable {
     public struct ViewModel: Codable, Equatable, Sendable {
         public let name: String
         public var properties: [Property] = []
+        public var instances: [Instance] = []
+        public var isGlobal: Bool = false
 
         public struct Property: Codable, Equatable, Sendable {
             public let name: String
             public let type: String
+            /// Declared target of a nested ViewModel property, if known.
+            public var viewModelIndex: Int? = nil
+            /// File-level custom enum definition, if known.
+            public var enumIndex: Int? = nil
         }
+
+        public struct Instance: Codable, Equatable, Sendable {
+            public let name: String
+            public let index: Int
+            public let isDefault: Bool
+        }
+    }
+
+    public struct EnumDefinition: Codable, Equatable, Sendable {
+        public let name: String
+        /// Authored keys in runtime order, as used by the SDK.
+        public var cases: [String] = []
+    }
+}
+
+// Decode older catalogs too: absent additive fields represent an omitted
+// binding inventory, rather than a failure to decode the existing metadata.
+extension RiveFileMetadata {
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        majorVersion = try values.decode(Int.self, forKey: .majorVersion)
+        minorVersion = try values.decode(Int.self, forKey: .minorVersion)
+        artboards = try values.decode([Artboard].self, forKey: .artboards)
+        unknownObjectTypes = try values.decode([Int].self, forKey: .unknownObjectTypes)
+        viewModels = try values.decode([ViewModel].self, forKey: .viewModels)
+        enums = try values.decodeIfPresent([EnumDefinition].self, forKey: .enums) ?? []
+    }
+}
+
+extension RiveFileMetadata.ViewModel {
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        name = try values.decode(String.self, forKey: .name)
+        properties = try values.decode([Property].self, forKey: .properties)
+        instances = try values.decodeIfPresent([Instance].self, forKey: .instances) ?? []
+        isGlobal = try values.decodeIfPresent(Bool.self, forKey: .isGlobal) ?? false
     }
 }
 

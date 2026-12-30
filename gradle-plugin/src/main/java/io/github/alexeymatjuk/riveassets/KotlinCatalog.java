@@ -20,7 +20,8 @@ final class KotlinCatalog {
         )
         data class RiveMetadata(
             val majorVersion: Int, val minorVersion: Int, val artboards: List<RiveArtboard>,
-            val unknownObjectTypes: List<Int>, val viewModels: List<RiveViewModel>
+            val unknownObjectTypes: List<Int>, val viewModels: List<RiveViewModel>,
+            val enums: List<RiveEnumDefinition> = emptyList()
         )
         data class RiveSize(val width: Double, val height: Double)
         data class RiveArtboard(
@@ -34,8 +35,15 @@ final class KotlinCatalog {
             val workStart: Int?, val workEnd: Int?, val duration: Double
         )
         data class RiveStateMachine(val name: String)
-        data class RiveViewModel(val name: String, val properties: List<RiveProperty>)
-        data class RiveProperty(val name: String, val type: String)
+        data class RiveViewModel(
+            val name: String, val properties: List<RiveProperty>,
+            val instances: List<RiveViewModelInstance> = emptyList(), val isGlobal: Boolean = false
+        )
+        data class RiveProperty(
+            val name: String, val type: String, val viewModelIndex: Int? = null, val enumIndex: Int? = null
+        )
+        data class RiveViewModelInstance(val name: String, val index: Int, val isDefault: Boolean)
+        data class RiveEnumDefinition(val name: String, val cases: List<String>)
 
         /** One scoped local selection. Null names let the SDK choose authored defaults. */
         sealed interface RivePath {
@@ -104,7 +112,8 @@ final class KotlinCatalog {
         return call("RiveMetadata", integer(value,"majorVersion"), integer(value,"minorVersion"),
             sequence("RiveArtboard", boards, x -> artboard(map(x))),
             integers(value.get("unknownObjectTypes")),
-            sequence("RiveViewModel", list(value.get("viewModels")), x -> viewModel(map(x))));
+            sequence("RiveViewModel", list(value.get("viewModels")), x -> viewModel(map(x))),
+            sequence("RiveEnumDefinition", optionalList(value, "enums"), x -> enumDefinition(map(x))));
     }
 
     private String artboard(Map<?,?> value) {
@@ -132,7 +141,26 @@ final class KotlinCatalog {
     private String viewModel(Map<?,?> value) {
         return call("RiveViewModel", quote(string(value,"name")),
             sequence("RiveProperty", list(value.get("properties")), x -> {
-                var p = map(x); return call("RiveProperty", quote(string(p,"name")), quote(string(p,"type")));
+                var p = map(x);
+                if (p.get("viewModelIndex") == null && p.get("enumIndex") == null) {
+                    return call("RiveProperty", quote(string(p,"name")), quote(string(p,"type")));
+                }
+                return call("RiveProperty", quote(string(p,"name")), quote(string(p,"type")),
+                    optionalInteger(p,"viewModelIndex"), optionalInteger(p,"enumIndex"));
+            }),
+            sequence("RiveViewModelInstance", optionalList(value,"instances"), x -> instance(map(x))),
+            value.containsKey("isGlobal") ? bool(value.get("isGlobal")) : "false");
+    }
+
+    private String instance(Map<?,?> value) {
+        return call("RiveViewModelInstance", quote(string(value,"name")), integer(value,"index"), bool(value.get("isDefault")));
+    }
+
+    private String enumDefinition(Map<?,?> value) {
+        return call("RiveEnumDefinition", quote(string(value,"name")),
+            sequence("String", list(value.get("cases")), x -> {
+                if (x instanceof String key) return quote(key);
+                throw new GradleException("Invalid CLI JSON: expected enum key string");
             }));
     }
 
@@ -169,6 +197,9 @@ final class KotlinCatalog {
     static List<?> list(Object value) {
         if (value instanceof List<?> result) return result;
         throw new GradleException("Invalid CLI JSON: expected array");
+    }
+    private static List<?> optionalList(Map<?,?> value, String key) {
+        return value.containsKey(key) ? list(value.get(key)) : List.of();
     }
     static String string(Map<?,?> value, String key) {
         if (value.get(key) instanceof String result) return result;
