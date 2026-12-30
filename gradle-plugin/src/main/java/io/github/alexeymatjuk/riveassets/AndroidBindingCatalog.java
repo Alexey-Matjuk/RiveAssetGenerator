@@ -11,14 +11,18 @@ final class AndroidBindingCatalog {
                 val viewModels: M
             }
 
-            class RivePreset internal constructor(internal val name: String)
+            class RivePreset internal constructor(val metadata: RiveViewModelInstance) {
+                internal val name: String get() = metadata.name
+            }
 
             class RiveModel<P, I> internal constructor(
-                internal val name: String,
+                val metadata: RiveViewModel,
                 internal val properties: P,
-                internal val instances: I,
-                internal val hasDefault: Boolean
-            )
+                internal val instances: I
+            ) {
+                internal val name: String get() = metadata.name
+                internal val hasDefault: Boolean get() = metadata.instances.any { it.isDefault }
+            }
 
             enum class RiveBindingInitialSource { Binding, Rive }
 

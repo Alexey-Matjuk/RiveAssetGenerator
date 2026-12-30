@@ -62,6 +62,8 @@ elif len(sys.argv) > 2 and sys.argv[2] == "--shadowing":
                      + machine("String") + machine("Deprecated") + machine("DeprecationLevel")
                      + machine("RiveAsset") + machine("List") + machine("Size") + machine("RiveSize")
                      + machine("Duplicate") + machine("Duplicate")
+                     + artboard("Metadata", 640, 360) + machine("Metadata") + machine("Asset")
+                     + machine("Artboard") + machine("Identifier")
                      + artboard("Deprecated", 640, 360) + machine("Deprecated")
                      + artboard("DeprecationLevel", 640, 360) + machine("DeprecationLevel")
                      + artboard("RiveAsset", 640, 360) + machine("RiveAsset")

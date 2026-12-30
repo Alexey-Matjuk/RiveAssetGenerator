@@ -82,7 +82,7 @@ for model in metadata.viewModels {
 **Kotlin**
 
 ```kotlin
-val metadata = RiveAssets.asset_openingPanel.metadata
+val metadata = RiveAssets.OpeningPanel.metadata
 metadata.artboards.first().timelines.forEach { println(it.name to it.duration) }
 metadata.viewModels.forEach { println(it.name to it.properties.map { property -> property.name }) }
 ```

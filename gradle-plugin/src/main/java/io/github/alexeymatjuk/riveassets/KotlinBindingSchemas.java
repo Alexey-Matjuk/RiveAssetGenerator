@@ -62,14 +62,17 @@ final class KotlinBindingSchemas {
             for (var group : groupByName(instances).entrySet()) {
                 String name = group.getKey();
                 if (name.isBlank() || group.getValue().size() != 1) continue;
-                line(out, 4, "val " + unique(lower(pascal(name)), instanceNames) + " = RivePreset(" + quote(name) + ")");
+                int rowIndex = instances.indexOf(group.getValue().get(0));
+                line(out, 4, "val " + unique(lower(pascal(name)), instanceNames) + " = RivePreset(" +
+                    owner + ".metadata.viewModels[" + index + "].instances[" + rowIndex + "])");
             }
             line(out, 3, "}");
             line(out, 3, "class " + stem + "ViewModels internal constructor() {");
-            boolean hasDefault = instances.stream().map(KotlinCatalog::map)
-                .anyMatch(row -> Boolean.TRUE.equals(row.get("isDefault")));
-            line(out, 4, "val " + unique(lower(pascal(raw)), occupied()) + " = RiveModel(" + quote(raw) + ", " + stem +
-                "Properties(), " + stem + "Instances(), " + hasDefault + ")");
+            // Share immutable descriptors across file, board and machine. The lazy
+            // companion avoids accessing the owning asset while its singleton initializes.
+            line(out, 4, "companion object { internal val shared by lazy { " + stem + "ViewModels() } }");
+            line(out, 4, "val " + unique(lower(pascal(raw)), occupied()) + " = RiveModel(" +
+                owner + ".metadata.viewModels[" + index + "], " + stem + "Properties(), " + stem + "Instances())");
             line(out, 3, "}");
         }
         line(out, 2, "}");

@@ -79,7 +79,14 @@ fun main() {
     check(defaultSize == RiveSize(320.0, 540.0))
     check(boardPath().size == defaultSize && machinePath().size == defaultSize)
     check(otherSize == RiveSize(640.0, 360.0) && otherMachineSize == otherSize)
+    check(RiveAssets.entries.single() === RiveAssets.Sample)
+    check(RiveAssets.Sample.Panel.asset === RiveAssets.Sample)
+    check(RiveAssets.Sample.Panel.Main.artboard === RiveAssets.Sample.Panel)
+    check(RiveAssets.Sample.Panel.Main.asset === RiveAssets.Sample)
+    check(RiveAssets.Sample.Panel.metadata === RiveAssets.Sample.metadata.artboards[0])
+    check(RiveAssets.Sample.Panel.Main.metadata === RiveAssets.Sample.Panel.metadata.stateMachines[0])
     println("Kotlin scoped size PASS")
+    println("Unified catalog identity: PASS")
 }
 KTS
 python3 "$here/fixture.py" src/main/resources/sample.riv
@@ -91,10 +98,12 @@ generated=build/generated/riveCatalog/kotlin/RiveAssets.kt
 run "$@" | tee first.log
 "${GRADLE:-gradle}" --no-daemon --configuration-cache --console=plain "$@" verifyRiveSizes | tee sizes.log
 grep -F "Kotlin scoped size PASS" sizes.log
-grep -F 'val asset_sample:' "$generated"
-if grep -E 'val asset_(notDeclared|notDeclaredRaw|testOnly):' "$generated"; then exit 1; fi
+grep -F "Unified catalog identity: PASS" sizes.log
+if grep -F 'val asset_' "$generated"; then exit 1; fi
+grep -F 'object Sample : RiveAsset' "$generated"
+if grep -E 'object (NotDeclared|NotDeclaredRaw|TestOnly) : RiveAsset' "$generated"; then exit 1; fi
 grep -F '320.0' "$generated"
-grep -F 'object Sample : RivePath' "$generated"
+grep -F 'object Sample : RiveAsset' "$generated"
 grep -F 'object Panel : RivePath' "$generated"
 grep -F 'object Main : RivePath' "$generated"
 grep -F 'RiveTimeline("Idle"' "$generated"
@@ -124,6 +133,9 @@ fun shadowMachines(): List<RivePath> = listOf(RiveAssets.String_2.String_2.Strin
 fun shadowSizes(): List<RivePath> = listOf(RiveAssets.SizeAsset.Size_2.Size_2,
     RiveAssets.RiveSize_2.RiveSize_2.RiveSize_2, RiveAssets.String_2.String_2.Size_2,
     RiveAssets.String_2.String_2.RiveSize_2)
+fun shadowOwnership(): List<RivePath> = listOf(RiveAssets.String_2.Metadata_2,
+    RiveAssets.String_2.Metadata_2.Metadata_2, RiveAssets.String_2.Metadata_2.Asset_2,
+    RiveAssets.String_2.Metadata_2.Artboard_2, RiveAssets.String_2.Metadata_2.Identifier_2)
 fun metadataStillCompiles(): List<RiveAsset> = RiveAssets.entries
 KTS
 run "$@" | tee shadowing.log
@@ -149,18 +161,18 @@ grep -F '480.0' "$generated"
 if grep -F ':generateRiveCatalog UP-TO-DATE' changed.log; then exit 1; fi
 python3 "$here/fixture.py" src/main/resources/nested/extra.riv
 run "$@" | tee added.log
-grep -F 'val asset_extra:' "$generated"
+grep -F 'object Extra : RiveAsset' "$generated"
 rm src/main/resources/nested/extra.riv
 run "$@" | tee removed.log
-if grep -F 'val asset_extra:' "$generated"; then exit 1; fi
+if grep -F 'object Extra : RiveAsset' "$generated"; then exit 1; fi
 rm src/main/kotlin/UsePath.kt
 rm src/main/resources/sample.riv
 run "$@" | tee empty.log
 grep -F 'val entries: List<RiveAsset> by lazy { emptyList() }' "$generated"
-if grep -F 'val asset_sample:' "$generated"; then exit 1; fi
+if grep -F 'object Sample : RiveAsset' "$generated"; then exit 1; fi
 python3 "$here/fixture.py" src/main/resources/restored.riv
 run "$@" | tee restored.log
-grep -F 'val asset_restored:' "$generated"
+grep -F 'object Restored : RiveAsset' "$generated"
 # The target declares another resource directory via its ordinary Gradle DSL,
 # including a source-set exclusion. Config only supplies an alias/metadata.
 cat >> build.gradle.kts <<'KTS'
@@ -177,9 +189,9 @@ JSON
 cat > src/main/kotlin/ConfiguredPath.kt <<'KTS'
 import example.generated.RiveAssets
 fun configuredPath() = RiveAssets.SpecialPanel.Panel.Main
-fun configuredTimeline() = RiveAssets.asset_specialPanel.metadata.artboards.first().timelines.first().duration
+fun configuredTimeline() = RiveAssets.SpecialPanel.metadata.artboards.first().timelines.first().duration
 fun main() {
-    val metadata = RiveAssets.asset_specialPanel.metadata
+    val metadata = RiveAssets.SpecialPanel.metadata
     check(metadata.artboards[0].viewModelIndex == 0)
     check(metadata.viewModels.map { it.name } == listOf("Chest", "Details", "Theme"))
     val model = metadata.viewModels[0]
@@ -196,15 +208,16 @@ KTS
 run "$@" | tee paths.log
 "${GRADLE:-gradle}" --no-daemon --configuration-cache --console=plain "$@" verifyBindingMetadata | tee binding-metadata.log
 grep -F 'Kotlin binding metadata: PASS' binding-metadata.log
-grep -F 'val asset_specialPanel:' "$generated"
+grep -F 'object SpecialPanel : RiveAsset' "$generated"
 grep -F 'RiveTimeline("Idle"' "$generated"
-if grep -F 'val asset_ignored:' "$generated"; then exit 1; fi
+if grep -F 'object Ignored : RiveAsset' "$generated"; then exit 1; fi
+! grep -F 'includesMetadata' "$generated"
 run "$@" | tee paths-repeat.log
 grep -F ':generateRiveCatalog UP-TO-DATE' paths-repeat.log
 grep -F 'Reusing configuration cache.' paths-repeat.log
 python3 "$here/fixture.py" DeclaredAnimations/new.riv
 run "$@" | tee declared-added.log
-grep -F 'val asset_new:' "$generated"
+grep -F 'object New : RiveAsset' "$generated"
 # Files the target does not own must not be read by the catalog CLI.
 printf 'NOT A RIVE FILE' > src/main/assets/not_declared.riv
 printf 'NOT A RIVE FILE' > DeclaredAnimations/excluded/ignored.riv
@@ -227,7 +240,7 @@ import example.generated.RiveAssets
 fun aliasPath() = RiveAssets.RestoredAlias.Panel.Main
 KTS
 run "$@" | tee configured.log
-grep -F 'val asset_restoredAlias:' "$generated"
+grep -F 'object RestoredAlias : RiveAsset' "$generated"
 grep -F 'override val resource: String = "restored"' "$generated"
 rm src/main/resources/restored.riv
 fail_config() {
@@ -292,6 +305,6 @@ val prepareDeclaredRive by tasks.registering(Copy::class) {
 sourceSets.main { resources.srcDir(prepareDeclaredRive) }
 KTS
 run "$@" | tee generated-resource.log
-grep -F 'val asset_generated:' "$generated"
+grep -F 'object Generated : RiveAsset' "$generated"
 grep -F ':prepareDeclaredRive' generated-resource.log
 printf 'Local/remote Maven resolution, typed paths and Kotlin compilation, name shadowing and ambiguity diagnostics, metadata opt-in, declared resources and configuration-cache paths, add/change/delete/empty, missing alias and rejected invalid configuration passed.\n'
