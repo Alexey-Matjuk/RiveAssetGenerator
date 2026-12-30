@@ -40,30 +40,35 @@ class CIGateTests(unittest.TestCase):
             for scope in scopes:
                 for native in results:
                     with self.subTest(classify=classify, scope=scope, native=native):
-                        self.assertEqual(gate.evaluate(classify, scope, native, gate.validation_matrix(scope, "pull_request"))[0],
+                        self.assertEqual(gate.evaluate(classify, scope, native, gate.required_matrix(scope, "pull_request"))[0],
                                          (classify, scope, native) in approved)
 
     def test_cancelled_is_not_a_test_failure_or_success(self):
-        matrix = gate.validation_matrix("full", "pull_request")
+        matrix = gate.required_matrix("full", "pull_request")
         self.assertEqual(gate.evaluate("success", "full", "cancelled", matrix)[:2], (False, "cancelled"))
         self.assertEqual(gate.evaluate("success", "full", "failure", matrix)[:2], (False, "failed"))
         self.assertEqual(gate.evaluate("success", "full", "skipped", matrix)[:2], (False, "incomplete"))
 
     def test_matrix_must_match_exact_required_hosts(self):
+        from ci_change_scope import validation_matrix
+        for event in ("pull_request", "push", "workflow_dispatch"):
+            for scope in ("docs", "automation", "apple", "android", "full"):
+                with self.subTest(event=event, scope=scope):
+                    self.assertEqual(gate.required_matrix(scope, event), validation_matrix(scope, event))
         for scope in ["docs", "automation", "apple", "android", "full"]:
-            expected = gate.validation_matrix(scope, "pull_request")
+            expected = gate.required_matrix(scope, "pull_request")
             result = "skipped" if scope in {"docs", "automation"} else "success"
             for candidate in [None, {}, {"include": [{"runner":"unknown", "host":"unknown"}]},
-                              gate.validation_matrix("android" if scope == "apple" else "apple", "pull_request")]:
+                              gate.required_matrix("android" if scope == "apple" else "apple", "pull_request")]:
                 with self.subTest(scope=scope, candidate=candidate):
                     if candidate != expected:
                         self.assertEqual(gate.evaluate("success", scope, result, candidate)[:2],
                                          (False, "incomplete"))
-        manual = gate.validation_matrix("full", "workflow_dispatch")
+        manual = gate.required_matrix("full", "workflow_dispatch")
         self.assertTrue(gate.evaluate("success", "full", "success", manual, "workflow_dispatch")[0])
         self.assertFalse(gate.evaluate("success", "apple", "success", manual, "workflow_dispatch")[0])
         self.assertFalse(gate.evaluate("success", "full", "success",
-                                       gate.validation_matrix("full", "push"), "workflow_dispatch")[0])
+                                       gate.required_matrix("full", "push"), "workflow_dispatch")[0])
 
 
 class SwiftDownloadRetryTests(unittest.TestCase):

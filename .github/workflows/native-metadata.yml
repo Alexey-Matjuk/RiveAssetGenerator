@@ -452,6 +452,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: checkout
         with:
           persist-credentials: false
       - name: Verify selected validation completed
@@ -463,3 +464,9 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           python3 tools/ci_gate.py --classify "$CLASSIFY_RESULT" --scope "$SCOPE" --native "$NATIVE_RESULT" --matrix "$MATRIX" --event "$EVENT"
+
+      - name: Report gate checkout failure
+        if: failure() && steps.checkout.outcome == 'failure'
+        run: |
+          printf '### CI: FAILED\n\nRequired gate could not check out its source; no passing result. Inspect checkout logs: %s/%s/actions/runs/%s\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"

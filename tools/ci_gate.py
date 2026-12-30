@@ -4,7 +4,19 @@ import argparse
 import json
 import os
 
-from ci_change_scope import ANDROID, APPLE, AUTOMATION, DOCS, FULL, validation_matrix
+from ci_change_scope import ANDROID, APPLE, AUTOMATION, DOCS, FULL
+
+
+def required_matrix(scope, event):
+    # Independently state the required host plan. Do not validate a computed
+    # matrix by asking the same planning function which produced it.
+    mac = {"runner": "macos-26", "host": "macos-aarch64"}
+    linux = {"runner": "ubuntu-24.04", "host": "linux-x86_64"}
+    intel = {"runner": "macos-26-intel", "host": "macos-x86_64"}
+    if event == "workflow_dispatch":
+        return {"include": [mac, intel, linux]}
+    return {"include": {DOCS: [], AUTOMATION: [], APPLE: [mac], ANDROID: [linux],
+                        FULL: [mac, linux]}.get(scope, [mac, linux])}
 
 
 def evaluate(classify, scope, native, matrix=None, event="pull_request"):
@@ -18,7 +30,7 @@ def evaluate(classify, scope, native, matrix=None, event="pull_request"):
         return False, "incomplete", "Unexpected validation event."
     if event == "workflow_dispatch" and scope != FULL:
         return False, "incomplete", "Manual validation must select every native host."
-    expected = validation_matrix(scope, event)
+    expected = required_matrix(scope, event)
     # The aggregate matrix result is sufficient only if the exact planned
     # runner/host entries were selected. Missing or extra hosts are not green.
     if matrix != expected:
@@ -52,7 +64,7 @@ def main():
         with open(summary, "a", encoding="utf-8") as out:
             out.write(f"### CI: {kind.upper()}\n\n{detail}\n\n")
             out.write(f"Classification: {args.classify}; scope: {args.scope}; native: {args.native}.\n\n")
-            if isinstance(matrix, dict) and matrix == validation_matrix(args.scope, args.event):
+            if isinstance(matrix, dict) and matrix == required_matrix(args.scope, args.event):
                 hosts = ", ".join(row["host"] for row in matrix["include"]) or "none"
                 out.write(f"Selected hosts: {hosts}.\n\n")
             server, repo, run = (os.environ.get(name) for name in

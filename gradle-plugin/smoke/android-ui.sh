@@ -15,17 +15,55 @@ failure_kind() {
     echo "This runner provisioning script is Linux GitHub Actions only. For local tests use connectedDebugAndroidTest on an existing device."
     exit 1
 }
-sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-[[ -d "$sdk" && -x "$sdk/emulator/emulator" && -x "$sdk/platform-tools/adb" ]] || {
+mkdir -p "$artifacts"
+sdkmanager="$(command -v sdkmanager || true)"
+if [[ -z "$sdkmanager" ]]; then
     failure_kind android_sdk_setup_failed
-    echo "The hosted Android SDK, emulator and platform tools are required."
+    echo "Android sdkmanager is missing from the hosted runner." | tee "$artifacts/sdk-tools-install.txt" >&2
     exit 1
-}
+fi
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+# Hosted runners may expose sdkmanager on PATH without setting the SDK variables.
+if [[ -z "$sdk" ]]; then
+    manager_path="$(readlink -f "$sdkmanager")"
+    if [[ "$manager_path" =~ ^(.+)/cmdline-tools/[^/]+/bin/sdkmanager$ ]]; then
+        sdk="${BASH_REMATCH[1]}"
+    else
+        failure_kind android_sdk_setup_failed
+        echo "Cannot infer Android SDK root from sdkmanager path: $manager_path" | tee "$artifacts/sdk-tools-install.txt" >&2
+        exit 1
+    fi
+fi
+if [[ "$sdk" == / || ! -d "$sdk" || ! -d "$sdk/cmdline-tools" ]]; then
+    failure_kind android_sdk_setup_failed
+    echo "Android SDK directory is invalid: $sdk" | tee "$artifacts/sdk-tools-install.txt" >&2
+    exit 1
+fi
+export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+avdmanager="$(command -v avdmanager || true)"
+if [[ -z "$avdmanager" ]]; then
+    avdmanager="$(dirname "$(readlink -f "$sdkmanager")")/avdmanager"
+fi
 adb="$sdk/platform-tools/adb"
 emulator="$sdk/emulator/emulator"
-sdkmanager="$(command -v sdkmanager)"
-avdmanager="$(command -v avdmanager)"
-mkdir -p "$artifacts"
+missing=()
+[[ -x "$emulator" ]] || missing+=(emulator)
+[[ -x "$adb" ]] || missing+=(platform-tools)
+if ((${#missing[@]})); then
+    echo "Installing missing official Android SDK packages: ${missing[*]}"
+    if ! "$sdkmanager" --sdk_root="$sdk" --install "${missing[@]}" > "$artifacts/sdk-tools-install.txt" 2>&1; then
+        failure_kind android_sdk_setup_failed
+        cat "$artifacts/sdk-tools-install.txt" >&2
+        exit 1
+    fi
+fi
+if [[ ! -x "$adb" || ! -x "$emulator" || ! -x "$avdmanager" ]]; then
+    failure_kind android_sdk_setup_failed
+    echo "Required Android SDK tools remain missing after provisioning." | tee -a "$artifacts/sdk-tools-install.txt" >&2
+    exit 1
+fi
+printf 'SDK=%s\nsdkmanager=%s\navdmanager=%s\nemulator=%s\nadb=%s\n' \
+    "$sdk" "$sdkmanager" "$avdmanager" "$emulator" "$adb" | tee "$artifacts/sdk-tools.txt"
 work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/rive-android-ui-avd.XXXXXX")"
 export ANDROID_AVD_HOME="$work/avd"
 mkdir -p "$ANDROID_AVD_HOME"
@@ -84,8 +122,8 @@ if "$adb" devices | awk 'NR>1 && NF>1 { found=1 } END { exit !found }'; then
 fi
 
 image="system-images;android-36;google_apis;x86_64"
-if ! "$sdkmanager" --install "$image" > "$artifacts/sdkmanager.txt" 2>&1 ||
-   ! "$sdkmanager" --list_installed | grep -F "$image" | tee "$artifacts/system-image.txt"; then
+if ! "$sdkmanager" --sdk_root="$sdk" --install "$image" > "$artifacts/sdkmanager.txt" 2>&1 ||
+   ! "$sdkmanager" --sdk_root="$sdk" --list_installed | grep -F "$image" | tee "$artifacts/system-image.txt"; then
     failure_kind android_sdk_setup_failed
     echo "Required Android SDK system image provisioning failed; inspect sdkmanager.txt." >&2
     exit 1

@@ -115,19 +115,25 @@ final class BindingExampleUITests: XCTestCase {
     private func dragSliderFromOneToMaximum(
         _ slider: XCUIElement, label: XCUIElement, app: XCUIApplication
     ) {
-        // The known current rating is 1 of 5. Drag its thumb along the
-        // actual visible track; the accessibility adjust gesture can stop
-        // partway through a stepped SwiftUI Slider on a hosted simulator.
-        let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.5))
-        let maximum = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5))
-        thumb.press(forDuration: 0.15, thenDragTo: maximum)
-        guard waitForRating(5, label: label, timeout: 20) else {
-            let attachment = XCTAttachment(screenshot: app.screenshot())
-            attachment.name = "Slider drag did not reach five"
-            attachment.lifetime = .keepAlways
-            add(attachment)
-            XCTFail("Expected rating 5 after dragging the native slider, got \(label.label); slider: \(String(describing: slider.value))")
-            return
+        // Exercise every native slider step independently. A single fast
+        // synthesized drag may lose intermediate touch events on a busy
+        // simulator. Each step must reach its exact value, without retrying.
+        func position(_ rating: Int) -> CGVector {
+            CGVector(dx: 0.03 + 0.95 * CGFloat(rating) / 5, dy: 0.5)
+        }
+        for rating in 2...5 {
+            let thumb = slider.coordinate(withNormalizedOffset: position(rating - 1))
+            let next = slider.coordinate(withNormalizedOffset: position(rating))
+            thumb.press(forDuration: 0.15, thenDragTo: next,
+                        withVelocity: .slow, thenHoldForDuration: 0.5)
+            guard waitForRating(rating, label: label, timeout: 20) else {
+                let attachment = XCTAttachment(screenshot: app.screenshot())
+                attachment.name = "Slider did not reach \(rating)"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                XCTFail("Expected rating \(rating) after dragging the native slider, got \(label.label); slider: \(String(describing: slider.value))")
+                return
+            }
         }
     }
 

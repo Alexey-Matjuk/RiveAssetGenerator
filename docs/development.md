@@ -101,7 +101,8 @@ release artifacts are cached.
 
 ### Smoke tests
 
-Each smoke test creates a disposable consumer with synthetic .riv fixtures.
+Consumer smoke tests use disposable consumers and synthetic .riv fixtures.
+Example UI tests exercise the real authored Rive samples.
 
 | Test | Verifies |
 | --- | --- |
@@ -119,8 +120,9 @@ rebuilding. A failure retains the XCTest result bundle (including
 diagnostic screenshots when available) as a CI artifact for seven days.
 Only the SDK's explicit missing-Metal-device condition may skip a
 render-dependent iOS test; deterministic layout checks do not need Metal.
-The Android UI check boots a disposable KVM emulator on the hosted Linux
-runner, installs the example and its instrumentation test APK, and retains
+The Android UI check provisions any missing official SDK/emulator tools, boots
+a disposable KVM emulator on the hosted Linux runner, installs the example and
+its instrumentation test APK, and retains
 failure diagnostics for seven days. Neither UI suite requires a personal Mac
 or phone; emulator/simulator results are not physical-device claims.
 
