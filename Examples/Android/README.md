@@ -29,7 +29,7 @@ Android Studio can also use source mode: set `riveExampleUseSource=true` and `ri
 2. Drag the native slider to 5. The star animation and rating label update.
 3. Tap a different star **in the Rive animation**. The number and slider should update through the same binding.
 4. Reset to 3. The animation and native UI both follow the new state.
-5. Choose **Show plain playback**. This second view uses the same Rive worker without sharing the bound rating. It has no app-side binding.
+5. Choose **Show independent playback** and tap its stars. This second view uses the same worker and the authored default model, but has no app-side binding. The first view's rating must not change.
 
 The generated metadata is enabled in `app/RiveCatalog.json`. The interesting example is in [MainActivity.kt](app/src/main/kotlin/example/riveassets/demo/MainActivity.kt). There is no manually-created ViewModelInstance or session wiring in that file. The official sample has one unnamed authored default preset, so its typed view model selection does not specify a named instance.
 

@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -83,7 +83,7 @@ private fun RatingExample(worker: CommandQueue) {
                 RiveAssetView(
                     configuration,
                     worker,
-                    modifier = Modifier.fillMaxWidth().height(180.dp),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(2f),
                     loading = { Text("Loading animation…", Modifier.padding(16.dp)) },
                     error = { Text("Could not load animation: ${it.message}", Modifier.padding(16.dp)) },
                 )
@@ -103,15 +103,15 @@ private fun RatingExample(worker: CommandQueue) {
             Button(onClick = { rating.floatValue = 3f }) { Text("Reset to 3") }
 
             TextButton(onClick = { showPlainPlayback = !showPlainPlayback }) {
-                Text(if (showPlainPlayback) "Hide plain playback" else "Show plain playback")
+                Text(if (showPlainPlayback) "Hide independent playback" else "Show independent playback")
             }
             if (showPlainPlayback) {
-                Text("Plain playback shares the worker, not the bound rating state.")
+                Text("This view shares the worker and uses its own authored model, without an external binding.")
                 Card(modifier = Modifier.fillMaxWidth()) {
                     RiveAssetView(
-                        scene,
+                        scene.viewModel(RatingAnimationViewModels::ratingAnimation),
                         worker,
-                        modifier = Modifier.fillMaxWidth().height(140.dp)
+                        modifier = Modifier.fillMaxWidth().aspectRatio(2f)
                     )
                 }
             }
