@@ -4,7 +4,7 @@ Bind application state to Rive ViewModel properties without assembling a rendere
 
 ## Enable bindings
 
-1. Add your `.riv` file to the consuming target's normal resources. Full metadata is included automatically; no configuration is required (see [configuration](configuration.md)).
+1. Add your `.riv` file to the consuming target's normal resources.
 2. For Apple playback/bindings, attach `RiveCatalogPlugin`, link and import `RiveAssetRuntime`; its shared module provides the official Rive SDK.
 3. For Android, enable `riveAssets { androidCompose.set(true) }` and import `io.github.alexeymatjuk.riveassets.runtime` APIs. The plugin resolves the matching runtime and SDK dependency (see [Android setup](android.md)).
 
@@ -572,7 +572,7 @@ If a model has a uniquely named preset, the generated model-specific `instance:`
 
 Each file/artboard/state-machine path exposes the primary ViewModel associated with the selected artboard (the first/default artboard for a file selection). Unsupported, empty, ambiguous, or unresolved names do not become usable typed selectors. The generator does not infer binding graph semantics, slider bounds, or step size; those are application/editor choices. The convenience layer supports finite nested property paths, not recursively expanding a cyclic model tree.
 
-Use the [native Rive Apple SDK](https://rive.app/docs/runtimes/apple/migrating-from-legacy) or [native Android SDK](https://rive.app/docs/runtimes/android/data-binding) directly for explicitly firing Trigger properties, legacy events/inputs, lists, images, fonts, artboard values, system enums, global-model bindings, alternate models, and more complex operations. The shared runtime observes authored one-shot Trigger properties via typed `.onTrigger(...)` callbacks (see [Apple](apple-triggers.md) and [Android](android.md#typed-trigger-listeners)). Plain playback and native SDK file-loading APIs do not require any binding. All catalog metadata is always generated.
+Use the [native Rive Apple SDK](https://rive.app/docs/runtimes/apple/apple) or [native Android SDK](https://rive.app/docs/runtimes/android/data-binding) directly for explicitly firing Trigger properties, legacy events/inputs, lists, images, fonts, artboard values, system enums, global-model bindings, alternate models, and more complex operations. The shared runtime observes authored one-shot Trigger properties via typed `.onTrigger(...)` callbacks (see [Apple](apple-triggers.md) and [Android](android.md#typed-trigger-listeners)). Plain playback and native SDK file-loading APIs do not require any binding.
 
 ## Run the examples
 

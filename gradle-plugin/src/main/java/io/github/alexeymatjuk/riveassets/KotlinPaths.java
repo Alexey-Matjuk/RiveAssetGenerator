@@ -15,7 +15,7 @@ final class KotlinPaths {
         "rivestatemachine", "riveviewmodel", "riveproperty", "riveviewmodelinstance", "riveenumdefinition",
         "string", "int", "double", "list", "map", "deprecated", "deprecationlevel",
         "companion", "resource", "artboardname", "statemachinename", "size", "entries",
-        "identifier", "metadata", "includesmetadata", "asset", "artboard",
+        "identifier", "metadata", "asset", "artboard",
         "lazy", "listof", "emptylist", "mapof", "emptymap", "buildlist", "addall", "to",
         "androidrivepath", "androidrivesource", "androidresourceids", "androidsource",
         "riveartboardpath", "rivestatemachinepath", "androidriveasset", "androidriveartboardpath", "androidrivestatemachinepath"

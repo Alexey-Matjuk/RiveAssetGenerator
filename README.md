@@ -11,7 +11,7 @@ Use Rive animations like typed resources. Generate Swift and Kotlin asset, artbo
 
 ## Quick Start
 
-Add [rating_animation_all.riv](Examples/Android/app/src/main/res/raw/rating_animation_all.riv) to your target's resources (Android: `src/main/res/raw/`). Full metadata is generated automatically; no configuration file is required.
+Add [rating_animation_all.riv](Examples/Android/app/src/main/res/raw/rating_animation_all.riv) to your target's resources (Android: `src/main/res/raw/`).
 
 The animation, native slider and app model/state share one value in both directions. Generated references are scoped to the asset; no property-name strings or caller-managed Rive sessions are needed.
 
@@ -150,8 +150,6 @@ The plugin adds a version-matched `rive-asset-core` dependency and, only when Co
 - [Apple view API](docs/apple-view-api.md) and [Android view API](docs/android.md#android-compose-convenience) — sizing, shared workers, playback policies, loading/errors and trigger listeners.
 - [Catalog configuration](docs/configuration.md) — aliases and resource discovery.
 - Runnable examples: [iOS (SwiftUI Binding, SwiftUI Observation and UIKit)](Examples/iOS/README.md) and [Android (Compose)](Examples/Android/README.md).
-
-**Upgrading from 0.1.x?** Remove `includeMetadata` from configuration files and migrate old asset/reference types to the unified `RiveAssets` catalog. See [Apple migration](docs/migration-0.2-apple.md) and [Android migration](docs/android.md#migrate-from-01x).
 
 ## Development & releases
 

@@ -112,7 +112,6 @@ grep -F 'import io.github.alexeymatjuk.riveassets.core.*' "$generated"
 grep -F 'object Panel : RiveArtboardPath' "$generated"
 grep -F 'object Main : RiveStateMachinePath' "$generated"
 grep -F 'RiveTimeline("Idle"' "$generated"
-! grep -F 'includesMetadata' "$generated"
 if grep -E 'data class Rive(Selection|Phase)|val selection:' "$generated"; then
     echo "Unexpected generated playback configuration types" >&2; exit 1
 fi
@@ -217,7 +216,6 @@ grep -F 'Kotlin binding metadata: PASS' binding-metadata.log
 grep -F 'object SpecialPanel : RiveAsset' "$generated"
 grep -F 'RiveTimeline("Idle"' "$generated"
 if grep -F 'object Ignored : RiveAsset' "$generated"; then exit 1; fi
-! grep -F 'includesMetadata' "$generated"
 run "$@" | tee paths-repeat.log
 grep -F ':generateRiveCatalog UP-TO-DATE' paths-repeat.log
 grep -F 'Reusing configuration cache.' paths-repeat.log
@@ -279,17 +277,9 @@ cat > rive-catalog.json <<'JSON'
 JSON
 fail_config null-paths.log 'Unknown catalog configuration keys: paths' "$@"
 cat > rive-catalog.json <<'JSON'
-{"includeMetadata":null}
-JSON
-fail_config null-metadata.log 'includeMetadata was removed; remove it' "$@"
-for value in true false; do
-    printf '{"includeMetadata":%s}\n' "$value" > rive-catalog.json
-    fail_config "obsolete-metadata-$value.log" 'includeMetadata was removed; remove it' "$@"
-done
-cat > rive-catalog.json <<'JSON'
 {"paths":["DeclaredAnimations"]}
 JSON
-fail_config legacy-paths.log 'Unknown catalog configuration keys: paths' "$@"
+fail_config unknown-paths.log 'Unknown catalog configuration keys: paths' "$@"
 cat > rive-catalog.json <<'JSON'
 {"aliases":{}}
 JSON
