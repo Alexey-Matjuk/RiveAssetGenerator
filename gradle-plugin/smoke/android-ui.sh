@@ -64,13 +64,15 @@ cleanup() {
     local status=$?
     trap - EXIT
     set +e
-    if [[ $status != 0 && -n "$pid" ]]; then
+    if [[ -n "$pid" ]]; then
         timeout 15s "$adb" -s "$ANDROID_SERIAL" logcat -d > "$artifacts/logcat.txt" 2>&1
         timeout 10s "$adb" -s "$ANDROID_SERIAL" exec-out screencap -p > "$artifacts/last-screen.png"
         timeout 15s "$adb" -s "$ANDROID_SERIAL" pull \
             "/sdcard/Android/data/$app/files/ui-test-failures" "$artifacts/test-screenshots" > "$artifacts/screenshot-pull.txt" 2>&1
         local results="$root/Examples/Android/app/build/outputs/androidTest-results"
         local reports="$root/Examples/Android/app/build/reports/androidTests"
+        local extra="$root/Examples/Android/app/build/outputs/connected_android_test_additional_output"
+        if [[ -d "$extra" ]]; then cp -R "$extra" "$artifacts/"; fi
         if [[ -d "$results" ]]; then cp -R "$results" "$artifacts/"; fi
         if [[ -d "$reports" ]]; then cp -R "$reports" "$artifacts/"; fi
     fi
@@ -94,8 +96,10 @@ if ! printf 'no\n' | "$avdmanager" create avd --name rive-ui --package "$image" 
     failure_kind emulator_boot_failed
     exit 1
 fi
+gpu="${RIVE_ANDROID_UI_GPU:-swiftshader_indirect}"
+case "$gpu" in swiftshader_indirect|swiftshader) ;; *) echo "Invalid diagnostic GPU $gpu"; exit 1;; esac
 "$emulator" @rive-ui -port 5556 -accel on -no-window -no-audio -no-boot-anim \
-    -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none \
+    -no-snapshot -gpu "$gpu" -camera-back none -camera-front none \
     > "$artifacts/emulator.log" 2>&1 &
 pid=$!
 if ! timeout 120s "$adb" -s "$ANDROID_SERIAL" wait-for-device; then
@@ -120,7 +124,7 @@ test "$("$adb" devices | awk 'NR>1 && $2=="device" { print $1 }')" = "$ANDROID_S
 
 gradle -p "$root/Examples/Android" --no-daemon --console=plain \
     -PriveExampleRepository="$repository" -PriveExamplePluginVersion="$version" \
-    -PriveExampleUiTests=true :app:connectedDebugAndroidTest 2>&1 | tee "$artifacts/gradle-ui.txt"
+    -PriveExampleUseSource=true -Pandroid.enableAdditionalTestOutput=true -PriveExampleUiTests=true :app:connectedDebugAndroidTest 2>&1 | tee "$artifacts/gradle-ui.txt"
 python3 - "$root/Examples/Android/app/build/outputs/androidTest-results" <<'PY'
 import pathlib
 import sys
@@ -131,6 +135,7 @@ expected = {
     "initialAndTwoWayBindingAndIndependentPlayback",
     "authoredNaturalSizeRespectsParentConstraints",
     "namedPresetTriggerCallbacksDoNotReplayDisabledEvents",
+    "nativeSdkComparatorRendersRating",
 }
 cases = {}
 for result in pathlib.Path(sys.argv[1]).rglob("*.xml"):
@@ -141,5 +146,5 @@ assert set(cases) == expected, f"Missing UI test cases: {expected - set(cases)}"
 for name, found in cases.items():
     assert len(found) == 1, f"Expected exactly one execution of {name}"
     assert not any(found[0].find(tag) is not None for tag in ("failure", "error", "skipped")), name
-print("Verified all three required Android instrumentation cases executed and passed.")
+print("Verified all four diagnostic Android instrumentation cases executed and passed.")
 PY

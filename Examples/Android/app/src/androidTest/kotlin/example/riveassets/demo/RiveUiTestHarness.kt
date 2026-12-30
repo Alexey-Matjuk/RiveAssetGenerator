@@ -28,6 +28,7 @@ internal class RiveUiTestHarness {
     private val context = instrumentation.targetContext
     val device = UiDevice.getInstance(instrumentation)
     val density: Float get() = context.resources.displayMetrics.density
+    private var lastObservation = "No rendered pixel samples"
 
     fun run(activity: Class<out Activity>, name: String, fixture: String? = null, body: () -> Unit) {
         val intent = Intent(context, activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -38,12 +39,18 @@ internal class RiveUiTestHarness {
             } catch (failure: Throwable) {
                 // Save while the failing scene is still visible, before close().
                 runCatching {
-                    val dir = requireNotNull(context.getExternalFilesDir("ui-test-failures"))
-                    dir.mkdirs()
+                    val supplied = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+                    @Suppress("DEPRECATION")
+                    val dir = supplied?.let(::File)
+                        ?: File(requireNotNull(context.externalMediaDirs.firstOrNull()), "additional_test_output")
+                    check(dir.isDirectory || dir.mkdirs()) { "Could not create $dir" }
                     screenshot().useBitmap { bitmap ->
-                        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                        val out = File(dir, "$name.png")
+                        out.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                        Log.i("RiveUiTest", "Captured failure screenshot: ${out.absolutePath}")
                     }
                 }.onFailure { Log.w("RiveUiTest", "Could not save failure screenshot", it) }
+                Log.e("RiveUiTest", "Last pixel observation: $lastObservation")
                 throw failure
             }
         }
@@ -109,6 +116,8 @@ internal class RiveUiTestHarness {
     private fun luminance(color: Int): Float =
         (Color.red(color) + Color.green(color) + Color.blue(color)) / 3f
 
+    private fun rgb(color: Int): String = "#%06X".format(color and 0xFFFFFF)
+
     private val starX = listOf(0.309f, 0.397f, 0.485f, 0.572f, 0.659f)
 
     fun assertStars(name: String, count: Int) {
@@ -119,9 +128,13 @@ internal class RiveUiTestHarness {
             screenshot().useBitmap { bitmap ->
                 // A real black artboard must already be visible. Empty/loading
                 // Compose states or white app background cannot pass.
-                luminance(color(bitmap, bounds, 0.12f, 0.12f)) < 45 &&
-                    starX.withIndex().all { (index, x) ->
-                        val value = luminance(color(bitmap, bounds, x, 0.513f))
+                val background = color(bitmap, bounds, 0.12f, 0.12f)
+                val centers = starX.map { color(bitmap, bounds, it, 0.513f) }
+                lastObservation = "$name expected=$count tag=${node.visibleBounds} artboard=$bounds " +
+                    "screen=${bitmap.width}x${bitmap.height} bg=${rgb(background)} centers=${centers.map(::rgb)}"
+                luminance(background) < 45 &&
+                    centers.withIndex().all { (index, color) ->
+                        val value = luminance(color)
                         if (index < count) value > 185 else value < 95
                     }
             }
@@ -172,6 +185,8 @@ internal class RiveUiTestHarness {
             if (bounds.width() < 100 || bounds.height() < 100) return@await false
             screenshot().useBitmap { bitmap ->
                 val value = color(bitmap, bounds, 0.15f, 0.53f)
+                lastObservation = "station tag=${node.visibleBounds} artboard=$bounds " +
+                    "screen=${bitmap.width}x${bitmap.height} sign=${rgb(value)}"
                 Color.green(value) > 100 && Color.green(value) > Color.red(value) &&
                     Color.red(value) > Color.blue(value)
             }

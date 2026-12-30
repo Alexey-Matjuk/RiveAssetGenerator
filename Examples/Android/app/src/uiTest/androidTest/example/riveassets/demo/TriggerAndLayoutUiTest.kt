@@ -10,6 +10,15 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TriggerAndLayoutUiTest {
     @Test
+    fun nativeSdkComparatorRendersRating() {
+        val ui = RiveUiTestHarness()
+        ui.run(BindingUiFixtureActivity::class.java, "native-rating", "native") {
+            ui.awaitText("Native SDK rating comparator")
+            ui.assertStars("native-canvas", 3)
+        }
+    }
+
+    @Test
     fun authoredNaturalSizeRespectsParentConstraints() {
         val ui = RiveUiTestHarness()
         ui.run(BindingUiFixtureActivity::class.java, "natural-size", "layout") {

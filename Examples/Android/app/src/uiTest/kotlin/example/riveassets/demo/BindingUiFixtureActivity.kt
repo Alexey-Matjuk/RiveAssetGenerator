@@ -1,6 +1,17 @@
 package example.riveassets.demo
 
 import android.os.Bundle
+import android.util.Log
+import app.rive.Rive
+import app.rive.RiveFileSource
+import app.rive.Result
+import app.rive.ViewModelSource
+import app.rive.rememberRiveWorker
+import app.rive.rememberRiveFile
+import app.rive.rememberArtboardResult
+import app.rive.rememberStateMachineResult
+import app.rive.rememberViewModelInstanceResult
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -45,7 +56,11 @@ class BindingUiFixtureActivity : ComponentActivity() {
         val fixture = intent.getStringExtra("fixture")
         setContent {
             MaterialTheme {
-                if (fixture == "layout") NaturalSizeFixture() else TriggerFixture()
+                when (fixture) {
+                    "layout" -> NaturalSizeFixture()
+                    "native" -> NativeRatingFixture()
+                    else -> TriggerFixture()
+                }
             }
         }
     }
@@ -111,4 +126,39 @@ private fun TriggerFixture() {
             error = { Text("Station error: ${it.message}") }
         )
     }
+}
+
+/** Diagnostic comparator: only the official SDK, without generated adapters. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun NativeRatingFixture() {
+    val worker = rememberRiveWorker()
+    val file = readyNative(rememberRiveFile(RiveFileSource.RawRes.from(R.raw.rating_animation_all), worker)) ?: return
+    val board = readyNative(rememberArtboardResult(file, "Simple")) ?: return
+    val machine = readyNative(rememberStateMachineResult(board, "State Machine 1")) ?: return
+    val instance = readyNative(rememberViewModelInstanceResult(file,
+        ViewModelSource.Named("Rating Animation").defaultInstance())) ?: return
+    var initialized by remember(instance) { mutableStateOf(false) }
+    LaunchedEffect(instance) {
+        instance.setNumber("Number_Star", 3f)
+        val value = worker.getNumberProperty(instance.instanceHandle, "Number_Star")
+        check(value == 3f) { "Stock SDK readback after writing Number_Star=3 was $value" }
+        Log.i("RiveUiTest", "Stock SDK Number_Star readback=3")
+        initialized = true
+    }
+    if (initialized) Column(
+        Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.padding(12.dp)
+    ) {
+        Text("Native SDK rating comparator")
+        Box(Modifier.width(240.dp).height(200.dp).testTag("native-canvas")) {
+            Rive(file, artboard = board, stateMachine = machine, viewModelInstance = instance,
+                modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
+private fun <T> readyNative(result: Result<T>): T? = when (result) {
+    is Result.Loading -> null
+    is Result.Error -> throw result.throwable
+    is Result.Success -> result.value
 }

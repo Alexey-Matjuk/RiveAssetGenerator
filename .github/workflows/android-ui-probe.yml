@@ -1,0 +1,110 @@
+name: Android UI diagnostic (temporary)
+
+# Diagnostic branch only. This workflow is not the required CI gate, never
+# publishes anything, and cannot run on main or the integration branch.
+on:
+  push:
+    branches: [diagnostic/android-ui-probe]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ui-probe
+  cancel-in-progress: true
+
+env:
+  SWIFT_VERSION: '6.4.4'
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare real accelerated emulator
+        timeout-minutes: 15
+        run: ./gradle-plugin/smoke/android-ui.sh "file://$PWD/unused-diagnostic-repo" 0.0.0-pr-local "$RUNNER_TEMP/rive-probe-prepare" --prepare-only
+      - name: Import pinned Swift signing keys
+        run: ./tools/import_swift_signing_keys.sh
+      - name: Set up exact Swift compiler
+        id: swift-setup
+        timeout-minutes: 8
+        run: python3 tools/ci_swift_setup.py --version "$SWIFT_VERSION" --attempt 1 --action "$RUNNER_TEMP/setup-swift.js"
+      - name: Retry verified interrupted Swift download once
+        if: steps.swift-setup.outputs.retry == 'true'
+        timeout-minutes: 8
+        run: python3 tools/ci_swift_setup.py --version "$SWIFT_VERSION" --attempt 2 --action "$RUNNER_TEMP/setup-swift.js"
+      - name: Verify exact Swift and Rive source
+        run: |
+          set -euo pipefail
+          python3 tools/ci_swift_setup.py --version "$SWIFT_VERSION" --verify
+          python3 tools/check_rive_runtime.py
+          git rev-parse HEAD
+      - name: Build exact source debug generator only
+        id: build-cli
+        run: |
+          set -euo pipefail
+          swift build --build-system native --scratch-path "$RUNNER_TEMP/probe-native" --product rive-catalog
+          bin="$(swift build --build-system native --scratch-path "$RUNNER_TEMP/probe-native" --show-bin-path)/rive-catalog"
+          test -x "$bin"
+          mkdir -p "$RUNNER_TEMP/rive-probe-binaries"
+          cp "$bin" "$RUNNER_TEMP/rive-probe-binaries/rive-catalog"
+          echo "executable=$RUNNER_TEMP/rive-probe-binaries/rive-catalog" >> "$GITHUB_OUTPUT"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: '8.14.1'
+          cache-read-only: true
+      - name: Compare generated and native SDK using direct SwiftShader
+        id: direct
+        continue-on-error: true
+        timeout-minutes: 12
+        env:
+          RIVE_CATALOG_EXECUTABLE: ${{ steps.build-cli.outputs.executable }}
+          RIVE_ANDROID_UI_DIAGNOSTIC: '1'
+          RIVE_ANDROID_UI_GPU: swiftshader
+        run: ./gradle-plugin/smoke/android-ui.sh "file://$PWD/unused-diagnostic-repo" 0.0.0-pr-local "$RUNNER_TEMP/rive-probe-direct"
+      - name: Compare generated and native SDK using prior indirect SwiftShader
+        id: indirect
+        continue-on-error: true
+        timeout-minutes: 12
+        env:
+          RIVE_CATALOG_EXECUTABLE: ${{ steps.build-cli.outputs.executable }}
+          RIVE_ANDROID_UI_DIAGNOSTIC: '1'
+          RIVE_ANDROID_UI_GPU: swiftshader_indirect
+        run: |
+          set -euo pipefail
+          # The previous dedicated emulator has been shut down. Restart the
+          # disposable runner's ADB server so the two probes are independent.
+          "$ANDROID_HOME/platform-tools/adb" kill-server || true
+          ./gradle-plugin/smoke/android-ui.sh "file://$PWD/unused-diagnostic-repo" 0.0.0-pr-local "$RUNNER_TEMP/rive-probe-indirect"
+      - name: Preserve exact diagnostic binaries, screenshots and logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-ui-diagnostic-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/rive-probe-prepare
+            ${{ runner.temp }}/rive-probe-direct
+            ${{ runner.temp }}/rive-probe-indirect
+            ${{ runner.temp }}/rive-probe-binaries
+            Examples/Android/app/build/outputs/apk/debug/*.apk
+            Examples/Android/app/build/outputs/apk/androidTest/debug/*.apk
+          retention-days: 3
+          if-no-files-found: warn
+      - name: Report diagnostic-only results (not required CI)
+        if: ${{ always() }}
+        env:
+          DIRECT: ${{ steps.direct.outcome }}
+          INDIRECT: ${{ steps.indirect.outcome }}
+        run: |
+          set -euo pipefail
+          printf '### Diagnostic-only emulator comparison\n\nDirect SwiftShader: %s\n\nPrior indirect SwiftShader: %s\n\nThese probes do not replace the required PR CI.\n' "$DIRECT" "$INDIRECT" >> "$GITHUB_STEP_SUMMARY"
+          test "$DIRECT" = success && test "$INDIRECT" = success
