@@ -8,9 +8,16 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 : "${RIVE_APPLE_SDK:?Supply the verified official RiveRuntime.xcframework directory}"
 test -x "$RIVE_CI_SMOKE_EXECUTABLE"
 test -d "$RIVE_APPLE_SDK"
-fixture="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/rive-ios-example.XXXXXX")"
-trap 'rm -rf "$fixture"' EXIT
-
+phase="${RIVE_IOS_EXAMPLE_PHASE:-all}"
+case "$phase" in all|build|test) ;; *) echo "Invalid iOS example phase: $phase" >&2; exit 1 ;; esac
+if [[ "$phase" == all ]]; then
+    fixture="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/rive-ios-example.XXXXXX")"
+    trap 'rm -rf "$fixture"' EXIT
+else
+    fixture="${RIVE_IOS_EXAMPLE_FIXTURE:?Set a dedicated fixture path for split build/test phases}"
+fi
+if [[ "$phase" != test ]]; then
+    if [[ "$phase" == build ]]; then mkdir -- "$fixture"; fi
 python3 - "$repo" "$fixture" "$RIVE_CI_SMOKE_EXECUTABLE" "$RIVE_APPLE_SDK" <<'PYTHON'
 import json
 from pathlib import Path
@@ -71,51 +78,18 @@ shutil.copytree(repo / "Examples/iOS", example,
 
 PYTHON
 
-# CI may use an already-installed iPhone simulator. No simulator is created or
-# erased; local runs default to compiling app and UI tests only.
-action=build-for-testing
-destination='generic/platform=iOS Simulator'
-test_args=(-parallel-testing-enabled NO)
-if [[ "${RIVE_IOS_EXAMPLE_UI_TEST:-0}" == 1 ]]; then
-    device="$(python3 - <<'PYTHON'
-import json
-import re
-import subprocess
-try:
-    data = json.loads(subprocess.check_output(
-        ["xcrun", "simctl", "list", "devices", "available", "-j"], timeout=30))
-except (subprocess.SubprocessError, OSError, ValueError):
-    raise SystemExit(0)
-for runtime, devices in sorted(data["devices"].items(),
-        key=lambda entry: tuple(map(int, re.findall(r"\d+", entry[0]))), reverse=True):
-    if ".iOS-" not in runtime:
-        continue
-    for device in devices:
-        if device.get("isAvailable") and device["name"].startswith("iPhone"):
-            print(device["udid"])
-            raise SystemExit(0)
-PYTHON
-)"
-    if [[ -n "$device" ]]; then
-        action=test
-        destination="platform=iOS Simulator,id=$device"
-        echo "Running iOS example UI tests on a preinstalled simulator."
-    else
-        echo "No available iPhone simulator; compiling the UI tests without launching them."
-    fi
-fi
-
-# Work in isolated DerivedData; don't need a development team.
+# Build once, including the UI test bundle, against the simulator SDK.
+# Do not start a simulator or run tests in this phase.
 xcodebuild \
     -project "$fixture/Examples/iOS/RiveBindingExample.xcodeproj" \
     -scheme RiveBindingExample \
     -configuration Debug \
-    -destination "$destination" \
+    -destination 'generic/platform=iOS Simulator' \
     -derivedDataPath "$fixture/DerivedData" \
     -clonedSourcePackagesDirPath "$fixture/SourcePackages" \
     -skipPackagePluginValidation \
     ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-    "${test_args[@]}" "$action"
+    -parallel-testing-enabled NO build-for-testing
 
 app="$fixture/DerivedData/Build/Products/Debug-iphonesimulator/RiveBindingExample.app"
 resource="$app/BindingExampleAssets_BindingExampleAssets.bundle/rating_animation_all.riv"
@@ -127,5 +101,34 @@ notice="$(dirname "$resource")/LICENSE.RiveExample"
 test -f "$notice"
 cmp "$notice" "$repo/Examples/iOS/BindingExampleAssets/Sources/BindingExampleAssets/Resources/LICENSE.RiveExample"
 echo "iOS example app and isolated asset package: PASS"
+fi # build or all
 
-
+if [[ "$phase" == test || ( "$phase" == all && "${RIVE_IOS_EXAMPLE_UI_TEST:-0}" == 1 ) ]]; then
+    # Test only the already-built .xctestrun. A CI run asking for UI tests
+    # must not silently substitute a compile-only pass.
+    device="$(python3 - <<'PYTHON'
+import json
+import re
+import subprocess
+data = json.loads(subprocess.check_output(
+    ["xcrun", "simctl", "list", "devices", "available", "-j"], timeout=30))
+for runtime, devices in sorted(data["devices"].items(),
+        key=lambda entry: tuple(map(int, re.findall(r"\d+", entry[0]))), reverse=True):
+    if ".iOS-" not in runtime:
+        continue
+    for device in devices:
+        if device.get("isAvailable") and device["name"].startswith("iPhone"):
+            print(device["udid"])
+            raise SystemExit(0)
+raise SystemExit("No available preinstalled iPhone simulator for requested UI validation")
+PYTHON
+)"
+    runs="$(find "$fixture/DerivedData/Build/Products" -maxdepth 1 -name '*.xctestrun' -type f)"
+    [[ -n "$runs" && "$runs" != *$'\n'* ]] || { echo "Expected exactly one built .xctestrun" >&2; exit 1; }
+    result="${RIVE_IOS_EXAMPLE_RESULT_BUNDLE:-$fixture/BindingExample.xcresult}"
+    [[ ! -e "$result" ]] || { echo "Result bundle already exists: $result" >&2; exit 1; }
+    echo "Running iOS example UI tests from prebuilt test bundle."
+    xcodebuild -xctestrun "$runs" -destination "platform=iOS Simulator,id=$device" \
+        -resultBundlePath "$result" -parallel-testing-enabled NO test-without-building
+    echo "iOS example UI cases: PASS"
+fi

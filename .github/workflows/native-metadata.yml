@@ -93,9 +93,19 @@ jobs:
       - name: Import pinned Swift signing keys on Linux
         if: runner.os == 'Linux'
         run: ./tools/import_swift_signing_keys.sh
-      - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9 # v3
-        with:
-          swift-version: ${{ env.SWIFT_VERSION }}
+      # The pinned setup-swift action has no structured retryable error.
+      # Execute its checksum-verified distribution via the narrowly scoped
+      # wrapper, with default GPG verification unchanged.
+      - name: Set up pinned Swift toolchain
+        id: swift-setup
+        timeout-minutes: 8
+        run: python3 tools/ci_swift_setup.py --version "$SWIFT_VERSION" --attempt 1 --action "$RUNNER_TEMP/setup-swift.js"
+      - name: Retry interrupted Swift toolchain download once
+        if: steps.swift-setup.outputs.retry == 'true'
+        timeout-minutes: 8
+        run: python3 tools/ci_swift_setup.py --version "$SWIFT_VERSION" --attempt 2 --action "$RUNNER_TEMP/setup-swift.js"
+      - name: Verify exact installed Swift version
+        run: python3 tools/ci_swift_setup.py --version "$SWIFT_VERSION" --verify
       - name: Check generated SwiftPM host manifests with the native toolchain
         run: python3 -m unittest discover -s Tests/CI -p 'test_swiftpm_distribution.py'
       - name: Install ccache for native compiler outputs
@@ -128,7 +138,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/rive-objects-debug
           key: ${{ steps.debug-cache.outputs.key }}
-      - name: Run native Swift tests and resource smoke
+      - name: Run deterministic native Swift tests
+        id: native-debug
         env:
           CACHE_ENABLED: ${{ steps.debug-cache.outputs.enabled }}
         run: |
@@ -143,37 +154,51 @@ jobs:
             bin_path="$(swift build --scratch-path "$build_root" --show-bin-path)"
           fi
           test -x "$bin_path/rive-catalog"
+          echo "executable=$bin_path/rive-catalog" >> "$GITHUB_OUTPUT"
+      - name: Verify SwiftPM plugin and resource isolation
+        env:
+          RIVE_CI_SMOKE_EXECUTABLE: ${{ steps.native-debug.outputs.executable }}
+        run: |
+          set -euo pipefail
           # SwiftBuild compiles .xcassets; the native backend copies raw catalogs.
           # Test the actual plugin and resource bundle with SwiftBuild using the
           # executable compiled and tested above, not another Runtime build.
-          RIVE_CI_SMOKE_EXECUTABLE="$bin_path/rive-catalog" RIVE_CI_SMOKE_FIXTURE="$RUNNER_TEMP/rive-resource-smoke" \
-            ./Tests/Smoke/swiftpm-resources.sh
+          RIVE_CI_SMOKE_FIXTURE="$RUNNER_TEMP/rive-resource-smoke" ./Tests/Smoke/swiftpm-resources.sh
       - name: Verify generated Apple bindings against the pinned SDK
         if: runner.os == 'macOS'
+        env:
+          RIVE_CI_SMOKE_EXECUTABLE: ${{ steps.native-debug.outputs.executable }}
         run: |
           set -euo pipefail
-          build_root="$(cat "$RUNNER_TEMP/rive-debug-build-root")"
-          if [[ "$build_root" == "$RUNNER_TEMP/rive-native-debug" ]]; then
-            bin_path="$(swift build --build-system native --scratch-path "$build_root" --show-bin-path)"
-          else
-            bin_path="$(swift build --scratch-path "$build_root" --show-bin-path)"
-          fi
-          RIVE_CI_SMOKE_EXECUTABLE="$bin_path/rive-catalog" \
-            RIVE_APPLE_SDK_DOWNLOAD_DIR="$RUNNER_TEMP/rive-apple-sdk" ./Tests/Smoke/apple-bindings.sh
-      - name: Build and test the iOS binding example
+          RIVE_APPLE_SDK_DOWNLOAD_DIR="$RUNNER_TEMP/rive-apple-sdk" ./Tests/Smoke/apple-bindings.sh
+      - name: Build the iOS example and UI test bundle
         if: runner.os == 'macOS'
         timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          build_root="$(cat "$RUNNER_TEMP/rive-debug-build-root")"
-          if [[ "$build_root" == "$RUNNER_TEMP/rive-native-debug" ]]; then
-            bin_path="$(swift build --build-system native --scratch-path "$build_root" --show-bin-path)"
-          else
-            bin_path="$(swift build --scratch-path "$build_root" --show-bin-path)"
-          fi
-          RIVE_CI_SMOKE_EXECUTABLE="$bin_path/rive-catalog" \
-            RIVE_APPLE_SDK="$RUNNER_TEMP/rive-apple-sdk/RiveRuntime.xcframework" \
-            RIVE_IOS_EXAMPLE_UI_TEST=1 ./Tests/Smoke/ios-example.sh
+        env:
+          RIVE_CI_SMOKE_EXECUTABLE: ${{ steps.native-debug.outputs.executable }}
+          RIVE_APPLE_SDK: ${{ runner.temp }}/rive-apple-sdk/RiveRuntime.xcframework
+          RIVE_IOS_EXAMPLE_FIXTURE: ${{ runner.temp }}/rive-ios-example
+          RIVE_IOS_EXAMPLE_PHASE: build
+        run: ./Tests/Smoke/ios-example.sh
+      - name: Test iOS example UI on the preinstalled simulator
+        if: runner.os == 'macOS'
+        id: ios-ui
+        timeout-minutes: 15
+        env:
+          RIVE_CI_SMOKE_EXECUTABLE: ${{ steps.native-debug.outputs.executable }}
+          RIVE_APPLE_SDK: ${{ runner.temp }}/rive-apple-sdk/RiveRuntime.xcframework
+          RIVE_IOS_EXAMPLE_FIXTURE: ${{ runner.temp }}/rive-ios-example
+          RIVE_IOS_EXAMPLE_PHASE: test
+          RIVE_IOS_EXAMPLE_RESULT_BUNDLE: ${{ runner.temp }}/rive-ios-example/BindingExample.xcresult
+        run: ./Tests/Smoke/ios-example.sh
+      - name: Preserve iOS UI result bundle on failure
+        if: failure() && steps.ios-ui.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-ui-failure-${{ matrix.host }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rive-ios-example/BindingExample.xcresult
+          retention-days: 7
+          if-no-files-found: warn
       - name: Verify source-backed SwiftPM plugin on full manual validation
         if: github.event_name == 'workflow_dispatch'
         run: ./Tests/Smoke/swiftpm-resources.sh
@@ -364,16 +389,13 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Verify selected validation completed
         env:
           CLASSIFY_RESULT: ${{ needs.classify.result }}
           SCOPE: ${{ needs.classify.outputs.scope }}
           NATIVE_RESULT: ${{ needs.metadata.result }}
         run: |
-          set -euo pipefail
-          test "$CLASSIFY_RESULT" = success
-          case "$SCOPE:$NATIVE_RESULT" in
-            docs:skipped|automation:skipped) echo "Fast validation passed (native build not required)." ;;
-            full:success) echo "Selected native host validation passed." ;;
-            *) echo "Validation incomplete: $SCOPE / $NATIVE_RESULT" >&2; exit 1 ;;
-          esac
+          python3 tools/ci_gate.py --classify "$CLASSIFY_RESULT" --scope "$SCOPE" --native "$NATIVE_RESULT"

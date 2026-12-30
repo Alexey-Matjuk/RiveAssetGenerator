@@ -2,23 +2,37 @@ import XCTest
 
 final class BindingExampleUITests: XCTestCase {
     @MainActor
-    func testTwoWayBindingAcrossAllThreeScreens() throws {
+    func testSwiftUIBinding() throws {
+        let app = try startExample()
+        exerciseBinding(in: app, prefix: "swiftui")
+    }
+
+    @MainActor
+    func testSwiftUIObservationBinding() throws {
+        let app = try startExample()
+        app.tabBars.buttons["Observation"].tap()
+        exerciseBinding(in: app, prefix: "observation")
+    }
+
+    @MainActor
+    func testUIKitObservationBinding() throws {
+        let app = try startExample()
+        app.tabBars.buttons["UIKit"].tap()
+        exerciseBinding(in: app, prefix: "uikit")
+    }
+
+    @MainActor
+    private func startExample() throws -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
 
-        // Some hosted simulator environments do not expose a Metal device.
         // Skip only this explicit SDK error, never a binding or rendering failure.
         if !app.staticTexts["swiftui.rating"].waitForExistence(timeout: 20),
            app.descendants(matching: .any)["rive.worker.missingDevice"].firstMatch.exists {
             throw XCTSkip("Rive SDK reported that this simulator has no Metal device")
         }
-
-        exerciseBinding(in: app, prefix: "swiftui")
-        app.tabBars.buttons["Observation"].tap()
-        exerciseBinding(in: app, prefix: "observation")
-        app.tabBars.buttons["UIKit"].tap()
-        exerciseBinding(in: app, prefix: "uikit")
+        return app
     }
 
     @MainActor

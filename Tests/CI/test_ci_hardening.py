@@ -1,0 +1,111 @@
+import importlib.util
+import io
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "tools" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+gate = load("ci_gate")
+setup = load("ci_swift_setup")
+VERSION = "6.4.4"
+RESET = (
+    "Installing Swift 6.4.4\nDownloading Swift 6.4.4\n"
+    "59%: Downloaded 909.9 MiB of 1519.6 MiB\n"
+    "Error: POSIXErrorCode(rawValue: 54): Connection reset by peer\n"
+    "##[error]Unexpected error, unable to continue.\n"
+)
+
+
+class CIGateTests(unittest.TestCase):
+    def test_required_success_cases_only(self):
+        results = ["success", "failure", "cancelled", "skipped", ""]
+        scopes = ["docs", "automation", "full", "", "unknown"]
+        approved = {("success", "docs", "skipped"), ("success", "automation", "skipped"),
+                    ("success", "full", "success")}
+        for classify in results:
+            for scope in scopes:
+                for native in results:
+                    with self.subTest(classify=classify, scope=scope, native=native):
+                        self.assertEqual(gate.evaluate(classify, scope, native)[0],
+                                         (classify, scope, native) in approved)
+
+    def test_cancelled_is_not_a_test_failure_or_success(self):
+        self.assertEqual(gate.evaluate("success", "full", "cancelled")[:2], (False, "cancelled"))
+        self.assertEqual(gate.evaluate("success", "full", "failure")[:2], (False, "failed"))
+        self.assertEqual(gate.evaluate("success", "full", "skipped")[:2], (False, "incomplete"))
+
+
+class SwiftDownloadRetryTests(unittest.TestCase):
+    def test_exact_observed_download_error_can_retry(self):
+        self.assertTrue(setup.retryable_download(RESET, VERSION))
+        self.assertTrue(setup.retryable_download(
+            "Downloading Swift 6.4.4\nError: POSIXErrorCode(rawValue: 60): Operation timed out\n", VERSION))
+
+    def test_other_failures_do_not_retry(self):
+        for text in [
+            "Error: POSIXErrorCode(rawValue: 54): Connection reset by peer",
+            RESET.replace("Downloading Swift 6.4.4", "Downloading Swift 6.4.3"),
+            RESET.replace("Connection reset by peer", "Operation not permitted"),
+            RESET.replace("59%: Downloaded", "100%: Downloaded"),
+            RESET + "gpg: BAD signature",
+            RESET + "signature verification failed",
+            RESET + "checksum mismatch",
+            RESET + "SSL certificate problem",
+            RESET + "permission denied",
+            RESET + "installer: The install failed",
+            "Downloading Swift 6.4.4\nTests failed with exit code 1",
+        ]:
+            with self.subTest(text=text):
+                self.assertFalse(setup.retryable_download(text, VERSION))
+
+    def test_version_is_exact(self):
+        self.assertTrue(setup.verify_version("Apple Swift version 6.4.4 (swiftlang-x)\nTarget: arm64", VERSION))
+        self.assertTrue(setup.verify_version("Swift version 6.4.4 (swift-6.4.4-RELEASE)\n", VERSION))
+        self.assertFalse(setup.verify_version("Swift version 6.4.40 (swift-6.4.40)\n", VERSION))
+        self.assertFalse(setup.verify_version("Swift version 6.4.4-dev (swift-dev)\n", VERSION))
+        self.assertFalse(setup.verify_version("Swift version 6.4.3\n", VERSION))
+
+    def test_retry_is_bounded_and_signature_input_never_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            action = Path(directory) / "action.js"
+            with patch.object(setup, "verify_action"), patch.object(setup, "fetch_action"), \
+                 patch.object(setup, "action_output") as output, \
+                 patch.object(setup.subprocess, "Popen") as popen:
+                process = popen.return_value
+                process.stdout = io.StringIO(RESET)
+                process.wait.return_value = 1
+                self.assertEqual(setup.run_attempt(action, VERSION, 1), 0)
+                output.assert_called_once_with("retry", "true")
+                self.assertEqual(popen.call_args.kwargs["env"]["INPUT_SKIP-VERIFY-SIGNATURE"], "false")
+                output.reset_mock()
+                process.stdout = io.StringIO(RESET)
+                self.assertEqual(setup.run_attempt(action, VERSION, 2), 1)
+                output.assert_not_called()
+
+    def test_signature_error_never_retry_and_checksum_mismatch_never_runs_node(self):
+        with tempfile.TemporaryDirectory() as directory:
+            action = Path(directory) / "action.js"
+            action.write_bytes(b"untrusted")
+            with patch.object(setup.subprocess, "Popen") as popen:
+                with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
+                    setup.run_attempt(action, VERSION, 2)
+                popen.assert_not_called()
+            with patch.object(setup, "fetch_action"), patch.object(setup, "verify_action"), \
+                 patch.object(setup, "action_output") as output, \
+                 patch.object(setup.subprocess, "Popen") as popen:
+                process = popen.return_value
+                process.stdout = io.StringIO(RESET + "gpg: BAD signature\n")
+                process.wait.return_value = 1
+                self.assertEqual(setup.run_attempt(action, VERSION, 1), 1)
+                output.assert_not_called()

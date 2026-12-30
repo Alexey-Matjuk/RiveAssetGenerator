@@ -142,4 +142,7 @@ if swift build "$@" >obsolete-config.log 2>&1; then
     cat obsolete-config.log
     echo "Expected removed includeMetadata key to fail" >&2; exit 1
 fi
-grep -F 'includeMetadata was removed; remove it' obsolete-config.log
+if ! grep -Fq 'includeMetadata was removed; remove it' obsolete-config.log; then
+    cat obsolete-config.log; echo "Unexpected obsolete configuration rejection" >&2; exit 1
+fi
+echo "Expected configuration rejection: removed includeMetadata key PASS"
