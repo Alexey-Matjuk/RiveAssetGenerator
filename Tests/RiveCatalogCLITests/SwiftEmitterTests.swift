@@ -91,6 +91,26 @@ struct SwiftEmitterTests {
         #expect(!source.contains("NumericRoute"))
     }
 
+    @Test func generatedSwiftIncludesBindingMetadataAndEscapesEnumKeys() {
+        let entry = RiveCatalogEntry(resource: "chest", identifier: "chest",
+            metadata: .init(majorVersion: 7, minorVersion: 4, artboards: [
+                .init(name: "Panel", width: 320, height: 540, viewModelIndex: 0)
+            ], unknownObjectTypes: [], viewModels: [
+                .init(name: "Chest", properties: [
+                    .init(name: "Progress", type: "ViewModelPropertyNumber"),
+                    .init(name: "Child", type: "ViewModelPropertyViewModel", viewModelIndex: 1),
+                    .init(name: "Mode", type: "ViewModelPropertyEnumCustom", enumIndex: 0)
+                ], instances: [.init(name: "Closed", index: 0, isDefault: true)]),
+                .init(name: "Details", isGlobal: true)
+            ], enums: [.init(name: "Mode", cases: ["Light", "Dark \"mode\""])]), includesMetadata: true)
+        let source = SwiftEmitter.emit([entry])
+        #expect(source.contains(#".init(name: "Child", type: "ViewModelPropertyViewModel", viewModelIndex: 1)"#))
+        #expect(source.contains(#".init(name: "Mode", type: "ViewModelPropertyEnumCustom", enumIndex: 0)"#))
+        #expect(source.contains(#".init(name: "Closed", index: 0, isDefault: true)"#))
+        #expect(source.contains(#"], isGlobal: true)"#))
+        #expect(source.contains(#".init(name: "Mode", cases: ["Light", "Dark \"mode\""])"#))
+    }
+
     @Test func bundleSelectionReusesNativeSDKWithoutChangingMetadata() {
         let entry = RiveCatalogEntry(resource: "opening_panel", identifier: "openingPanel",
             metadata: .init(majorVersion: 7, minorVersion: 4, artboards: [

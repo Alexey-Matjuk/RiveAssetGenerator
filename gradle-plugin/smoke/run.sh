@@ -54,6 +54,10 @@ tasks.register<JavaExec>("verifyRiveSizes") {
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("UsePathKt")
 }
+tasks.register<JavaExec>("verifyBindingMetadata") {
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("ConfiguredPathKt")
+}
 KTS
 mkdir -p src/main/kotlin
 cat > src/main/kotlin/UseCatalog.kt <<'KTS'
@@ -168,7 +172,7 @@ sourceSets.main {
     resources.exclude("excluded/**")
 }
 KTS
-python3 "$here/fixture.py" DeclaredAnimations/outside.riv
+python3 "$here/fixture.py" DeclaredAnimations/outside.riv --bindings
 python3 "$here/fixture.py" DeclaredAnimations/excluded/ignored.riv
 cat > RiveCatalog.json <<'JSON'
 {"aliases":{"outside":"specialPanel"},"includeMetadata":true}
@@ -178,8 +182,25 @@ import example.generated.RiveAssets
 fun configuredPath() = RiveAssets.SpecialPanel.Panel.Main
 fun configuredTimeline() = RiveAssets.asset_specialPanel.metadata.artboards.first().timelines.first().duration
 fun configuredMetadataIncluded() = RiveAssets.asset_specialPanel.includesMetadata
+fun main() {
+    val metadata = RiveAssets.asset_specialPanel.metadata
+    check(configuredMetadataIncluded())
+    check(metadata.artboards[0].viewModelIndex == 0)
+    check(metadata.viewModels.map { it.name } == listOf("Chest", "Details", "Theme"))
+    val model = metadata.viewModels[0]
+    check(model.instances.map { it.name } == listOf("Closed", "Open"))
+    check(model.instances.map { it.index } == listOf(0, 1))
+    check(model.instances.map { it.isDefault } == listOf(true, false))
+    check(model.properties.map { it.name } == listOf("Progress", "Child", "Mode"))
+    check(model.properties[1].viewModelIndex == 1 && model.properties[2].enumIndex == 1)
+    check(metadata.viewModels[1].instances.isEmpty() && metadata.viewModels[2].isGlobal)
+    check(metadata.enums[1].cases == listOf("Light", "Dark"))
+    println("Kotlin binding metadata: PASS")
+}
 KTS
 run "$@" | tee paths.log
+"${GRADLE:-gradle}" --no-daemon --configuration-cache --console=plain "$@" verifyBindingMetadata | tee binding-metadata.log
+grep -F 'Kotlin binding metadata: PASS' binding-metadata.log
 grep -F 'val asset_specialPanel:' "$generated"
 grep -F 'RiveTimeline("Idle"' "$generated"
 grep -F ', true)' "$generated"

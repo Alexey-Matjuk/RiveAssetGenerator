@@ -15,10 +15,20 @@ enum SwiftEmitter {
                   "        let viewModelIndex: Int?", "        let machines: [StateMachine]",
                   "        var stateMachines: [String] { machines.map(\\.name) }", "    }", "",
                   "    struct StateMachine: Sendable {", "        let name: String", "    }", "",
-                  "    struct ViewModel: Sendable {", "        let name: String", "        let properties: [Property]", "    }", "",
-                  "    struct Property: Sendable {", "        let name: String", "        let type: String", "    }", "",
+                  "    struct ViewModel: Sendable {", "        let name: String", "        let properties: [Property]",
+                  "        let instances: [Instance]", "        let isGlobal: Bool",
+                  "        init(name: String, properties: [Property], instances: [Instance] = [], isGlobal: Bool = false) {",
+                  "            self.name = name; self.properties = properties; self.instances = instances; self.isGlobal = isGlobal", "        }",
+                  "        struct Instance: Sendable {", "            let name: String", "            let index: Int", "            let isDefault: Bool", "        }", "    }", "",
+                  "    struct Property: Sendable {", "        let name: String", "        let type: String",
+                  "        let viewModelIndex: Int?", "        let enumIndex: Int?",
+                  "        init(name: String, type: String, viewModelIndex: Int? = nil, enumIndex: Int? = nil) {",
+                  "            self.name = name; self.type = type; self.viewModelIndex = viewModelIndex; self.enumIndex = enumIndex", "        }", "    }", "",
+                  "    struct EnumDefinition: Sendable {", "        let name: String", "        let cases: [String]", "    }", "",
                   "    struct Metadata: Sendable {", "        let artboards: [Artboard]",
-                  "        let includesMetadata: Bool", "        let viewModels: [ViewModel]", "    }", "",
+                  "        let includesMetadata: Bool", "        let viewModels: [ViewModel]", "        let enums: [EnumDefinition]",
+                  "        init(artboards: [Artboard], includesMetadata: Bool, viewModels: [ViewModel], enums: [EnumDefinition] = []) {",
+                  "            self.artboards = artboards; self.includesMetadata = includesMetadata; self.viewModels = viewModels; self.enums = enums", "        }", "    }", "",
                   "    var metadata: Metadata {", "        switch self {"]
         lines += entries.enumerated().map { "        case .`\($0.element.identifier)`: Self.__riveMetadata_\($0.offset)" }
         lines += ["        }", "    }", "", "    var size: CGSize { metadata.artboards[0].size }", ""]
@@ -36,8 +46,19 @@ enum SwiftEmitter {
             lines.append("        ], includesMetadata: \(entry.includesMetadata), viewModels: [")
             for model in entry.metadata.viewModels {
                 lines.append("            .init(name: \(literal(model.name)), properties: [")
-                lines += model.properties.map { "                .init(name: \(literal($0.name)), type: \(literal($0.type)))," }
-                lines.append("            ]),")
+                lines += model.properties.map { property in
+                    var fields = "name: \(literal(property.name)), type: \(literal(property.type))"
+                    if let index = property.viewModelIndex { fields += ", viewModelIndex: \(index)" }
+                    if let index = property.enumIndex { fields += ", enumIndex: \(index)" }
+                    return "                .init(\(fields)),"
+                }
+                lines.append("            ], instances: [")
+                lines += model.instances.map { "                .init(name: \(literal($0.name)), index: \($0.index), isDefault: \($0.isDefault))," }
+                lines.append("            ], isGlobal: \(model.isGlobal)),")
+            }
+            lines.append("        ], enums: [")
+            lines += entry.metadata.enums.map { definition in
+                "            .init(name: \(literal(definition.name)), cases: [\(definition.cases.map(literal).joined(separator: ", "))]),"
             }
             lines += ["        ])", ""]
         }
