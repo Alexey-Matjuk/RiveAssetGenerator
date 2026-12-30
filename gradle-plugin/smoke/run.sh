@@ -63,7 +63,6 @@ mkdir -p src/main/kotlin
 cat > src/main/kotlin/UseCatalog.kt <<'KTS'
 import example.generated.RiveAssets
 fun assetWidth() = RiveAssets.entries.firstOrNull()?.metadata?.artboards?.firstOrNull()?.width
-fun metadataIncluded() = RiveAssets.entries.firstOrNull()?.includesMetadata
 KTS
 cat > src/main/kotlin/UsePath.kt <<'KTS'
 import example.generated.RiveAssets
@@ -98,10 +97,8 @@ grep -F '320.0' "$generated"
 grep -F 'object Sample : RivePath' "$generated"
 grep -F 'object Panel : RivePath' "$generated"
 grep -F 'object Main : RivePath' "$generated"
-if grep -F 'RiveTimeline("Idle"' "$generated"; then
-    echo "Expected core-only catalog without opt-in metadata" >&2; exit 1
-fi
-grep -F ', false)' "$generated"
+grep -F 'RiveTimeline("Idle"' "$generated"
+! grep -F 'includesMetadata' "$generated"
 if grep -E 'data class Rive(Selection|Phase)|val selection:' "$generated"; then
     echo "Unexpected generated playback configuration types" >&2; exit 1
 fi
@@ -175,16 +172,14 @@ KTS
 python3 "$here/fixture.py" DeclaredAnimations/outside.riv --bindings
 python3 "$here/fixture.py" DeclaredAnimations/excluded/ignored.riv
 cat > RiveCatalog.json <<'JSON'
-{"aliases":{"outside":"specialPanel"},"includeMetadata":true}
+{"aliases":{"outside":"specialPanel"}}
 JSON
 cat > src/main/kotlin/ConfiguredPath.kt <<'KTS'
 import example.generated.RiveAssets
 fun configuredPath() = RiveAssets.SpecialPanel.Panel.Main
 fun configuredTimeline() = RiveAssets.asset_specialPanel.metadata.artboards.first().timelines.first().duration
-fun configuredMetadataIncluded() = RiveAssets.asset_specialPanel.includesMetadata
 fun main() {
     val metadata = RiveAssets.asset_specialPanel.metadata
-    check(configuredMetadataIncluded())
     check(metadata.artboards[0].viewModelIndex == 0)
     check(metadata.viewModels.map { it.name } == listOf("Chest", "Details", "Theme"))
     val model = metadata.viewModels[0]
@@ -203,7 +198,6 @@ run "$@" | tee paths.log
 grep -F 'Kotlin binding metadata: PASS' binding-metadata.log
 grep -F 'val asset_specialPanel:' "$generated"
 grep -F 'RiveTimeline("Idle"' "$generated"
-grep -F ', true)' "$generated"
 if grep -F 'val asset_ignored:' "$generated"; then exit 1; fi
 run "$@" | tee paths-repeat.log
 grep -F ':generateRiveCatalog UP-TO-DATE' paths-repeat.log
@@ -268,13 +262,17 @@ fail_config null-paths.log 'Unknown catalog configuration keys: paths' "$@"
 cat > rive-catalog.json <<'JSON'
 {"includeMetadata":null}
 JSON
-fail_config null-metadata.log 'error:' "$@"
+fail_config null-metadata.log 'includeMetadata was removed; remove it' "$@"
+for value in true false; do
+    printf '{"includeMetadata":%s}\n' "$value" > rive-catalog.json
+    fail_config "obsolete-metadata-$value.log" 'includeMetadata was removed; remove it' "$@"
+done
 cat > rive-catalog.json <<'JSON'
 {"paths":["DeclaredAnimations"]}
 JSON
 fail_config legacy-paths.log 'Unknown catalog configuration keys: paths' "$@"
 cat > rive-catalog.json <<'JSON'
-{"aliases":{},"includeMetadata":false}
+{"aliases":{}}
 JSON
 run "$@" | tee configured-empty.log
 grep -F 'val entries: List<RiveAsset> by lazy { emptyList() }' "$generated"

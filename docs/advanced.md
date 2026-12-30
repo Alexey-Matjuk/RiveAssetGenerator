@@ -30,7 +30,7 @@ These Android overloads require `androidCompose.set(true)` and a packaged resour
 
 ## Artboard size
 
-The generated path exposes the authored artboard size before loading the SDK, including when extended metadata is off. A file path uses its first (default) artboard, a board path uses that board, and a machine path uses its owning board.
+The generated path exposes the authored artboard size before loading the SDK. A file path uses its first (default) artboard, a board path uses that board, and a machine path uses its owning board.
 
 ```swift
 let size = RiveAsset.openingPanel.size // CGSize
@@ -65,7 +65,7 @@ The generator does not implement a player or cache. See [Rive Apple](https://riv
 
 ## Inspect metadata
 
-With [`includeMetadata: true`](configuration.md) in the configuration, inspect metadata from the official runtime's typed objects without binding or running the animation.
+Inspect metadata from the official runtime's typed objects without binding or running the animation.
 
 **Swift**
 
@@ -119,7 +119,7 @@ cli="$(swift build -c release --show-bin-path)/rive-catalog"
 "$cli" --format swift --output RiveAsset.generated.swift --config RiveCatalog.json one.riv
 ```
 
-The CLI reads only the explicit file arguments. JSON and Swift contain the same resource, artboard and machine inventory. Use `includeMetadata: true` in the configuration for details. The `includesMetadata` flag distinguishes an omitted inventory from an empty one. Output is deterministic.
+The CLI reads only the explicit file arguments. JSON and Swift contain the same resource, artboard and machine inventory. Metadata inventories are always emitted; empty arrays mean no matching authored objects. Output is deterministic.
 
 For manual Swift generation, `--swift-bundle module` targets a SwiftPM resource bundle; `--swift-resource-root <directory>` provides a relative bundle path base (repeatable for copied directories). It does not scan that directory. The build plugin sets these automatically.
 

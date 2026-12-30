@@ -1,20 +1,21 @@
 # Configuration
 
-No configuration file is required. Build adapters discover lowercase `.riv` files from the consuming target’s declared resources. Default catalogs contain file, artboard and state-machine names and artboard dimensions.
+No configuration file is required. Build adapters discover lowercase `.riv` files from the consuming target’s declared resources. Catalogs always contain artboards, state machines, dimensions, timelines, ViewModel properties, authored instances and their references, and enum definitions.
 
 Create an optional `RiveCatalog.json` in the Xcode/SwiftPM project or package root, or in the Gradle module root:
 
 ```json
 {
-  "aliases": { "opening_panel": "welcomePanel" },
-  "includeMetadata": true
+  "aliases": { "opening_panel": "welcomePanel" }
 }
 ```
 
 - **`aliases`** maps a filename stem to a generated symbol without renaming the file. The example generates `RiveAsset.welcomePanel` and `RiveAssets.WelcomePanel`. Missing stems, duplicate resource filenames and duplicate explicit aliases fail the build; automatic identifier collisions get deterministic suffixes.
-- **`includeMetadata`** defaults to `false`. Set to `true` to include timelines and ViewModel properties for [inspection](advanced.md#inspect-metadata).
 
-Both keys are optional. Unknown keys and invalid values fail the build.
+
+The alias map is optional. Unknown keys and invalid values fail the build.
+
+**Migrating from 0.1.x:** Remove `includeMetadata` from existing configuration files (even if it was set to `true`). Metadata is now always included, and the obsolete key fails the build with a migration diagnostic. The neutral CLI JSON entry contains `resource`, `identifier`, and `metadata`; the redundant `includesMetadata` flag is removed. Use a generator, Gradle plugin, and binary CLI from the same release. This does not require an app-side Rive SDK for metadata-only usage.
 
 ## Resource discovery
 

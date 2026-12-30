@@ -87,7 +87,7 @@ echo android.useAndroidX=true > gradle.properties
 mkdir -p src/main/kotlin
 echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application /></manifest>' > src/main/AndroidManifest.xml
 cat > RiveCatalog.json <<'JSON'
-{"aliases":{"asset_panel":"assetAlias"},"includeMetadata":true}
+{"aliases":{"asset_panel":"assetAlias"}}
 JSON
 python3 "$here/fixture.py" custom-res/raw/opening_panel.riv
 python3 "$here/fixture.py" custom-assets/characters/asset_panel.riv
@@ -282,12 +282,12 @@ rm src/debug/assets/characters/asset_panel.riv
 ln -s "$work/custom-res/raw/opening_panel.riv" src/debug/res/raw/opening_panel.riv
 fail symlink.log 'Android Rive catalog cannot prove packaged resource ownership through a symbolic link' "$@" generateRiveCatalog
 rm src/debug/res/raw/opening_panel.riv
-# Core mode leaves typed paths unchanged.
+# Removing bindable resources leaves ordinary playback paths unchanged.
 rm src/main/kotlin/BoundConsumer.kt src/test/kotlin/BindingSyncTest.kt custom-res/raw/chest.riv custom-assets/characters/chest_other.riv
 echo '{"aliases":{"asset_panel":"assetAlias"}}' > RiveCatalog.json
-run "$@" compileDebugKotlin | tee core.log
+run "$@" compileDebugKotlin | tee render-only.log
 grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"
-grep -F ', false)' "$generated"
+! grep -F 'includesMetadata' "$generated"
 # An empty opted-in module still has the raw-ID overload and no invented paths.
 mkdir -p saved
 mv custom-res/raw/opening_panel.riv custom-assets/characters/asset_panel.riv saved/

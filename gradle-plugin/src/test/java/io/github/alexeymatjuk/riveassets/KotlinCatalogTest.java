@@ -28,8 +28,7 @@ public class KotlinCatalogTest {
                     "workStart":0,"workEnd":48,"duration":2}],
                   "stateMachines":[{"name":"Launch"}]}],
                 "viewModels":[{"name":"Controls","properties":[{"name":"target","type":"ViewModelPropertyNumber"}]}]
-              },
-              "includesMetadata":true
+              }
             }]
             """);
         var source = KotlinCatalog.render("test.assets", catalog);
@@ -39,7 +38,7 @@ public class KotlinCatalogTest {
         assertFalse(source.contains("RiveSelection"));
         assertFalse(source.contains("RivePhase"));
         assertFalse(source.contains("val selection:"));
-        assertTrue(source.contains("val includesMetadata: Boolean"));
+        assertFalse(source.contains("includesMetadata"));
         assertTrue(source.contains("RiveStateMachine(\"Launch\")"));
         assertTrue(source.contains("RiveProperty(\"target\", \"ViewModelPropertyNumber\")"));
         assertFalse(source.contains("RiveNumericRoute"));
@@ -63,8 +62,7 @@ public class KotlinCatalogTest {
                   {"name":"Details","properties":[],"instances":[],"isGlobal":true}
                 ],
                 "enums":[{"name":"Appearance","cases":["Light","Dark $mode"]}]
-              },
-              "includesMetadata":true
+              }
             }]
             """);
         var source = KotlinCatalog.render("test.assets", catalog);
@@ -80,7 +78,6 @@ public class KotlinCatalogTest {
         assertTrue(source.contains("RiveArtboard(\"Panel\", 320.0, 540.0, null, emptyList(), listOf(RiveStateMachine(\"Main\")))"));
         assertTrue(source.contains("RiveAsset(\"sample\", \"sample\""));
         assertTrue(source.contains("object Main : RivePath"));
-        assertTrue(source.contains(", false)"));
         assertFalse(source.contains("RiveTimeline(\""));
     }
 
@@ -103,19 +100,20 @@ public class KotlinCatalogTest {
         }
     }
 
-    @Test public void oldPayloadShapeAndMissingIncludesMetadataAreRejected() {
+    @Test public void oldPayloadShapeAndMissingMetadataAreRejected() {
         var asset = coreAsset();
         asset.put("selection", Map.of("artboardIndex", 0));
         assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset)));
         asset.remove("selection");
-        asset.remove("includesMetadata");
+        var metadata = asset.remove("metadata");
         assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset)));
-        asset.put("includesMetadata", "true");
+        asset.put("metadata", metadata);
+        asset.put("includesMetadata", true);
         assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset)));
     }
 
     private static java.util.HashMap<String,Object> coreAsset() {
-        return new java.util.HashMap<>(Map.of("resource", "sample", "identifier", "sample", "includesMetadata", false,
+        return new java.util.HashMap<>(Map.of("resource", "sample", "identifier", "sample",
             "metadata", Map.of("majorVersion", 7, "minorVersion", 4,
                 "artboards", List.of(Map.of("name", "Panel", "width", 320, "height", 540,
                     "timelines", List.of(), "stateMachines", List.of(Map.of("name", "Main")))),
@@ -125,7 +123,7 @@ public class KotlinCatalogTest {
     @Test public void splitsLongListsAndPreservesEntries() {
         var assets = new ArrayList<Map<String,Object>>();
         for (int i=0; i<60; i++) assets.add(Map.of(
-            "identifier", "example"+i, "resource", "file"+i, "includesMetadata", false,
+            "identifier", "example"+i, "resource", "file"+i,
             "metadata", Map.of("majorVersion",7,"minorVersion",4,
                 "artboards", List.of(Map.of("name", "Panel", "width", 320, "height", 540,
                     "timelines", List.of(), "stateMachines", List.of())),

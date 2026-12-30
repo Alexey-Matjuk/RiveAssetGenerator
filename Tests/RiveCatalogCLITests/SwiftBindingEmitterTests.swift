@@ -46,7 +46,7 @@ struct SwiftBindingEmitterTests {
         """
         let metadata = try JSONDecoder().decode(RiveFileMetadata.self, from: Data(json.utf8))
         func entry(_ name: String) -> RiveCatalogEntry {
-            .init(resource: name, identifier: name, metadata: metadata, includesMetadata: true)
+            .init(resource: name, identifier: name, metadata: metadata)
         }
         let source = SwiftEmitter.emit([entry("chest"), entry("other")], bundleMode: .module)
         #expect(source == SwiftEmitter.emit([entry("chest"), entry("other")], bundleMode: .module))

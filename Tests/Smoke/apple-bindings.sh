@@ -25,7 +25,6 @@ test -d "$sdk/ios-arm64_x86_64-simulator/RiveRuntime.framework"
 test -d "$sdk/macos-arm64_x86_64/RiveRuntime.framework"
 
 cd "$fixture"
-printf '{"includeMetadata":true}\n' > RiveCatalog.json
 # Derive a test-only fixture where two artboards in one file have different
 # authored primary models. Keep the metadata fixture's original shape intact.
 python3 - "$repo/gradle-plugin/smoke/fixture.py" <<'PYTHON'
@@ -44,7 +43,7 @@ path.write_bytes(data.replace(old, new))
 PYTHON
 cp chest.riv second.riv
 python3 "$repo/gradle-plugin/smoke/fixture.py" unbound.riv
-"$cli" --format swift --config RiveCatalog.json --output Generated.swift chest.riv second.riv unbound.riv
+"$cli" --format swift --output Generated.swift chest.riv second.riv unbound.riv
 
 # Compile the native SDK integration at its existing iOS 14 floor, then
 # compile a second application module using the public iOS 17 observation API.
@@ -194,7 +193,7 @@ cp chest.riv Package/Sources/ChestAssets/chest.riv
 python3 "$repo/gradle-plugin/smoke/fixture.py" Package/Sources/OtherAssets/chest.riv 401
 cp chest.riv Package/Sources/Host/chest.riv
 for module in ChestAssets OtherAssets; do
-    "$cli" --format swift --swift-bundle module --config RiveCatalog.json \
+    "$cli" --format swift --swift-bundle module \
         --output "Package/Sources/$module/Generated.swift" "Package/Sources/$module/chest.riv"
     cat > "Package/Sources/$module/BundleProbe.swift" <<'SWIFT'
 import Foundation

@@ -76,22 +76,17 @@ precondition(defaultSize.width == 320 && defaultSize.height == 540)
 precondition(otherSize.width == 640 && otherSize.height == 360)
 precondition(otherMachineSize.width == otherSize.width && otherMachineSize.height == otherSize.height)
 let metadata = RiveAsset.copied.metadata
-if metadata.includesMetadata {
-    precondition(metadata.artboards[0].viewModelIndex == 0)
-    precondition(metadata.viewModels.map(\.name) == ["Chest", "Details", "Theme"])
-    let model = metadata.viewModels[0]
-    precondition(model.instances.map(\.name) == ["Closed", "Open"])
-    precondition(model.instances.map(\.index) == [0, 1])
-    precondition(model.instances.map(\.isDefault) == [true, false])
-    precondition(model.properties.map(\.name) == ["Progress", "Child", "Mode"])
-    precondition(model.properties[1].viewModelIndex == 1 && model.properties[2].enumIndex == 1)
-    precondition(metadata.viewModels[1].instances.isEmpty && metadata.viewModels[2].isGlobal)
-    precondition(metadata.enums[1].cases == ["Light", "Dark"])
-    print("SwiftPM binding metadata: PASS")
-} else {
-    precondition(metadata.artboards[0].viewModelIndex == nil && metadata.viewModels.isEmpty && metadata.enums.isEmpty)
-    print("SwiftPM core metadata: PASS")
-}
+precondition(metadata.artboards[0].viewModelIndex == 0)
+precondition(metadata.viewModels.map(\.name) == ["Chest", "Details", "Theme"])
+let model = metadata.viewModels[0]
+precondition(model.instances.map(\.name) == ["Closed", "Open"])
+precondition(model.instances.map(\.index) == [0, 1])
+precondition(model.instances.map(\.isDefault) == [true, false])
+precondition(model.properties.map(\.name) == ["Progress", "Child", "Mode"])
+precondition(model.properties[1].viewModelIndex == 1 && model.properties[2].enumIndex == 1)
+precondition(metadata.viewModels[1].instances.isEmpty && metadata.viewModels[2].isGlobal)
+precondition(metadata.enums[1].cases == ["Light", "Dark"])
+print("SwiftPM binding metadata: PASS")
 let folder = Bundle.module.resourceURL!
 let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)!
 let packaged = files.compactMap { item -> String? in
@@ -111,11 +106,7 @@ make_rive() { python3 "$repo/gradle-plugin/smoke/fixture.py" "$@"; }
 make_rive Sources/Probe/Copied/nested/copied.riv --bindings
 make_rive Sources/Probe/Processed/nested/processed.riv
 make_rive Sources/OtherTarget/other.riv
-printf '{"includeMetadata":false}\n' >RiveCatalog.json
-swift build "$@"
-swift run "$@" --skip-build Probe | tee core-metadata.log
-grep -F 'SwiftPM core metadata: PASS' core-metadata.log
-printf '{"includeMetadata":true}\n' >RiveCatalog.json
+# No configuration file is needed for the complete metadata inventory.
 swift build "$@"
 swift run "$@" --skip-build Probe | tee binding-metadata.log
 grep -F 'SwiftPM binding metadata: PASS' binding-metadata.log
@@ -140,3 +131,11 @@ rm Sources/Probe/Copied/nested/added.riv
 swift build "$@"
 ! grep -F 'case `added`' "$source"
 echo "SwiftPM target resources: PASS"
+
+# The obsolete key must fail the real plugin build, not silently fall back.
+printf '{"includeMetadata":false}\n' >RiveCatalog.json
+if swift build "$@" >obsolete-config.log 2>&1; then
+    cat obsolete-config.log
+    echo "Expected removed includeMetadata key to fail" >&2; exit 1
+fi
+grep -F 'includeMetadata was removed; remove it' obsolete-config.log

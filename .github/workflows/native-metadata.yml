@@ -241,7 +241,7 @@ jobs:
           test "$bytes" -gt 0; test "$bytes" -le $((128 * 1024 * 1024))
           echo "$HOST executable: $bytes bytes"
           python3 gradle-plugin/smoke/fixture.py host-stage/sample.riv
-          printf '{"includeMetadata":true}\n' > host-stage/RiveCatalog.json
+          printf '{}\n' > host-stage/RiveCatalog.json
           if [ "$HOST" = linux-x86_64 ]; then
             docker run --rm --network none -v "$PWD/host-stage:/smoke" ubuntu:24.04 \
               /smoke/rive-catalog --format json --config /smoke/RiveCatalog.json --output /smoke/catalog.json /smoke/sample.riv
@@ -254,7 +254,7 @@ jobs:
           from zipfile import ZipFile, ZIP_DEFLATED
           import os
           output = json.loads(Path("host-stage/catalog.json").read_text())
-          assert len(output) == 1 and output[0]["resource"] == "sample" and output[0]["includesMetadata"]
+          assert len(output) == 1 and output[0]["resource"] == "sample" and set(output[0]) == {"resource", "identifier", "metadata"}
           boards = output[0]["metadata"]["artboards"]
           assert len(boards) == 2 and boards[0]["width"] == 320
           assert boards[0]["timelines"][0]["duration"] == 2

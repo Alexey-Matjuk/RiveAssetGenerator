@@ -148,9 +148,6 @@ struct MetadataTests {
         #expect(metadata.enums[1].cases == ["Light", "Dark"])
         let encoded = try JSONEncoder().encode(metadata)
         #expect(try JSONDecoder().decode(RiveFileMetadata.self, from: encoded) == metadata)
-        let core = metadata.coreOnly()
-        #expect(core.viewModels.isEmpty && core.enums.isEmpty && core.artboards[0].viewModelIndex == nil)
-        #expect(core.artboards[0].stateMachines.map(\.name) == ["Main"])
     }
 
     @Test func oldCatalogJSONStillDecodesWithoutBindingFields() throws {
@@ -217,9 +214,21 @@ struct MetadataTests {
                 try decoder.decode(RiveCatalogConfiguration.self, from: Data(json.utf8))
             }
         }
-        for json in [#"{"aliases":null}"#, #"{"includeMetadata":null}"#] {
+        for json in [#"{"aliases":null}"#] {
             #expect(throws: DecodingError.self) {
                 try decoder.decode(RiveCatalogConfiguration.self, from: Data(json.utf8))
+            }
+        }
+    }
+
+    @Test func obsoleteIncludeMetadataKeyIsRejectedRegardlessOfValue() throws {
+        for value in ["true", "false", "null"] {
+            let data = Data("{\"includeMetadata\":\(value)}".utf8)
+            do {
+                _ = try JSONDecoder().decode(RiveCatalogConfiguration.self, from: data)
+                Issue.record("Removed key accepted")
+            } catch let error as RiveMetadataError {
+                #expect(error.message.contains("includeMetadata was removed; remove it"))
             }
         }
     }
@@ -232,7 +241,7 @@ struct MetadataTests {
         #expect(aliases == .init(aliases: ["panel": "welcome"]))
     }
 
-    @Test func simpleConfigurationEmitsCoreAndOptInMetadata() throws {
+    @Test func metadataIsAlwaysIncludedWithOrWithoutConfiguration() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -247,18 +256,17 @@ struct MetadataTests {
         }
         let builder = try RiveCatalogBuilder()
         let decoder = JSONDecoder()
-        let core = try builder.build(files: files)
-        #expect(core[0].metadata.artboards[0].name == "Panel")
-        #expect(core[0].metadata.artboards[0].width == 10)
-        #expect(core[0].metadata.artboards[0].stateMachines.map(\.name) == ["Main"])
-        #expect(core[0].metadata.artboards[0].timelines.isEmpty)
-        #expect(core[0].metadata.artboards[0].viewModelIndex == nil)
-        #expect(core[0].metadata.viewModels.isEmpty)
-        let coreJSON = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(core)) as? [[String: Any]])
-        #expect(coreJSON[0]["includesMetadata"] as? Bool == false)
+        let defaults = try builder.build(files: files)
+        #expect(defaults[0].metadata.artboards[0].name == "Panel")
+        #expect(defaults[0].metadata.artboards[0].width == 10)
+        #expect(defaults[0].metadata.artboards[0].stateMachines.map(\.name) == ["Main"])
+        #expect(defaults[0].metadata.artboards[0].timelines.first?.duration == 2)
+        #expect(defaults[0].metadata.artboards[0].viewModelIndex == 0)
+        #expect(defaults[0].metadata.viewModels[0].properties[0].type == "ViewModelPropertyNumber")
+        let defaultsJSON = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(defaults)) as? [[String: Any]])
 
         let custom = try decoder.decode(RiveCatalogConfiguration.self,
-            from: Data(#"{"aliases":{"opening_panel":"welcomePanel"},"includeMetadata":true}"#.utf8))
+            from: Data(#"{"aliases":{"opening_panel":"welcomePanel"}}"#.utf8))
         let full = try builder.build(files: files, configuration: custom)
         #expect(full[0].identifier == "welcomePanel")
         #expect(full[1].identifier == "welcomePanel_2")
@@ -267,14 +275,13 @@ struct MetadataTests {
         #expect(full[0].metadata.viewModels[0].properties[0].type == "ViewModelPropertyNumber")
         let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(custom)) as? [String: Any])
         #expect(json["aliases"] as? [String: String] == ["opening_panel": "welcomePanel"])
-        #expect(json["includeMetadata"] as? Bool == true)
 
-        #expect(Set(json.keys) == ["aliases", "includeMetadata"])
-        #expect(Set(coreJSON[0].keys) == ["resource", "identifier", "metadata", "includesMetadata"])
-        #expect(full.allSatisfy { $0.includesMetadata })
+        #expect(Set(json.keys) == ["aliases"])
+        #expect(Set(defaultsJSON[0].keys) == ["resource", "identifier", "metadata"])
+        #expect(full.map(\.metadata) == defaults.map(\.metadata))
         let aliasOnly = try builder.build(files: files, configuration: .init(aliases: ["opening_panel": "customPanel"]))
         #expect(aliasOnly[0].identifier == "customPanel")
-        #expect(aliasOnly.allSatisfy { !$0.includesMetadata && $0.metadata.artboards[0].timelines.isEmpty })
+        #expect(aliasOnly.map(\.metadata) == defaults.map(\.metadata))
     }
 
     @Test func aliasesRejectDuplicateMissingAndReservedNames() throws {

@@ -91,12 +91,11 @@ See [advanced usage](docs/advanced.md) to select a specific artboard or state ma
 
 ## Configuration
 
-The build tools discover Rive files from the target’s declared resources. An optional `RiveCatalog.json` controls aliases and extended metadata:
+The build tools discover Rive files from the target’s declared resources. An optional `RiveCatalog.json` controls aliases; metadata is always collected:
 
 ```json
 {
-  "aliases": { "opening_panel": "welcomePanel" },
-  "includeMetadata": true
+  "aliases": { "opening_panel": "welcomePanel" }
 }
 ```
 

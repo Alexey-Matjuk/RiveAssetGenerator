@@ -31,7 +31,7 @@ Android Studio can also use source mode: set `riveExampleUseSource=true` and `ri
 4. Reset to 3. The animation and native UI both follow the new state.
 5. Choose **Show independent playback** and tap its stars. This second view uses the same worker but holds its own Compose state, initially 2. Tapping its stars must update only its own rating label; the first view's rating must not change.
 
-The generated metadata is enabled in `app/RiveCatalog.json`. The interesting example is in [MainActivity.kt](app/src/main/kotlin/example/riveassets/demo/MainActivity.kt). There is no manually-created ViewModelInstance or session wiring in that file. The official sample has one unnamed authored default preset, so its typed view model selection does not specify a named instance.
+Complete metadata is generated automatically; no configuration file is required. The interesting example is in [MainActivity.kt](app/src/main/kotlin/example/riveassets/demo/MainActivity.kt). There is no manually-created ViewModelInstance or session wiring in that file. The official sample has one unnamed authored default preset, so its typed view model selection does not specify a named instance.
 
 ## Sample asset
 

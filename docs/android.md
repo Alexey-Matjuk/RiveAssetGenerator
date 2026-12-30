@@ -47,7 +47,7 @@ Discovery follows the target's declared resources, rather than separate catalog 
 
 Use the ordinary target resource DSL to add or change resource directories. Test sources, arbitrary folders and target-specific KMP resources are not part of the shared catalog. Android uses native raw resources/assets only, not Java classpath resources; standard discovery is the same whether or not the Compose adapter is enabled. The source API is not an enumeration of the final merged/processed bundle.
 
-An optional module-root `RiveCatalog.json` contains only `aliases` and `includeMetadata` (off by default). The `generateRiveCatalog` task runs automatically before Kotlin compilation and tracks the resource, config and CLI inputs. You can select a different config file with `riveAssets.configFile`, but resource paths always come from the target.
+An optional module-root `RiveCatalog.json` contains only `aliases`. Full metadata is always generated. The `generateRiveCatalog` task runs automatically before Kotlin compilation and tracks the resource, config and CLI inputs. You can select a different config file with `riveAssets.configFile`, but resource paths always come from the target.
 
 See [catalog configuration](configuration.md).
 
@@ -59,7 +59,7 @@ import com.example.generated.RiveAssets
 val asset = RiveAssets.asset_myAnimation
 val board = asset.metadata.artboards.first()
 val resourceName = asset.resource
-// With includeMetadata: true:
+// Metadata inventory:
 val duration = board.timelines.first().duration
 ```
 
