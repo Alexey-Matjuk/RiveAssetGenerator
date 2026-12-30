@@ -150,6 +150,43 @@ import rive.generated.viewModel
         .bind(ChestProperties::progress, to = progress, initialSource = RiveBindingInitialSource.Rive), worker)
 }
 KTS
+cat > src/main/kotlin/PresentationConsumer.kt <<'KTS'
+package sample
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import app.rive.ExperimentalRiveFocus
+import app.rive.ExperimentalRiveSemantics
+import app.rive.RiveFrameRate
+import app.rive.RiveFocusMode
+import app.rive.RiveSemanticsMode
+import app.rive.RivePointerInputMode
+import app.rive.rememberRiveWorker
+import rive.generated.*
+import rive.generated.RiveAssets.Chest.BindingSchemas.ChestViewModels
+import rive.generated.RiveAssets.Chest.BindingSchemas.ChestProperties
+@OptIn(ExperimentalRiveFocus::class, ExperimentalRiveSemantics::class)
+@Composable fun PresentationPaths() {
+    val worker = rememberRiveWorker()
+    val progress = remember { mutableFloatStateOf(0.5f) }
+    val scene = RiveAssets.Chest.Panel.Main
+    CompositionLocalProvider(
+        LocalRivePaused provides true,
+        LocalRiveFrameRate provides RiveFrameRate.Capped(24f),
+        LocalRiveRespectReducedMotion provides true
+    ) {
+        RiveAssetView(scene)
+        RiveAssetView(scene.viewModel(ChestViewModels::chest).bind(ChestProperties::progress, to=progress),
+            worker=worker, playing=true, frameRate=RiveFrameRate.Unbounded, respectReducedMotion=false,
+            backgroundColor=0xff000000.toInt(), semantics=RiveSemanticsMode.Automatic,
+            focus=RiveFocusMode.Automatic, pointerInputMode=RivePointerInputMode.Observe,
+            modifier=Modifier)
+        Rive(scene, worker, frameRate=RiveFrameRate.Capped(30f))
+    }
+}
+KTS
 mkdir -p src/test/kotlin
 cat > src/test/kotlin/BindingSyncTest.kt <<'KTS'
 package sample
@@ -327,6 +364,48 @@ class SharedWorkerPoolTest {
     }
 }
 KTS
+cat > src/test/kotlin/PresentationTest.kt <<'KTS'
+package sample
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.constrainHeight
+import org.junit.Assert.*
+import org.junit.Test
+import rive.generated.RiveSize
+import rive.generated.naturalRiveConstraints
+import rive.generated.resolveRivePlaying
+
+class PresentationTest {
+    @Test fun localPlaybackOverridesInheritedPauseButNotOptedInReducedMotion() {
+        assertTrue(resolveRivePlaying(null, false, false, true))
+        assertFalse(resolveRivePlaying(null, true, false, false))
+        assertTrue(resolveRivePlaying(true, true, false, true))
+        assertFalse(resolveRivePlaying(false, false, false, false))
+        assertFalse(resolveRivePlaying(true, true, true, true))
+        assertFalse(resolveRivePlaying(null, false, true, true))
+        assertTrue(resolveRivePlaying(true, true, true, false))
+    }
+
+    @Test fun naturalDimensionsRespectDensityExplicitSizeAndScrollingConstraints() {
+        val natural = RiveSize(400.0, 200.0)
+        assertEquals(Constraints.fixed(400, 200), naturalRiveConstraints(natural, Density(1f), Constraints()))
+        assertEquals(Constraints.fixed(800, 400), naturalRiveConstraints(natural, Density(2f), Constraints()))
+        assertEquals(Constraints.fixed(175, 95), naturalRiveConstraints(natural, Density(1f), Constraints.fixed(175, 95)))
+        // Vertical scroll leaves height unbounded; horizontal scroll leaves width unbounded.
+        assertEquals(Constraints.fixed(300, 200), naturalRiveConstraints(natural, Density(1f), Constraints(maxWidth=300)))
+        assertEquals(Constraints.fixed(400, 120), naturalRiveConstraints(natural, Density(1f), Constraints(maxHeight=120)))
+        val parent = Constraints(minWidth=100, maxWidth=300, minHeight=40)
+        assertEquals(parent, naturalRiveConstraints(RiveSize(0.0, 200.0), Density(1f), parent))
+        assertEquals(parent, naturalRiveConstraints(RiveSize(Double.NaN, 200.0), Density(1f), parent))
+        val huge = naturalRiveConstraints(RiveSize(1e9, 1e9), Density(1f), parent)
+        assertEquals(huge.minWidth, parent.constrainWidth(huge.minWidth))
+        assertEquals(huge.minHeight, parent.constrainHeight(huge.minHeight))
+        assertEquals(huge.minWidth, huge.maxWidth)
+        assertEquals(huge.minHeight, huge.maxHeight)
+    }
+}
+KTS
 run() { "${GRADLE:-gradle}" --configuration-cache --console=plain "$@"; }
 fail() {
     logfile="$1"; reason="$2"; shift 2
@@ -350,6 +429,9 @@ print("Unified catalog identity: PASS")
 workers = ElementTree.parse(Path("build/test-results/testDebugUnitTest/TEST-sample.SharedWorkerPoolTest.xml")).getroot()
 assert workers.get("tests") == "2" and workers.get("failures") == "0" and workers.get("errors") == "0" and workers.get("skipped") == "0"
 print("Shared worker lifecycle: 2/2 passed")
+presentation = ElementTree.parse(Path("build/test-results/testDebugUnitTest/TEST-sample.PresentationTest.xml")).getroot()
+assert presentation.get("tests") == "2" and presentation.get("failures") == "0" and presentation.get("errors") == "0" and presentation.get("skipped") == "0"
+print("Presentation and authored constraints: 2/2 passed")
 PYTEST
 grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"
 grep -F 'AndroidRiveSource.Asset("characters/asset_panel.riv")' "$generated"
@@ -406,7 +488,7 @@ ln -s "$work/custom-res/raw/opening_panel.riv" src/debug/res/raw/opening_panel.r
 fail symlink.log 'Android Rive catalog cannot prove packaged resource ownership through a symbolic link' "$@" generateRiveCatalog
 rm src/debug/res/raw/opening_panel.riv
 # Removing bindable resources leaves ordinary playback paths unchanged.
-rm src/main/kotlin/BoundConsumer.kt src/test/kotlin/BindingSyncTest.kt src/test/kotlin/CatalogIdentityTest.kt src/test/kotlin/SharedWorkerPoolTest.kt custom-res/raw/chest.riv custom-assets/characters/chest_other.riv
+rm src/main/kotlin/BoundConsumer.kt src/main/kotlin/PresentationConsumer.kt src/test/kotlin/BindingSyncTest.kt src/test/kotlin/CatalogIdentityTest.kt src/test/kotlin/SharedWorkerPoolTest.kt src/test/kotlin/PresentationTest.kt custom-res/raw/chest.riv custom-assets/characters/chest_other.riv
 echo '{"aliases":{"asset_panel":"assetAlias"}}' > RiveCatalog.json
 run "$@" compileDebugKotlin | tee render-only.log
 grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"

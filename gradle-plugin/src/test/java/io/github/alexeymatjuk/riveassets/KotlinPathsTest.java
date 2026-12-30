@@ -135,7 +135,7 @@ public class KotlinPathsTest {
         assertTrue(source.contains("catch (cancelled: CancellationException)"));
         assertTrue(source.contains("throw cancelled"));
         assertTrue(source.contains("error(loaded.throwable)"));
-        assertTrue(source.contains("playing = playing"));
+        assertTrue(source.contains("playing = presentation.playing"));
         assertFalse(source.contains("getIdentifier"));
         assertFalse(source.contains("withFrameNanos"));
     }
@@ -210,6 +210,34 @@ public class KotlinPathsTest {
         assertTrue(source.contains("key(supplied) { content(supplied) }"));
         assertTrue(source.contains("onDispose { lease?.close() }"));
         assertFalse(source.contains(".withLifecycle("));
+    }
+
+    @Test public void presentationUsesNativeDefaultsAndNeverChangesLoadedResourceIdentity() {
+        var source = AndroidComposeCatalog.render("sample.generated");
+        assertEquals(2, occurrences(source, "frameRate: RiveFrameRate = RiveFrameRate.Unbounded"));
+        assertEquals(2, occurrences(source, "frameRate: RiveFrameRate? = null"));
+        assertEquals(2, occurrences(source, "respectReducedMotion: Boolean? = null"));
+        assertTrue(source.contains("val LocalRiveFrameRate = compositionLocalOf<RiveFrameRate> { RiveFrameRate.Unbounded }"));
+        assertTrue(source.contains("val LocalRivePaused = compositionLocalOf { false }"));
+        assertTrue(source.contains("val LocalRiveRespectReducedMotion = compositionLocalOf { false }"));
+        assertTrue(source.contains("frameRate ?: LocalRiveFrameRate.current"));
+        assertTrue(source.contains("respectReducedMotion ?: LocalRiveRespectReducedMotion.current"));
+        assertTrue(source.contains("RiveAssetContainer(configuration.path.size, modifier)"));
+        assertTrue(source.contains("Settings.Global.ANIMATOR_DURATION_SCALE"));
+        assertTrue(source.contains("if (!respect) return false"));
+        assertTrue(source.contains("resolver.unregisterContentObserver(observer)"));
+        assertTrue(source.contains("lifecycle.removeObserver(lifecycleObserver)"));
+        assertTrue(source.contains("if (event == Lifecycle.Event.ON_RESUME) refresh()"));
+        assertTrue(source.contains("frameRate = presentation.frameRate"));
+        assertTrue(source.contains("backgroundColor = presentation.backgroundColor"));
+        assertTrue(source.contains("pointerInputMode = presentation.pointerInputMode"));
+        assertTrue(source.contains("semantics = presentation.semantics, focus = presentation.focus"));
+        assertTrue(source.contains("key(configuration.path, configuration.source, resolved)"));
+        assertTrue(source.contains("rememberRiveFile(source, worker)"));
+        assertTrue(source.contains("rememberViewModelInstanceResult(file, configuration.source)"));
+        assertFalse(source.contains("key(presentation"));
+        assertFalse(source.contains("LocalRiveWorker"));
+        assertFalse(source.contains("LocalRiveFit"));
     }
 
     @SafeVarargs
