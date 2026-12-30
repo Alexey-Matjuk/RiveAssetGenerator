@@ -141,6 +141,7 @@ enum SwiftBindingEmitter {
                 let name = SwiftEmitter.literal(symbol.raw)
                 let output: (type: String, expression: String)?
                 switch property.type {
+                case "ViewModelPropertyTrigger": output = ("RiveTriggerKey", ".trigger(path(\(name)))")
                 case "ViewModelPropertyNumber": output = ("RivePropertyKey<Float>", ".number(path(\(name)))")
                 case "ViewModelPropertyString": output = ("RivePropertyKey<String>", ".string(path(\(name)))")
                 case "ViewModelPropertyBoolean": output = ("RivePropertyKey<Bool>", ".boolean(path(\(name)))")
@@ -153,7 +154,7 @@ enum SwiftBindingEmitter {
                     if let mi = property.viewModelIndex, file.viewModels.indices.contains(mi) {
                         output = ("Model\(mi)Properties", ".init(pathPrefix: path(\(name)) + \"/\")")
                     } else { output = nil }
-                default: output = nil // Event/non-scalar properties use native SDK, not two-way value state.
+                default: output = nil // Unsupported non-scalar properties use the native SDK.
                 }
                 guard let output else { continue }
                 lines += unavailable(symbol, indent: "            ", kind: "property path")

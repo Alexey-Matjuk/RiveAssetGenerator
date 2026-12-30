@@ -34,12 +34,18 @@ script = sys.argv[1]
 sys.argv = [script, "chest.riv", "--bindings"]
 functions = runpy.run_path(script)
 artboard = functions["artboard"]
+row = functions["row"]; string = functions["string"]
 path = Path("chest.riv")
 data = path.read_bytes()
 old = artboard("Other", 640, 360)
 new = artboard("Other", 640, 360, model=1)
 assert data.count(old) == 1
-path.write_bytes(data.replace(old, new))
+data = data.replace(old, new)
+for kind, property_name, trigger_name in [(431, "Progress", "Button Pressed"), (443, "Label", "Child Fired")]:
+    property_row = row(kind, [(557, string(property_name))])
+    assert data.count(property_row) == 1
+    data = data.replace(property_row, property_row + row(502, [(557, string(trigger_name))]))
+path.write_bytes(data)
 PYTHON
 cp chest.riv second.riv
 python3 "$repo/gradle-plugin/smoke/fixture.py" unbound.riv
@@ -74,6 +80,8 @@ import UIKit
     _ = try await Rive(.chest.panel.main, worker: worker)
     _ = try await File(source: .local(.chest), worker: worker)
     _ = RiveAssetView(.chest.panel.main)
+    _ = RiveAssetView(RiveAssets.chest.panel.main.viewModel(\.chest, instance: \.closed)
+        .onTrigger(\.buttonPressed) {}.onTrigger(\.child.childFired) {})
     _ = RiveAssetView(.chest.panel.main, worker: .shared)
     _ = RiveAssetView(.chest.panel.main, worker: .custom(worker))
     _ = RiveAssetView(.chest.panel.main, worker: .custom { try await Worker() })
@@ -109,7 +117,9 @@ struct Demo: View {
                     .viewModel(\.chest, instance: \.closed)
                     .bind(\.progress, to: $progress)
                     .bind(\.child.label, to: Binding.constant("Label"))
-                    .bind(\.mode, to: Binding.constant(.dark)),
+                    .bind(\.mode, to: Binding.constant(.dark))
+                    .onTrigger(\.buttonPressed) { print("pressed") }
+                    .onTrigger(\.child.childFired) { print("child") },
                 worker: .custom(worker)
             )
             RiveAssetView(
@@ -240,6 +250,42 @@ if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-file.log 
 fi
 grep -E 'requires that|conform|cannot infer|could not be inferred|no exact matches' wrong-file.log
 
+cat > Incorrect.swift <<'SWIFT'
+import RiveAssetRuntime
+import AssetTypes
+@MainActor func wrongTrigger() {
+    _ = RiveAssets.chest.viewModel(\.chest).onTrigger(\.progress) {}
+}
+SWIFT
+if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-trigger.log 2>&1; then
+    echo "Value property accepted as Trigger"; exit 1
+fi
+grep -E 'cannot convert|no exact matches|cannot infer' wrong-trigger.log
+cat > Incorrect.swift <<'SWIFT'
+import RiveAssetRuntime
+import AssetTypes
+import SwiftUI
+@MainActor func wrongBinding() {
+    _ = RiveAssets.chest.viewModel(\.chest).bind(\.buttonPressed, to: Binding.constant(true))
+}
+SWIFT
+if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > trigger-binding.log 2>&1; then
+    echo "Trigger accepted as a persistent binding"; exit 1
+fi
+grep -E 'cannot convert|no exact matches|cannot infer' trigger-binding.log
+cat > Incorrect.swift <<'SWIFT'
+import RiveAssetRuntime
+import AssetTypes
+@MainActor func wrongOwner() {
+    let key = \RiveAssets.ChestAsset.Model0Properties.buttonPressed
+    _ = RiveAssets.second.viewModel(\.chest).onTrigger(key) {}
+}
+SWIFT
+if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > trigger-owner.log 2>&1; then
+    echo "Trigger from another asset accepted"; exit 1
+fi
+grep -E 'cannot convert|no exact matches|cannot infer' trigger-owner.log
+
 # Run deterministic fake-port synchronization tests using the emitted
 # implementation linked with the real SDK. They need no actual GPU.
 mac_frameworks="$sdk/macos-arm64_x86_64"
@@ -255,6 +301,22 @@ xcrun swiftc -disable-sandbox -swift-version 6 -parse-as-library \
     -module-cache-path "$fixture/modulecache-mac" "$repo"/Sources/RiveAssetRuntime/*.swift \
     "$repo/Tests/Smoke/apple-binding-channel.swift" -o binding-tests
 ./binding-tests
+
+# The pinned open-source Rive runtime fixture exercises an internally authored
+# ViewModel trigger. The native SDK test skips only an explicit absent Metal
+# device; metadata/compile/stream tests above remain mandatory.
+trigger_fixture="${RIVE_APPLE_TRIGGER_FIXTURE:-$repo/Sources/RiveRuntimeC/Runtime/tests/unit_tests/assets/data_binding_test_triggers.riv}"
+if [[ -f "$trigger_fixture" ]]; then
+    xcrun swiftc -disable-sandbox -swift-version 6 -parse-as-library \
+        -target "$(uname -m)-apple-macos14.0" -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
+        -I "$fixture/core-mac" "$fixture/core-mac/core.o" \
+        -F "$mac_frameworks" -framework RiveRuntime -Xlinker -rpath -Xlinker "$mac_frameworks" \
+        -module-cache-path "$fixture/modulecache-mac" "$repo"/Sources/RiveAssetRuntime/*.swift \
+        "$repo/Tests/Smoke/apple-trigger-native.swift" -o native-trigger-tests
+    ./native-trigger-tests "$trigger_fixture"
+else
+    echo "Native trigger fixture unavailable (source Runtime submodule not installed); deterministic trigger tests ran."
+fi
 
 # Two independent SwiftPM resource targets export the same generated symbol
 # and each resolves its own bundle even if the application has a same-named file.

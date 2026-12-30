@@ -28,6 +28,8 @@ import UIKit
     _ = try await Rive(.chest.panel.main, worker: worker)
     _ = try await File(source: .local(.chest), worker: worker)
     _ = RiveAssetView(.chest.panel.main)
+    _ = RiveAssetView(RiveAssets.chest.panel.main.viewModel(\.chest, instance: \.closed)
+        .onTrigger(\.buttonPressed) {})
     _ = RiveAssetView(.chest.panel.main, worker: .shared)
     _ = RiveAssetView(.chest.panel.main, worker: .custom(worker))
     _ = RiveAssetView(.chest.panel.main, worker: .custom { try await Worker() })
@@ -57,7 +59,9 @@ struct BindingView: View {
             RiveAssetView(
                 RiveAssets.chest.panel.main
                     .viewModel(\.chest, instance: \.closed)
-                    .bind(\.progress, to: $progress),
+                    .bind(\.progress, to: $progress)
+                    .onTrigger(\.buttonPressed) {}
+                    .onTrigger(\.child.childFired) {},
                 worker: .custom(worker)
             )
             Text(String(progress))

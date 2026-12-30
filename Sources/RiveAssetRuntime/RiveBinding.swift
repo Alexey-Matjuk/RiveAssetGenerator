@@ -119,6 +119,101 @@ extension RivePropertyKey where Value: RawRepresentable, Value.RawValue == Strin
     }
 }
 
+/// A one-shot ViewModel Trigger event, not a persistent bindable value.
+public struct RiveTriggerKey: Sendable {
+    public let path: String
+
+    public static func trigger(_ path: String) -> Self { .init(path: path) }
+
+    @MainActor
+    func stream(_ instance: RiveRuntime.ViewModelInstance) -> AsyncThrowingStream<Void, Error> {
+        instance.stream(of: RiveRuntime.TriggerProperty(path: path))
+    }
+}
+
+@MainActor
+struct RiveTriggerDescriptor {
+    let key: RiveTriggerKey
+    let callback: @MainActor () -> Void
+}
+
+/// Owns one stream per property path. Replacing a callback does not replace
+/// the stream; removing a path cancels just that subscription.
+@MainActor
+final class RiveTriggerSubscriptions {
+    private var channels: [String: RiveTriggerChannel] = [:]
+
+    func update(_ descriptors: [RiveTriggerDescriptor],
+                stream: @MainActor (RiveTriggerKey) -> AsyncThrowingStream<Void, Error>,
+                isCurrent: @escaping @MainActor () -> Bool,
+                onDiagnostic: @escaping @MainActor (Error) -> Void) {
+        let paths = Set(descriptors.map { $0.key.path })
+        for path in Array(channels.keys) where !paths.contains(path) {
+            channels.removeValue(forKey: path)?.stop()
+        }
+        for descriptor in descriptors {
+            let path = descriptor.key.path
+            let callback: @MainActor () -> Void = {
+                guard isCurrent() else { return }
+                descriptor.callback()
+            }
+            if let existing = channels[path] {
+                existing.replaceCallback(callback)
+            } else {
+                // Creating the native stream enqueues its subscription now,
+                // before asynchronous state machine creation/rendering.
+                let events = stream(descriptor.key)
+                channels[path] = RiveTriggerChannel(events: events, callback: callback,
+                    onDiagnostic: { error in
+                        guard isCurrent() else { return }
+                        onDiagnostic(error)
+                    })
+            }
+        }
+    }
+
+    func stop() {
+        channels.values.forEach { $0.stop() }
+        channels.removeAll()
+    }
+}
+
+@MainActor
+final class RiveTriggerChannel {
+    private var callback: @MainActor () -> Void
+    private var active = true
+    private var task: Task<Void, Never>?
+
+    init(events: AsyncThrowingStream<Void, Error>, callback: @escaping @MainActor () -> Void,
+         onDiagnostic: @escaping @MainActor (Error) -> Void) {
+        self.callback = callback
+        task = Task { @MainActor [weak self] in
+            do {
+                for try await _ in events {
+                    guard let self, self.active, !Task.isCancelled else { return }
+                    // A trigger has no value to compare or seed. Every native
+                    // emission independently invokes the current callback.
+                    self.callback()
+                }
+            } catch is CancellationError {} catch {
+                guard let self, self.active, !Task.isCancelled else { return }
+                onDiagnostic(error)
+            }
+        }
+    }
+
+    func replaceCallback(_ callback: @escaping @MainActor () -> Void) {
+        self.callback = callback
+    }
+
+    func stop() {
+        active = false
+        task?.cancel(); task = nil
+    }
+
+    deinit { task?.cancel() }
+}
+
 enum RiveAssetBindingError: LocalizedError {
     case unknownEnumValue(String, String)
     var errorDescription: String? {
@@ -161,6 +256,7 @@ struct RiveBindingPlan {
     var model: String? = nil
     var preset: RivePresetChoice? = nil
     var bindings: [RiveAnyBinding] = []
+    var triggers: [RiveTriggerDescriptor] = []
 }
 
 public struct RiveBindingConfiguration<Properties> {
@@ -183,6 +279,19 @@ public struct RiveBindingConfiguration<Properties> {
         // Binding one property twice is ambiguous: the last declaration wins.
         copy.plan.bindings.removeAll { $0.identity.path == identity.path }
         copy.plan.bindings.append(binding)
+        return copy
+    }
+
+    /// Observe a typed ViewModel Trigger. The callback runs on the main actor
+    /// for each native emission; there is no initial synthetic value.
+    /// Repeating a path uses the last declared callback.
+    @MainActor
+    public func onTrigger(_ key: KeyPath<Properties, RiveTriggerKey>,
+                          _ callback: @escaping @MainActor () -> Void) -> Self {
+        let property = properties[keyPath: key]
+        var copy = self
+        copy.plan.triggers.removeAll { $0.key.path == property.path }
+        copy.plan.triggers.append(.init(key: property, callback: callback))
         return copy
     }
 
@@ -413,6 +522,7 @@ final class RiveAssetSession {
     private var gate = RiveMountGate()
     private var plan: RiveBindingPlan?
     private var channels: [any RiveBindingChannel] = []
+    private let triggerSubscriptions = RiveTriggerSubscriptions()
     private var loading: Task<Void, Never>?
     private var rive: RiveRuntime.Rive?
     // Retain the exact instance the state machine is rendering.
@@ -434,6 +544,7 @@ final class RiveAssetSession {
         if identity == gate.identity {
             self.plan = plan
             for (channel, descriptor) in zip(channels, plan.bindings) { channel.replaceDestination(descriptor) }
+            if let instance { refreshTriggers(plan.triggers, instance: instance, token: gate.generation) }
             if let rive { rive.fit = fit; rive.backgroundColor = backgroundColor }
             return
         }
@@ -459,6 +570,8 @@ final class RiveAssetSession {
                 } else { vm = nil }
                 guard self?.isCurrent(token) == true else { return }
                 if let vm {
+                    self?.instance = vm
+                    self?.refreshTriggers(self?.plan?.triggers ?? [], instance: vm, token: token)
                     let pending = self?.plan?.bindings ?? []
                     let channels = pending.map { binding in
                         binding.make(vm) { [weak self] error in
@@ -503,12 +616,23 @@ final class RiveAssetSession {
                 self.instance = vm; self.rive = prepared
                 // Initial writes have been submitted before the native view can draw.
                 self.onRive?(prepared)
-            } catch is CancellationError {} catch {
+            } catch {
+                // Invalidation cancels the task and already stops all channels.
+                // A native cancellation error on a still-current mount is a load failure.
                 guard let self, self.isCurrent(token) else { return }
                 self.channels.forEach { $0.stop() }; self.channels.removeAll()
+                self.triggerSubscriptions.stop()
+                self.instance = nil
                 self.onFailure?(error)
             }
         }
+    }
+
+    private func refreshTriggers(_ descriptors: [RiveTriggerDescriptor], instance: RiveRuntime.ViewModelInstance,
+                                 token: Int) {
+        triggerSubscriptions.update(descriptors, stream: { $0.stream(instance) },
+            isCurrent: { [weak self] in self?.isCurrent(token) == true },
+            onDiagnostic: { [weak self] error in self?.onDiagnostic?(error) })
     }
 
     private func isCurrent(_ token: Int) -> Bool { gate.contains(token) && !Task.isCancelled }
@@ -517,6 +641,7 @@ final class RiveAssetSession {
         gate.invalidate()
         loading?.cancel(); loading = nil
         channels.forEach { $0.stop() }; channels.removeAll()
+        triggerSubscriptions.stop()
         instance = nil; rive = nil; plan = nil
     }
 

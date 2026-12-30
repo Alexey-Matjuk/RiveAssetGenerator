@@ -126,3 +126,5 @@ methods return false when the renderer is not yet available.
 UIKit does not inherit SwiftUI environment settings. Its load state and
 callbacks are per-view. Calling `configure` changes the asset or binding
 configuration; it does not change the Worker chosen at initialization.
+
+For one-shot ViewModel Trigger callbacks alongside value bindings, see [Observe ViewModel Triggers](apple-triggers.md).

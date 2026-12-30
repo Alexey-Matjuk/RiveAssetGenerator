@@ -64,6 +64,31 @@ private func eventual(_ description: String, _ test: () -> Bool) async {
     fatalError(description)
 }
 
+@MainActor
+private final class TriggerHarness {
+    var openings: [String: Int] = [:]
+    var terminations: [String: Int] = [:]
+    var events: [String: AsyncThrowingStream<Void, Error>.Continuation] = [:]
+
+    func stream(_ key: RiveTriggerKey) -> AsyncThrowingStream<Void, Error> {
+        openings[key.path, default: 0] += 1
+        let (stream, continuation) = AsyncThrowingStream<Void, Error>.makeStream(of: Void.self)
+        events[key.path] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { @MainActor in self?.terminations[key.path, default: 0] += 1 }
+        }
+        return stream
+    }
+
+    func emit(_ path: String) { events[path]?.yield(()) }
+    func fail(_ path: String, _ error: Error) { events[path]?.finish(throwing: error) }
+}
+
+private struct TestTriggerProperties {
+    var first: RiveTriggerKey { .trigger("First") }
+    var nested: RiveTriggerKey { .trigger("Nested/Click") }
+}
+
 private struct LayoutFixture: RiveAssetFileSelection {
     var selection: RiveSelection {
         .init(resourceName: "layout_fixture",
@@ -199,6 +224,60 @@ enum BindingChannelTest {
                expected: .init(width: 160, height: 100))
         print("Actual SwiftUI authored/resizable layout: PASS")
         #endif
+
+        // Typed trigger subscriptions are edge events, not values. The path
+        // inventory and latest closures are independent of the native mount.
+        let triggerBase = RiveBindingConfiguration(properties: TestTriggerProperties(),
+            plan: RiveBindingPlan(selection: LayoutFixture().selection, model: "Controls", preset: .authoredDefault))
+        var originalEvents = 0, replacementEvents = 0, nestedEvents = 0, triggerErrors = 0
+        let firstTrigger = triggerBase.onTrigger(\.first) { originalEvents += 1 }
+        let latestTrigger = firstTrigger.onTrigger(\.first) { replacementEvents += 1 }
+        let nestedTrigger = latestTrigger.onTrigger(\.nested) { nestedEvents += 1 }
+        precondition(latestTrigger.plan.triggers.count == 1 && nestedTrigger.plan.triggers.count == 2)
+        precondition(triggerBase.plan.mountID() == nestedTrigger.plan.mountID())
+        let triggerHarness = TriggerHarness()
+        let triggerSubscriptions = RiveTriggerSubscriptions()
+        var triggerCurrent = true
+        func updateTriggers(_ configuration: RiveBindingConfiguration<TestTriggerProperties>) {
+            triggerSubscriptions.update(configuration.plan.triggers, stream: triggerHarness.stream,
+                isCurrent: { triggerCurrent }, onDiagnostic: { _ in triggerErrors += 1 })
+        }
+        updateTriggers(firstTrigger)
+        await Task.yield()
+        precondition(originalEvents == 0 && triggerHarness.openings["First"] == 1)
+        triggerHarness.emit("First"); triggerHarness.emit("First")
+        await eventual("two trigger emissions were not delivered") { originalEvents == 2 }
+        updateTriggers(latestTrigger)
+        updateTriggers(nestedTrigger)
+        precondition(triggerHarness.openings == ["First": 1, "Nested/Click": 1])
+        triggerHarness.emit("First"); triggerHarness.emit("Nested/Click")
+        await eventual("latest or nested trigger callback missing") { replacementEvents == 1 && nestedEvents == 1 }
+        precondition(originalEvents == 2)
+        updateTriggers(latestTrigger)
+        await eventual("removed path did not cancel its stream") { triggerHarness.terminations["Nested/Click"] == 1 }
+        triggerHarness.emit("Nested/Click")
+        triggerHarness.emit("First")
+        await eventual("retained trigger did not emit") { replacementEvents == 2 }
+        precondition(nestedEvents == 1 && triggerHarness.openings["First"] == 1)
+        let stale = triggerHarness.events["First"]
+        triggerCurrent = false
+        stale?.yield(())
+        triggerSubscriptions.stop()
+        await eventual("old mount stream did not terminate") { triggerHarness.terminations["First"] == 1 }
+        triggerCurrent = true
+        updateTriggers(latestTrigger)
+        precondition(triggerHarness.openings["First"] == 2)
+        stale?.yield(())
+        triggerHarness.emit("First")
+        await eventual("replacement mount did not emit") { replacementEvents == 3 }
+        triggerHarness.fail("First", TestError.failed)
+        await eventual("trigger stream error not reported") { triggerErrors == 1 }
+        triggerSubscriptions.stop()
+        await eventual("active trigger stream did not terminate") { triggerHarness.terminations["First"] == 2 }
+        triggerHarness.emit("First")
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        precondition(replacementEvents == 3 && triggerErrors == 1)
+        print("Typed trigger subscription lifecycle: PASS")
 
         let first = Storage(0.75)
         let native = Port()
