@@ -32,14 +32,22 @@ to full validation.
 
 | Mode | When | Native hosts |
 | --- | --- | --- |
-| Fast | Only README/docs Markdown or allowlisted publication workflows, signing/publishing scripts and their offline tests | None |
+| Fast | Only root README, example READMEs, docs Markdown, or allowlisted publication workflows, signing/publishing scripts and their offline tests | None |
 | Standard | Generator, Swift/Kotlin, dependencies, build recipes, CI rules, unknown paths or mixed changes | macOS arm64, Linux x86_64 |
 | Full | Manual CI or release artifact preparation | macOS arm64, macOS x86_64, Linux x86_64 |
 
 Every CI run checks documentation links, Python tests and the classifier.
 Fast validation also checks diff whitespace. The final required `CI` job
-verifies that all selected checks succeeded. Release builds always use
-reviewed source and do not reuse compiler caches.
+verifies that all selected checks succeeded. Canceled or incomplete required
+jobs do not count as a passing result; the gate distinguishes them from a
+failed validation. Release builds always use reviewed source and do not
+reuse compiler caches.
+
+The pinned Swift toolchain setup validates the exact requested version.
+A verified transient Swift download failure can retry setup once; the
+pinned setup action checksum and Linux signing-key validation still apply.
+This infrastructure retry does not repeat compilation or tests, and never
+accepts checksum/signature mismatches or other non-transfer errors.
 
 CI uses the native SwiftPM backend for cached compilation (the default backend
 does not honor the compiler wrapper), but tests consumer resources with the
@@ -73,9 +81,17 @@ Each smoke test creates a disposable consumer with synthetic .riv fixtures.
 | --- | --- |
 | [SwiftPM resources](../Tests/Smoke/swiftpm-resources.sh) | Declared resources, generated source and incremental builds; CI uses the freshly built executable, manual validation also tests the source dependency |
 | [SwiftPM binary](../Tests/Smoke/swiftpm-binary.sh) | A consuming app compiles and runs against the staged or released binary plugin |
+| [Apple bindings](../Tests/Smoke/apple-bindings.sh) | Shared runtime, generated typed bindings, and actual pinned SDK compatibility across its supported platform slices |
+| [iOS example](../Tests/Smoke/ios-example.sh) | One app/test build; separate actual simulator cases for rating binding and layout, with failure result bundle |
 | [Gradle JVM](../gradle-plugin/smoke/run.sh) | Maven plugin resolution, generated Kotlin API, configuration cache and resource changes |
 | [Gradle KMP](../gradle-plugin/smoke/kmp.sh) | Shared resource discovery and compiled multiplatform catalog |
 | [Android](../gradle-plugin/smoke/android.sh) | Native raw/asset ownership, Compose compilation and APK packaging (no device rendering) |
+
+The iOS example builds for testing once and runs the UI cases without
+rebuilding. A failure retains the XCTest result bundle (including
+diagnostic screenshots when available) as a CI artifact for seven days.
+Only the SDK's explicit missing-Metal-device condition may skip a
+render-dependent test; deterministic layout checks do not need Metal.
 
 ## Release
 

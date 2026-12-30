@@ -37,8 +37,11 @@ riveAssets {
 
 ### Published libraries
 
-The plugin resolves libraries with exactly its own version. No handwritten
-runtime boilerplate or per-catalog generated implementation is needed:
+The plugin declares libraries at its own version using ordinary Gradle
+dependency resolution. Use the same release for the plugin, CLI and compiled
+libraries; other explicit dependency constraints can affect Gradle's resolved
+version. No handwritten runtime boilerplate or per-catalog generated
+implementation is needed:
 
 | Artifact (group `io.github.alexey-matjuk`) | Purpose |
 | --- | --- |
@@ -53,6 +56,22 @@ from `io.github.alexeymatjuk.riveassets.core` and, with Compose enabled,
 `io.github.alexeymatjuk.riveassets.runtime`. This is a 0.2 migration from the
 prior catalog-package-local runtime declarations. Independent catalogs can
 share the same runtime and core types without class duplication.
+
+## Migrate from 0.1.x
+
+Use the same `RiveAssets` path for metadata and playback. For example,
+replace `RiveAssets.asset_openingPanel.metadata` with
+`RiveAssets.OpeningPanel.metadata`; `entries` contains the same asset
+singletons, not duplicated inventory objects. The asset-specific generated
+package still contains `RiveAssets` and its nested schemas. Move common
+type imports to `io.github.alexeymatjuk.riveassets.core` and view, binding,
+and playback imports to `io.github.alexeymatjuk.riveassets.runtime`.
+
+Remove `includeMetadata` from any configuration file; complete metadata
+is now unconditional. Keep `androidCompose.set(true)` only for modules
+using Compose playback. The plugin resolves version-matched core/runtime
+libraries and the runtime's Rive SDK; do not depend on generated copies
+of the shared runtime.
 
 ## Configuration
 
@@ -132,7 +151,7 @@ The raw-ID overload uses authored defaults. Generated paths keep their own packa
 
 ### Default shared Worker
 
-The generated view is available with or without an explicit worker:
+The shared runtime view is available with or without an explicit worker:
 
 ```kotlin
 import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
@@ -307,7 +326,7 @@ Discovery applies Android's default AAPT basename ignore rules, the `ANDROID_AAP
 
 JVM, KMP/JVM, and Android metadata-only modules automatically use `rive-asset-core` (portable metadata and typed descriptors, no Android, Rive SDK, or Compose dependencies). They do not get the Android runtime when `androidCompose` is off.
 
-See [advanced paths and metadata](advanced.md), [Rive Android](https://rive.app/docs/runtimes/android/android), and [Rive Android API](https://api-docs.rive.app/android/latest/).
+See [typed bindings and native comparisons](bindings.md), [advanced paths and metadata](advanced.md), [Rive Android](https://rive.app/docs/runtimes/android/android), and [Rive Android API](https://api-docs.rive.app/android/latest/).
 
 ## Host executable
 
@@ -320,6 +339,15 @@ The plugin resolves `io.github.alexey-matjuk:rive-catalog-cli:<plugin-version>:<
 For other hosts or local development, supply a CLI matching the plugin version using `riveAssets.executable`, the `riveCatalogExecutable` Gradle property or the `RIVE_CATALOG_EXECUTABLE` environment variable.
 
 ## Compatibility
+
+The Android runtime supports Android 5.0 (API 21) and newer, matching
+the pinned [Rive SDK](https://github.com/rive-app/rive-android/blob/11.17.2/kotlin/build.gradle.kts#L53-L55).
+An isolated API 21 consumer compiled, ran its binding synchronization unit
+tests, and packaged a verified minSdk 21 APK. The runnable rating example
+uses minSdk 23; it and separate trigger-delivery probes were exercised on
+an API 36 emulator, not a physical API 21 device.
+The Gradle plugin requires JDK 17+; JDK 21 and compileSdk 36 were used
+for the Android build verification.
 
 Tested: Gradle 8.14.1 / Kotlin JVM 2.2.21, and AGP 8.13.2 / Kotlin Android and Compose 2.1.20 / Rive Android 11.17.2. Kotlin Multiplatform 2.2.21 commonMain discovery and compilation is verified with a JVM target. The compiled core currently publishes KMP metadata and the JVM variant (also used by Android); other Native/JS/Wasm variants are not published. The previous source-only catalog could be consumed by additional unverified KMP targets; they now require a published core variant and are outside this release's tested scope. The Compose adapter does not support KMP or AGP 9 built-in Kotlin.
 
