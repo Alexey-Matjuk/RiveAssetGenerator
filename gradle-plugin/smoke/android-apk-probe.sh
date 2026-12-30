@@ -18,8 +18,15 @@ if [[ ! -c /dev/kvm ]]; then failure_kind emulator_acceleration_unavailable; exi
 if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then sudo chmod a+rw /dev/kvm; fi
 source "$root/gradle-plugin/smoke/android-ui-sdk.sh"
 prepare_android_sdk
-"$emulator" -version > "$artifacts/emulator-version.txt" 2>&1
-"$emulator" -help-gpu > "$artifacts/gpu-help.txt" 2>&1 || true
+# The APK-only runner omits the Ubuntu PulseAudio client library that QEMU
+# links, even for the version query. Install the official host dependency.
+# Nonessential version/help diagnostics never stand in for real boot checks.
+if ! ldconfig -p | grep -F 'libpulse.so.0' >/dev/null; then
+    sudo apt-get update -qq
+    sudo apt-get install -y --no-install-recommends libpulse0 | tee "$artifacts/libpulse-install.txt"
+fi
+"$emulator" -no-window -no-audio -version > "$artifacts/emulator-version.txt" 2>&1 || true
+"$emulator" -no-window -no-audio -help-gpu > "$artifacts/gpu-help.txt" 2>&1 || true
 if ! "$emulator" -accel-check | tee "$artifacts/acceleration.txt"; then failure_kind emulator_acceleration_unavailable; exit 1; fi
 image="system-images;android-$api;google_apis;x86_64"
 image_dir="$sdk/system-images/android-$api/google_apis/x86_64"
