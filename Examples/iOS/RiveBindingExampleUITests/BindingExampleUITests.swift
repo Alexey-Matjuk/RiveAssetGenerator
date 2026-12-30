@@ -49,6 +49,19 @@ final class BindingExampleUITests: XCTestCase {
         tapFirstStar(animation, label: label)
         XCTAssertNotEqual(String(describing: slider.value), fiveStarSliderValue,
                           "Rive-originated edits must also update the native slider")
+
+        // A direct application-state assignment (neither slider nor Rive)
+        // must travel through the same two-way binding.
+        if prefix == "observation" {
+            let oneStarAfterTap = settledImage(of: animation)
+            let oneStarSliderValue = String(describing: slider.value)
+            app.buttons["Reset to 2"].tap()
+            expectRating(2, label: label)
+            XCTAssertNotEqual(String(describing: slider.value), oneStarSliderValue,
+                              "Programmatic model edits must refresh the native slider")
+            XCTAssertNotEqual(settledImage(of: animation), oneStarAfterTap,
+                              "Programmatic model edits must update the Rive graphic")
+        }
     }
 
     @MainActor
