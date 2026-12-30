@@ -83,24 +83,28 @@ final class RiveWorkerSession {
         let fit: Fit
         let backgroundColor: RiveRuntime.Color
         let onRive: @MainActor (Rive?) -> Void
-        let onError: @MainActor (Error) -> Void
+        let onFailure: @MainActor (Error) -> Void
+        let onDiagnostic: @MainActor (Error) -> Void
     }
     private let session = RiveAssetSession()
     private var pending: Request?
     private var generation = 0
+    private var failedMount: RiveAssetMountID?
     private var waiting: Task<Void, Never>?
 
     func update(_ plan: RiveBindingPlan, worker source: RiveWorkerSource,
                 resolver: RiveWorkerResolver, fit: Fit, backgroundColor: RiveRuntime.Color,
-                onRive: @escaping @MainActor (Rive?) -> Void, onError: @escaping @MainActor (Error) -> Void) {
+                onRive: @escaping @MainActor (Rive?) -> Void,
+                onFailure: @escaping @MainActor (Error) -> Void,
+                onDiagnostic: @escaping @MainActor (Error) -> Void) {
         resolver.capture(source)
         pending = .init(plan: plan, fit: fit, backgroundColor: backgroundColor,
-                        onRive: onRive, onError: onError)
+                        onRive: onRive, onFailure: onFailure, onDiagnostic: onDiagnostic)
         if let worker = resolver.ready {
             apply(worker)
             return
         }
-        guard waiting == nil else { return }
+        guard waiting == nil, failedMount != plan.mountID() else { return }
         let token = generation
         waiting = Task { @MainActor [weak self] in
             do {
@@ -112,7 +116,8 @@ final class RiveWorkerSession {
             } catch {
                 guard let self, generation == token, !Task.isCancelled else { return }
                 waiting = nil
-                pending?.onError(error)
+                failedMount = pending?.plan.mountID()
+                pending?.onFailure(error)
             }
         }
     }
@@ -121,13 +126,13 @@ final class RiveWorkerSession {
         guard let request = pending else { return }
         session.update(request.plan, worker: worker, fit: request.fit,
                        backgroundColor: request.backgroundColor,
-                       onRive: request.onRive, onError: request.onError)
+                       onRive: request.onRive, onFailure: request.onFailure, onDiagnostic: request.onDiagnostic)
     }
 
     func cancel() {
         generation += 1
         waiting?.cancel(); waiting = nil
-        pending = nil
+        pending = nil; failedMount = nil
         session.cancel()
     }
 

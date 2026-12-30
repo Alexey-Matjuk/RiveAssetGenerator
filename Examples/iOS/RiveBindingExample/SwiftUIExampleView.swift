@@ -26,7 +26,8 @@ struct SwiftUIExampleView: View {
                     worker: .custom(worker),
                     onError: { error = $0.localizedDescription }
                 )
-                .aspectRatio(RiveAssets.ratingAnimationAll.simple.size, contentMode: .fit)
+                .resizable()
+                .scaledToFit()
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Interactive Rive rating")
                 .accessibilityIdentifier("swiftui.rive")
@@ -83,7 +84,8 @@ struct SwiftUIObservationExampleView: View {
                     worker: .custom(worker),
                     onError: { error = $0.localizedDescription }
                 )
-                .aspectRatio(RiveAssets.ratingAnimationAll.simple.size, contentMode: .fit)
+                .resizable()
+                .scaledToFit()
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Interactive Rive rating")
                 .accessibilityIdentifier("observation.rive")
@@ -110,3 +112,64 @@ struct SwiftUIObservationExampleView: View {
     }
 }
 
+
+
+/// UI-test-only probe for the public image-like layout API. A deliberately
+/// failing Worker verifies sizing and placeholder state without needing Metal.
+private enum LayoutProbeError: Error { case expected }
+private struct LayoutProbeSize: PreferenceKey {
+    static let defaultValue = CGSize.zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
+private struct LayoutMeasurement<Content: View>: View {
+    let name: String
+    let content: Content
+    @State private var measured: CGSize = .zero
+
+    init(_ name: String, @ViewBuilder content: () -> Content) {
+        self.name = name; self.content = content()
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            content.background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: LayoutProbeSize.self, value: proxy.size)
+                }
+            }
+            .onPreferenceChange(LayoutProbeSize.self) { measured = $0 }
+            Text("\(Int(measured.width.rounded()))x\(Int(measured.height.rounded()))")
+                .accessibilityIdentifier("layout.\(name)")
+        }
+    }
+}
+
+struct LayoutProbeView: View {
+    private var animation: RiveAssetView {
+        RiveAssetView(RiveAssets.ratingAnimationAll.simple,
+                      worker: .custom { throw LayoutProbeError.expected })
+            .placeholder { Color.gray }
+            .onFailure { _ in }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                LayoutMeasurement("natural") { animation }
+                LayoutMeasurement("width") {
+                    animation.resizable().scaledToFit().frame(width: 120)
+                }
+                LayoutMeasurement("height") {
+                    animation.resizable().scaledToFit().frame(height: 60)
+                }
+                LayoutMeasurement("both") {
+                    animation.resizable().frame(width: 120, height: 90)
+                }
+                LayoutMeasurement("fill") {
+                    animation.resizable().scaledToFill().frame(width: 120, height: 90).clipped()
+                }
+            }
+        }
+    }
+}

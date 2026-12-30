@@ -22,6 +22,23 @@ final class BindingExampleUITests: XCTestCase {
     }
 
     @MainActor
+    func testImageLikeSizingWithoutMetal() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--layout-probes"]
+        app.launch()
+        for (name, expected) in [("natural", "400x200"), ("width", "120x60"),
+                                 ("height", "120x60"), ("both", "120x90"), ("fill", "120x90")] {
+            let measurement = app.staticTexts["layout.\(name)"]
+            if !measurement.exists { app.swipeUp() }
+            XCTAssertTrue(measurement.waitForExistence(timeout: 10))
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", expected),
+                                                         object: measurement)
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 10), .completed,
+                           "Expected \(name) layout \(expected), got \(measurement.label)")
+        }
+    }
+
+    @MainActor
     private func exerciseBinding(in app: XCUIApplication, prefix: String) {
         let label = app.staticTexts["\(prefix).rating"]
         let slider = app.sliders["\(prefix).slider"]

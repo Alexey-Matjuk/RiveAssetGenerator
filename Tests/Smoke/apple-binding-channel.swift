@@ -4,6 +4,9 @@ import RiveAssetCore
 import SwiftUI
 import Observation
 import RiveRuntime
+#if canImport(AppKit)
+import AppKit
+#endif
 
 @MainActor
 private final class Storage {
@@ -61,6 +64,15 @@ private func eventual(_ description: String, _ test: () -> Bool) async {
     fatalError(description)
 }
 
+private struct LayoutFixture: RiveAssetFileSelection {
+    var selection: RiveSelection {
+        .init(resourceName: "layout_fixture",
+            metadata: .init(artboards: [.init(name: "Panel", size: CGSize(width: 320, height: 540),
+                timelines: [], viewModelIndex: nil, machines: [])], viewModels: [], enums: []),
+            resourceNames: ["layout_fixture"], bundle: Bundle.main)
+    }
+}
+
 @main
 enum BindingChannelTest {
     @MainActor
@@ -108,6 +120,85 @@ enum BindingChannelTest {
         }
         precondition(attempts == 2 && resolver.ready == nil)
         print("Shared/custom worker lifecycle: PASS")
+
+        precondition(!RivePlaybackPolicy.paused(local: nil, inherited: false,
+            respectReducedMotion: nil, inheritedPolicy: false, accessibilityReduceMotion: true))
+        precondition(RivePlaybackPolicy.paused(local: false, inherited: true,
+            respectReducedMotion: true, inheritedPolicy: false, accessibilityReduceMotion: true))
+        precondition(!RivePlaybackPolicy.paused(local: false, inherited: true,
+            respectReducedMotion: false, inheritedPolicy: true, accessibilityReduceMotion: true))
+        precondition(RivePlaybackPolicy.paused(local: nil, inherited: true,
+            respectReducedMotion: false, inheritedPolicy: false, accessibilityReduceMotion: false))
+        print("Rive playback policy: PASS")
+
+        // Ownership is per native mount, including a retained SwiftUI state
+        // object that is dismantled and later remounted.
+        let presentation = RivePresentationState()
+        let oldOwner = UUID(), newOwner = UUID()
+        var failures = 0
+        presentation.failure = { _ in failures += 1 }
+        presentation.claim(oldOwner)
+        presentation.publish(.failed(TestError.failed), owner: oldOwner)
+        presentation.claim(newOwner)
+        presentation.publish(.loading, owner: newOwner)
+        presentation.deactivate(oldOwner)
+        await Task.yield()
+        precondition(failures == 0 && presentation.isOwner(newOwner))
+        if case .loading = presentation.visibleContent {} else { fatalError("stale load state") }
+        presentation.publish(.failed(TestError.failed), owner: newOwner)
+        await eventual("current failure was not reported") { failures == 1 }
+        presentation.deactivate(newOwner)
+        if case .loading = presentation.visibleContent {} else { fatalError("dismantled state visible") }
+
+        // A failure before a native Rive configuration exists belongs only to
+        // the load callback. A view update must not spin on a failed factory.
+        let failedResolver = RiveWorkerResolver()
+        let failedSession = RiveWorkerSession()
+        var loadAttempts = 0, loadFailures = 0, diagnostics = 0
+        let failedPlan = RiveBindingPlan(selection: LayoutFixture().selection)
+        func attemptLoad() {
+            failedSession.update(failedPlan, worker: .custom {
+                loadAttempts += 1
+                throw TestError.failed
+            }, resolver: failedResolver, fit: .contain(alignment: .center),
+            backgroundColor: .init(red: 0, green: 0, blue: 0, alpha: 0),
+            onRive: { _ in }, onFailure: { _ in loadFailures += 1 },
+            onDiagnostic: { _ in diagnostics += 1 })
+        }
+        attemptLoad()
+        await eventual("load failure did not arrive") { loadFailures == 1 }
+        attemptLoad()
+        try? await Task.sleep(nanoseconds: 40_000_000)
+        precondition(loadAttempts == 1 && loadFailures == 1 && diagnostics == 0)
+        failedSession.cancel()
+        attemptLoad()
+        await eventual("explicit remount did not retry the original worker source") { loadFailures == 2 }
+        precondition(loadAttempts == 2 && diagnostics == 0)
+        failedSession.cancel()
+        print("Mount ownership / load failure distinction: PASS")
+
+        #if canImport(AppKit)
+        // The native SwiftUI layout engine, not just arithmetic, must honor
+        // authored natural size and both unconstrained one-axis proposals.
+        _ = NSApplication.shared
+        let animation = RiveAssetView(LayoutFixture(), worker: .custom { throw TestError.failed })
+            .onFailure { _ in }
+        func layout<V: View>(_ view: V, expected: CGSize) {
+            let host = NSHostingView(rootView: view)
+            let size = host.fittingSize
+            precondition(size.width.isFinite && size.height.isFinite)
+            precondition(abs(size.width - expected.width) <= 1 && abs(size.height - expected.height) <= 1,
+                         "Expected layout \(expected), got \(size)")
+        }
+        precondition(animation.size == CGSize(width: 320, height: 540))
+        layout(animation, expected: .init(width: 320, height: 540))
+        layout(animation.resizable().scaledToFit().frame(width: 160), expected: .init(width: 160, height: 270))
+        layout(animation.resizable().scaledToFit().frame(height: 270), expected: .init(width: 160, height: 270))
+        layout(animation.resizable().frame(width: 160, height: 100), expected: .init(width: 160, height: 100))
+        layout(animation.resizable().scaledToFill().frame(width: 160, height: 100).clipped(),
+               expected: .init(width: 160, height: 100))
+        print("Actual SwiftUI authored/resizable layout: PASS")
+        #endif
 
         let first = Storage(0.75)
         let native = Port()

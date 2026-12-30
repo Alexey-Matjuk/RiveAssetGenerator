@@ -24,3 +24,11 @@ public extension RiveRuntime.Rive {
         try await self.init(file: file, artboard: artboard, stateMachine: machine, fit: fit, backgroundColor: backgroundColor)
     }
 }
+
+/// The asynchronous preparation stage for a Rive asset view. A ready view's
+/// subsequent binding/renderer errors are diagnostics, not new load failures.
+public enum RiveAssetLoadState {
+    case loading
+    case ready
+    case failed(Error)
+}

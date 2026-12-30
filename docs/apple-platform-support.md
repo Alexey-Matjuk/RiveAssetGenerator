@@ -55,3 +55,5 @@ also tests Intel. These are compilation, API-availability and
 resource-bundle checks, not evidence of on-device rendering or simulator
 UI behavior for each OS.
 
+
+See [Apple view API](apple-view-api.md) for sizing, playback policy, placeholders and diagnostics.

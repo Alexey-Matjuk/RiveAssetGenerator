@@ -5,7 +5,11 @@ import SwiftUI
 struct RiveBindingExampleApp: App {
     var body: some Scene {
         WindowGroup {
-            ExampleRootView()
+            if ProcessInfo.processInfo.arguments.contains("--layout-probes") {
+                LayoutProbeView()
+            } else {
+                ExampleRootView()
+            }
         }
     }
 }

@@ -23,10 +23,40 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
     private var plan: RiveBindingPlan
     private let worker: RiveWorkerSource
 
+    /// Legacy combined fallback for callbacks not handled separately.
     public var onError: (@MainActor (Error) -> Void)?
+    public var onFailure: (@MainActor (Error) -> Void)?
+    public var onDiagnostic: (@MainActor (Error) -> Void)?
+    public var onLoadStateChange: (@MainActor (RiveAssetLoadState) -> Void)?
+    public private(set) var loadState: RiveAssetLoadState = .loading
+
+    /// A native view displayed only while asynchronous preparation is pending.
+    public var placeholderView: UIView? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            guard let placeholderView else { return }
+            placeholderView.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(placeholderView)
+            NSLayoutConstraint.activate([
+                placeholderView.leadingAnchor.constraint(equalTo: leadingAnchor),
+                placeholderView.trailingAnchor.constraint(equalTo: trailingAnchor),
+                placeholderView.topAnchor.constraint(equalTo: topAnchor),
+                placeholderView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            ])
+            updatePlaceholder()
+        }
+    }
+
+    public var size: CGSize { plan.selection.size }
+    public override var intrinsicContentSize: CGSize { size }
+
+    /// Opt in to pausing while the system Reduce Motion preference is enabled.
+    public var respectReducedMotion = false {
+        didSet { updateEffectivePause() }
+    }
 
     public var isPaused = RiveUIView.Constants.Defaults.isPaused {
-        didSet { renderer?.isPaused = isPaused }
+        didSet { updateEffectivePause() }
     }
 
     public var frameRate = RiveUIView.Constants.Defaults.frameRate {
@@ -81,6 +111,8 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
         self.riveBackgroundColor = backgroundColor
         self.onError = onError
         super.init(frame: .zero)
+        NotificationCenter.default.addObserver(self, selector: #selector(reducedMotionChanged(_:)),
+            name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
     }
 
     @available(*, unavailable)
@@ -90,15 +122,53 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
 
     /// Replaces the selection, retaining the view's presentation settings.
     public func configure<S: RiveAssetSelection>(_ selection: S) {
-        plan = RiveBindingPlan(selection: selection.selection)
-        refresh()
+        replacePlan(.init(selection: selection.selection))
     }
 
     /// Updates a typed configuration. A changed source remounts; an updated
     /// binding destination for the same source is refreshed without remounting.
     public func configure<Properties>(_ configuration: RiveBindingConfiguration<Properties>) {
-        plan = configuration.plan
+        replacePlan(configuration.plan)
+    }
+
+    private func replacePlan(_ newPlan: RiveBindingPlan) {
+        let oldSize = size
+        let changedMount = plan.mountID() != newPlan.mountID()
+        plan = newPlan
+        if oldSize != size { invalidateIntrinsicContentSize() }
+        if changedMount { setState(.loading); replaceRenderer(with: nil) }
         refresh()
+    }
+
+    @discardableResult
+    public func becomeKeyboardResponder() -> Bool {
+        renderer?.becomeKeyboardResponder() ?? false
+    }
+
+    @discardableResult
+    public func resignKeyboardResponder() -> Bool {
+        renderer?.resignKeyboardResponder() ?? false
+    }
+
+    private var effectivePaused: Bool { isPaused || (respectReducedMotion && UIAccessibility.isReduceMotionEnabled) }
+
+    @objc private func reducedMotionChanged(_ notification: Notification) { updateEffectivePause() }
+
+    private func updateEffectivePause() { renderer?.isPaused = effectivePaused }
+
+    private func updatePlaceholder() {
+        if case .loading = loadState { placeholderView?.isHidden = false }
+        else { placeholderView?.isHidden = true }
+    }
+
+    private func setState(_ state: RiveAssetLoadState) {
+        if case .loading = loadState, case .loading = state {
+            updatePlaceholder()
+            return
+        }
+        loadState = state
+        updatePlaceholder()
+        onLoadStateChange?(state)
     }
 
     public override func didMoveToWindow() {
@@ -106,7 +176,9 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
         if window == nil {
             session.cancel()
             replaceRenderer(with: nil)
+            setState(.loading)
         } else {
+            if case .loading = loadState { onLoadStateChange?(.loading) }
             refresh()
         }
     }
@@ -118,10 +190,16 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
             onRive: { [weak self] rive in
                 guard let self, self.window != nil else { return }
                 self.replaceRenderer(with: rive)
+                self.setState(rive == nil ? .loading : .ready)
             },
-            onError: { [weak self] error in
+            onFailure: { [weak self] error in
                 guard let self, self.window != nil else { return }
-                self.report(error)
+                self.setState(.failed(error))
+                self.reportFailure(error)
+            },
+            onDiagnostic: { [weak self] error in
+                guard let self, self.window != nil else { return }
+                self.reportDiagnostic(error)
             }
         )
     }
@@ -139,7 +217,7 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
         }
         guard let rive else { return }
 
-        let renderer = RiveUIView(rive: rive, delegate: self, isPaused: isPaused)
+        let renderer = RiveUIView(rive: rive, delegate: self, isPaused: effectivePaused)
         renderer.frameRate = frameRate
         renderer.semantics = semantics
         renderer.translatesAutoresizingMaskIntoConstraints = false
@@ -155,12 +233,17 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
 
     public func view(_ view: RiveUIView, didReceiveError error: RiveUIViewError) {
         guard view === renderer, window != nil else { return }
-        report(error)
+        reportDiagnostic(error)
     }
 
-    private func report(_ error: Error) {
-        if let onError { onError(error) }
-        else { NSLog("Rive asset: %@", error.localizedDescription) }
+    private func reportFailure(_ error: Error) {
+        if let callback = onFailure ?? onError { callback(error) }
+        else { NSLog("Rive asset load: %@", error.localizedDescription) }
+    }
+
+    private func reportDiagnostic(_ error: Error) {
+        if let callback = onDiagnostic ?? onError { callback(error) }
+        else { NSLog("Rive asset diagnostic: %@", error.localizedDescription) }
     }
 }
 #endif
