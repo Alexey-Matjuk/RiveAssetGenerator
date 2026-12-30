@@ -79,7 +79,11 @@ public struct RiveAssetView: SwiftUI.View {
         for binding in plan.bindings { binding.track() }
         // A new update token does not change view identity; it makes the
         // committed update refresh destinations even when values are equal.
+        // A different render selection uses a fresh native Metal surface; old
+        // drawables cannot flash while the newly selected asset is loading.
+        // Bound values/destinations, fit and playback are not mount identity.
         return RiveNativeBindingView(configuration: self, updateToken: UUID())
+            .id(plan.mountID(worker: worker))
     }
 
     fileprivate func makeNativeView(coordinator: RiveNativeBindingView.Coordinator) -> RiveRuntime.RiveUIView {
@@ -126,6 +130,7 @@ extension RiveNativeBindingView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: RiveRuntime.RiveUIView, coordinator: RiveNativeBindingView.Coordinator) {
+        view.delegate = nil
         coordinator.session.cancel()
         view.rive = nil
     }
@@ -142,6 +147,7 @@ extension RiveNativeBindingView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: RiveRuntime.RiveUIView, coordinator: RiveNativeBindingView.Coordinator) {
+        view.delegate = nil
         coordinator.session.cancel()
         view.rive = nil
     }

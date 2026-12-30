@@ -7,9 +7,10 @@ import RiveRuntime
 @MainActor
 private final class Storage {
     var value: Float
+    var received: [Float] = []
     init(_ value: Float) { self.value = value }
     var destination: RiveBindingDestination<Float> {
-        .init(get: { self.value }, set: { self.value = $0 }, observe: nil)
+        .init(get: { self.value }, set: { self.received.append($0); self.value = $0 }, observe: nil)
     }
 }
 
@@ -52,7 +53,7 @@ private final class Port {
 
 @MainActor
 private func eventual(_ description: String, _ test: () -> Bool) async {
-    for _ in 0..<100 {
+    for _ in 0..<500 {
         if test() { return }
         try? await Task.sleep(nanoseconds: 10_000_000)
     }
@@ -103,18 +104,27 @@ enum BindingChannelTest {
         second.value = 0.2; channel.synchronize()
         second.value = 0.8; channel.synchronize()
         let count = native.readCount
+        let receivedBeforeEcho = second.received.count
         native.continuation.yield(0.2)
-        await eventual("stream event never handled") { native.readCount > count }
+        native.continuation.yield(0.8)
+        // The stream listener is serial. Handling the next event proves the
+        // preceding echo completed, so an intermediate rewind cannot escape.
+        await eventual("stream event never handled") { native.readCount > count + 1 }
         precondition(second.value == 0.8 && native.value == 0.8)
+        precondition(!second.received.dropFirst(receivedBeforeEcho).contains(0.2))
 
         // During a suspended native read, an external edit supersedes it.
         native.holdRead = true
         native.native(0.3)
         await eventual("expected suspended read") { native.pendingRead != nil }
         second.value = 0.9; channel.synchronize()
+        let receivedBeforeRead = second.received.count
+        let suspendedReadCount = native.readCount
         native.pendingRead?.resume(returning: 0.3); native.pendingRead = nil
-        try await Task.sleep(nanoseconds: 30_000_000)
+        native.continuation.yield(0.9)
+        await eventual("listener never finished stale read") { native.readCount > suspendedReadCount }
         precondition(second.value == 0.9 && native.value == 0.9)
+        precondition(!second.received.dropFirst(receivedBeforeRead).contains(0.3))
 
         channel.stop()
         native.native(0.1)
@@ -141,8 +151,26 @@ enum BindingChannelTest {
         let rive = RiveValueChannel(port: authored.port, destination: receiver.destination,
             initial: .rive, onError: { fatalError(String(describing: $0)) })
         try await rive.initialize()
-        precondition(receiver.value == 0.25 && authored.writes.isEmpty)
+        precondition(receiver.value == 0.75 && authored.writes.isEmpty)
+        try await rive.flush()
+        let newReceiver = Storage(0.75)
+        rive.replaceDestination(.init(
+            identity: .init(path: "Progress", type: ObjectIdentifier(Float.self), initial: .rive),
+            destination: newReceiver.destination, track: {}, make: { _, _ in fatalError("must reuse channel") }))
+        rive.publishInitial()
+        precondition(receiver.value == 0.75 && newReceiver.value == 0.25 && authored.writes.isEmpty)
         rive.stop()
+
+        // A canceled/failed mount that read its authored preset but never
+        // completed preparation must not modify external application state.
+        let cancelledReceiver = Storage(0.9)
+        let cancelledPort = Port(); cancelledPort.value = 0.1
+        let cancelled = RiveValueChannel(port: cancelledPort.port, destination: cancelledReceiver.destination,
+            initial: .rive, onError: { fatalError(String(describing: $0)) })
+        try await cancelled.initialize()
+        cancelled.stop()
+        cancelled.publishInitial()
+        precondition(cancelledReceiver.value == 0.9 && cancelledPort.writes.isEmpty)
 
         // Actual Swift Observation: re-arm after each edit; no UIKit opt-in.
         let model = ObservableStorage()

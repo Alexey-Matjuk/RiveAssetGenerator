@@ -223,6 +223,7 @@ protocol RiveBindingChannel: AnyObject {
     func initialize() async throws
     func synchronize()
     func flush() async throws
+    func publishInitial()
     func observe()
     func stop()
 }
@@ -243,6 +244,7 @@ final class RiveValueChannel<Value: Equatable & Sendable>: RiveBindingChannel {
     let initial: RiveInitialValueSource
     let onError: @MainActor (Error) -> Void
     private var lastExternal: Value?
+    private var pendingSeed: Value?
     private var revision = 0
     private var observationRevision = 0
     private var active = true
@@ -282,8 +284,10 @@ final class RiveValueChannel<Value: Equatable & Sendable>: RiveBindingChannel {
         } else {
             let native = try await port.read()
             guard active, !Task.isCancelled else { throw CancellationError() }
-            lastExternal = native
-            if !equal(destination.get(), native) { destination.set(native) }
+            // Keep authored values pending until the entire animation has
+            // prepared successfully, not just this individual property.
+            pendingSeed = native
+            return
         }
         guard active, !Task.isCancelled else { throw CancellationError() }
         ready = true
@@ -300,10 +304,20 @@ final class RiveValueChannel<Value: Equatable & Sendable>: RiveBindingChannel {
     }
 
     func flush() async throws {
+        guard active, !Task.isCancelled else { throw CancellationError() }
+        if !ready { return } // authored initial value is waiting for publication
         synchronize()
         _ = try await port.read()
         guard active, !Task.isCancelled else { throw CancellationError() }
         synchronize()
+    }
+
+    func publishInitial() {
+        guard active, let native = pendingSeed else { return }
+        pendingSeed = nil
+        ready = true
+        lastExternal = native
+        if !equal(destination.get(), native) { destination.set(native) }
     }
 
     func observe() {
@@ -352,6 +366,7 @@ final class RiveValueChannel<Value: Equatable & Sendable>: RiveBindingChannel {
 
     func stop() {
         active = false
+        pendingSeed = nil
         observationRevision += 1
         listener?.cancel()
         listener = nil
@@ -360,7 +375,7 @@ final class RiveValueChannel<Value: Equatable & Sendable>: RiveBindingChannel {
     deinit { listener?.cancel() }
 }
 
-struct RiveAssetMountID: Equatable {
+struct RiveAssetMountID: Hashable {
     let worker: ObjectIdentifier
     let asset: String
     let board: String?
@@ -368,6 +383,15 @@ struct RiveAssetMountID: Equatable {
     let model: String?
     let preset: RivePresetChoice?
     let bindings: [RiveBindingIdentity]
+}
+
+extension RiveBindingPlan {
+    @MainActor
+    func mountID(worker: RiveRuntime.Worker) -> RiveAssetMountID {
+        .init(worker: ObjectIdentifier(worker), asset: selection.identity,
+              board: selection.artboard, machine: selection.machine,
+              model: model, preset: preset, bindings: bindings.map(\.identity))
+    }
 }
 
 /// Identity equality is insufficient for A -> B -> A. Each new mount gets a
@@ -405,9 +429,7 @@ final class RiveAssetSession {
                 fit: RiveRuntime.Fit, backgroundColor: RiveRuntime.Color,
                 onRive: @escaping @MainActor (RiveRuntime.Rive?) -> Void,
                 onError: @escaping @MainActor (Error) -> Void) {
-        let identity = RiveAssetMountID(worker: ObjectIdentifier(worker), asset: plan.selection.identity,
-            board: plan.selection.artboard, machine: plan.selection.machine,
-            model: plan.model, preset: plan.preset, bindings: plan.bindings.map(\.identity))
+        let identity = plan.mountID(worker: worker)
         self.fit = fit; self.backgroundColor = backgroundColor
         self.onRive = onRive; self.onError = onError
         if identity == gate.identity {
@@ -466,8 +488,18 @@ final class RiveAssetSession {
                     try await channel.flush()
                     guard self?.isCurrent(token) == true else { return }
                 }
-                for channel in channels { channel.synchronize(); channel.observe() }
                 guard let self, self.isCurrent(token) else { return }
+                for channel in channels {
+                    channel.publishInitial()
+                    guard self.isCurrent(token) else { return }
+                }
+                // A preset callback can change another binding; re-read every
+                // external value again after all pending seeds are published.
+                for channel in channels {
+                    channel.synchronize()
+                    channel.observe()
+                    guard self.isCurrent(token) else { return }
+                }
                 prepared.fit = self.fit; prepared.backgroundColor = self.backgroundColor
                 self.instance = vm; self.rive = prepared
                 // Initial writes have been submitted before the native view can draw.
