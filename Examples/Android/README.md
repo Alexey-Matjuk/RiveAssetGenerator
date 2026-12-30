@@ -1,6 +1,6 @@
 # Android rating example
 
-A small Jetpack Compose app using the generated `RiveAssetView` API and the official Rive SDK. It demonstrates **two-way data binding** with the `Rating Animation` view model's `Number_Star` property, a numeric progress value ranging from 0 to 5. It uses one shared Rive worker and a generated, typed asset/artboard/state-machine selection.
+A small Jetpack Compose app using the generated `RiveAssetView` API and the official Rive SDK. It demonstrates **two-way data binding** with the `Rating Animation` view model's `Number_Star` property, a numeric progress value ranging from 0 to 5. It uses one shared Rive worker and a generated, typed asset/artboard/state-machine selection. The canvas aspect ratio comes from the generated artboard size.
 
 ## Run
 
@@ -35,6 +35,6 @@ The generated metadata is enabled in `app/RiveCatalog.json`. The interesting exa
 
 ## Sample asset
 
-`app/src/main/res/raw/rating_animation_all.riv` is copied unmodified from the [official Rive Android 11.17.2 sample](https://github.com/rive-app/rive-android/blob/aa2ba2051899ceb03ec25b7d27341913fe7eab28/app/src/main/res/raw/rating_animation_all.riv) (MIT; Copyright (c) 2020–2024 Rive). Its [ComposeActivity](https://github.com/rive-app/rive-android/blob/aa2ba2051899ceb03ec25b7d27341913fe7eab28/app/src/main/java/app/rive/runtime/example/ComposeActivity.kt) demonstrates a reactive rating slider. The example selects the `Simple` artboard, so it does not bundle the separate font used by the `With Number` artboard. The original [license notice](LICENSE.RatingSample) is included.
+`app/src/main/res/raw/rating_animation_all.riv` is copied unmodified from the [official Rive Android 11.17.2 sample](https://github.com/rive-app/rive-android/blob/aa2ba2051899ceb03ec25b7d27341913fe7eab28/app/src/main/res/raw/rating_animation_all.riv) (MIT; Copyright (c) 2020–2024 Rive). Its [ComposeActivity](https://github.com/rive-app/rive-android/blob/aa2ba2051899ceb03ec25b7d27341913fe7eab28/app/src/main/java/app/rive/runtime/example/ComposeActivity.kt) demonstrates a reactive rating slider. The example selects the `Simple` artboard, so it does not bundle the separate font used by the `With Number` artboard. The original [license notice](app/src/main/assets/rive_rating_sample_license.txt) is included in the app's packaged assets.
 
 SHA-256: `9328c5e94bb640f883220e79fc36f1d6d00defb84b37788a1be49f3eef21fc35`.

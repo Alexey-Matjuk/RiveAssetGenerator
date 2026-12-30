@@ -58,6 +58,7 @@ private fun RatingExample(worker: CommandQueue) {
     var showPlainPlayback by remember { mutableStateOf(false) }
 
     val scene = RiveAssets.RatingAnimationAll.Simple.StateMachine1
+    val canvasAspectRatio = (scene.size.width / scene.size.height).toFloat()
     // The generated model and property references are type-checked.
     // The sample's authored default instance is selected automatically.
     val configuration = scene
@@ -83,7 +84,7 @@ private fun RatingExample(worker: CommandQueue) {
                 RiveAssetView(
                     configuration,
                     worker,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(2f),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(canvasAspectRatio),
                     loading = { Text("Loading animation…", Modifier.padding(16.dp)) },
                     error = { Text("Could not load animation: ${it.message}", Modifier.padding(16.dp)) },
                 )
@@ -111,7 +112,7 @@ private fun RatingExample(worker: CommandQueue) {
                     RiveAssetView(
                         scene.viewModel(RatingAnimationViewModels::ratingAnimation),
                         worker,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(2f)
+                        modifier = Modifier.fillMaxWidth().aspectRatio(canvasAspectRatio)
                     )
                 }
             }
