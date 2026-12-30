@@ -148,6 +148,18 @@ jobs:
           # executable compiled and tested above, not another Runtime build.
           RIVE_CI_SMOKE_EXECUTABLE="$bin_path/rive-catalog" RIVE_CI_SMOKE_FIXTURE="$RUNNER_TEMP/rive-resource-smoke" \
             ./Tests/Smoke/swiftpm-resources.sh
+      - name: Verify generated Apple bindings against the pinned SDK
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          build_root="$(cat "$RUNNER_TEMP/rive-debug-build-root")"
+          if [[ "$build_root" == "$RUNNER_TEMP/rive-native-debug" ]]; then
+            bin_path="$(swift build --build-system native --scratch-path "$build_root" --show-bin-path)"
+          else
+            bin_path="$(swift build --scratch-path "$build_root" --show-bin-path)"
+          fi
+          RIVE_CI_SMOKE_EXECUTABLE="$bin_path/rive-catalog" \
+            RIVE_APPLE_SDK_DOWNLOAD_DIR="$RUNNER_TEMP/rive-apple-sdk" ./Tests/Smoke/apple-bindings.sh
       - name: Verify source-backed SwiftPM plugin on full manual validation
         if: github.event_name == 'workflow_dispatch'
         run: ./Tests/Smoke/swiftpm-resources.sh
