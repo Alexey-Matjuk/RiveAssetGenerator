@@ -11,7 +11,8 @@ import RiveRuntime
 /// that session when detached. Changing a selection starts a new mount;
 /// updating bound values does not restart playback.
 /// For continuous UIKit model updates, use the Observation model/key-path
-/// binding (iOS 17+). For a SwiftUI Binding without an observation source,
+/// binding on platforms supporting Swift Observation. For a SwiftUI Binding
+/// without an observation source,
 /// call configure again to refresh the current value.
 @MainActor
 public final class RiveAssetUIView: UIView, RiveUIViewDelegate {

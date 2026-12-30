@@ -103,6 +103,7 @@ class SwiftPMDistributionTests(unittest.TestCase):
                                       "pluginSHA256", "packageManifestSHA256"})
         self.assertEqual(record["pluginSHA256"], sha((package / PLUGIN).read_bytes()))
         manifest = (package / "Package.swift").read_text()
+        self.assertIn('platforms: [.macOS("13.1")]', manifest)
         self.assertEqual(record["packageManifestSHA256"], sha(manifest.encode()))
         self.assertIn('    binary,\n    .plugin(name: "RiveCatalogPlugin",', manifest)
         self.assertIn('#else\n#error("RiveAssetGenerator has no prebuilt tool for this build host.")\n#endif', manifest)
@@ -167,7 +168,10 @@ class SwiftPMDistributionTests(unittest.TestCase):
         result = subprocess.run([*args, "dump-package"], text=True, capture_output=True, timeout=60)
         if host in record["hosts"]:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            target = next(t for t in json.loads(result.stdout)["targets"] if t["name"] == "RiveCatalogBinary")
+            dumped = json.loads(result.stdout)
+            platforms = {p["platformName"]: p["version"] for p in dumped["platforms"]}
+            self.assertEqual(platforms["macos"], "13.1")
+            target = next(t for t in dumped["targets"] if t["name"] == "RiveCatalogBinary")
             entry = record["hosts"][host]
             self.assertEqual(target["type"], "binary")
             self.assertEqual(target["url"], f"{URL}/{record['version']}/{entry['swiftPMArchive']}")

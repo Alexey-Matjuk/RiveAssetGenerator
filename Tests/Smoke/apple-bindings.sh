@@ -210,7 +210,7 @@ done
 cat > Package/Package.swift <<'SWIFT'
 // swift-tools-version: 6.2
 import PackageDescription
-let package = Package(name: "AppleBindingProbe", platforms: [.macOS(.v14)], targets: [
+let package = Package(name: "AppleBindingProbe", platforms: [.macOS("13.1")], targets: [
     .binaryTarget(name: "RiveRuntime", path: "RiveRuntime.xcframework"),
     .target(name: "ChestAssets", dependencies: ["RiveRuntime"], resources: [.copy("chest.riv")]),
     .target(name: "OtherAssets", dependencies: ["RiveRuntime"], resources: [.copy("chest.riv")]),
@@ -252,4 +252,5 @@ SWIFT
     swift build --disable-sandbox --product Host
     swift run --disable-sandbox --skip-build Host
 )
+"$repo/Tests/Smoke/apple-platforms.sh" "$sdk" "$fixture/Generated.swift" "$fixture/platforms"
 echo "Apple generated binding smoke: PASS"

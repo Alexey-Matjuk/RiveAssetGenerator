@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "RiveAssetGenerator",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS("13.1")],
     products: [
         .library(name: "RiveMetadata", targets: ["RiveMetadata"]),
         .executable(name: "rive-catalog", targets: ["rive-catalog"]),

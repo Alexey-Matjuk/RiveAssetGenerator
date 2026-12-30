@@ -50,7 +50,7 @@ import PackageDescription
 #error("RiveAssetGenerator has no prebuilt tool for this build host.")
 #endif
 
-let package = Package(name: "RiveAssetGenerator", platforms: [.macOS(.v14)], products: [
+let package = Package(name: "RiveAssetGenerator", platforms: [.macOS("13.1")], products: [
     .plugin(name: "RiveCatalogPlugin", targets: ["RiveCatalogPlugin"]),
 ], targets: [
     binary,

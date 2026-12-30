@@ -195,7 +195,7 @@ public struct RiveBindingConfiguration<Properties> {
         return copy
     }
 
-    @available(iOS 17, macOS 14, tvOS 17, visionOS 1, *)
+    @available(iOS 17, macOS 14, tvOS 17, visionOS 1, macCatalyst 17, *)
     @MainActor
     public func bind<Value, Model: AnyObject & Observation.Observable>(
         _ key: KeyPath<Properties, RivePropertyKey<Value>>, to model: Model,
@@ -209,7 +209,7 @@ public struct RiveBindingConfiguration<Properties> {
             }, observationIdentity: .init(object: ObjectIdentifier(model), property: path)), initialValue: initialValue)
     }
 
-    @available(iOS 17, macOS 14, tvOS 17, visionOS 1, *)
+    @available(iOS 17, macOS 14, tvOS 17, visionOS 1, macCatalyst 17, *)
     @MainActor
     public func bind<Model: AnyObject & Observation.Observable>(
         _ key: KeyPath<Properties, RivePropertyKey<Float>>, to model: Model,
