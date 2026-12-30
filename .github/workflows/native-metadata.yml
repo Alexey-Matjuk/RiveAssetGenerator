@@ -267,6 +267,25 @@ jobs:
             sdkmanager "platforms;android-36"
           fi
           ./gradle-plugin/smoke/android.sh "file://$PWD/gradle-plugin/build/test-repository" 0.0.0-pr-local
+      - name: Build and package the Android rating example
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          gradle -p Examples/Android --no-daemon --configuration-cache --console=plain \
+            -PriveExampleRepository="file://$PWD/gradle-plugin/build/test-repository" \
+            -PriveExamplePluginVersion=0.0.0-pr-local :app:assembleDebug
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import hashlib
+          app = Path("Examples/Android/app")
+          original = (app / "src/main/res/raw/rating_animation_all.riv").read_bytes()
+          assert hashlib.sha256(original).hexdigest() == "9328c5e94bb640f883220e79fc36f1d6d00defb84b37788a1be49f3eef21fc35"
+          with ZipFile(app / "build/outputs/apk/debug/app-debug.apk") as apk:
+              resource = [name for name in apk.namelist() if name.endswith("/rating_animation_all.riv")]
+              assert len(resource) == 1 and apk.read(resource[0]) == original
+          print("Android rating example packaged its exact authored Rive resource")
+          PYTHON
 
       # Only trusted main pushes may seed the default-branch cache. Owner
       # PRs from this repository can save in their isolated pull-request merge
