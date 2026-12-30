@@ -62,7 +62,7 @@ enum SwiftEmitter {
             }
             lines += ["        ])", ""]
         }
-        return (lines + ["}"] + SwiftSelectionEmitter.references(entries) + SwiftBundleEmitter.emit(entries, mode: bundleMode, candidates: resourceCandidates)).joined(separator: "\n")
+        return (lines + ["}"] + SwiftSelectionEmitter.references(entries) + SwiftBundleEmitter.emit(entries, mode: bundleMode, candidates: resourceCandidates) + SwiftBindingEmitter.emit(entries)).joined(separator: "\n")
     }
 
     private static func optional<T>(_ value: T?) -> String { value.map { String(describing: $0) } ?? "nil" }
