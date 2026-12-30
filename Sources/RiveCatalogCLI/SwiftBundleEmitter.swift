@@ -31,47 +31,13 @@ enum SwiftBundleEmitter {
         return result
     }
 
-    static func emit(_ entries: [RiveCatalogEntry], mode: SwiftBundleMode, candidates: [String: [String]]) -> [String] {
-        let nested = entries.filter { !(candidates[$0.resource] ?? []).isEmpty }
-        var lines = ["", "#if canImport(RiveRuntime)", "import RiveRuntime", ""]
-        if mode == .target {
-            lines += ["private final class __RiveCatalogBundleMarker: NSObject {}", ""]
+    static func bundleSource(mode: SwiftBundleMode) -> String {
+        switch mode {
+        case .module: "private var __riveResourceBundle: Bundle { Bundle.module }"
+        case .target: """
+            private final class __RiveCatalogBundleMarker: NSObject {}
+            private var __riveResourceBundle: Bundle { Bundle(for: __RiveCatalogBundleMarker.self) }
+            """
         }
-        lines += [
-            "private enum RiveCatalogResourceError: LocalizedError {",
-            "    case missing(String), ambiguous(String)",
-            "    var errorDescription: String? {",
-            "        switch self {",
-            "        case .missing(let name): \"Rive resource \\(name).riv is not bundled.\"",
-            "        case .ambiguous(let name): \"Multiple bundled resources match \\(name).riv.\"",
-            "        }",
-            "    }",
-            "}", "",
-            "extension RiveRuntime.Source {",
-            "    static func local(_ asset: RiveAsset, bundle customBundle: Bundle? = nil) throws -> Self {",
-            mode == .module ? "        let bundle = customBundle ?? Bundle.module" : "        let bundle = customBundle ?? Bundle(for: __RiveCatalogBundleMarker.self)",
-            nested.isEmpty ? "        let names = [asset.rawValue]" : "        var names = [asset.rawValue]",
-        ]
-        if !nested.isEmpty {
-            lines.append("        switch asset {")
-            for entry in nested {
-                let list = candidates[entry.resource, default: []].map(SwiftEmitter.literal).joined(separator: ", ")
-                lines.append("        case .`\(entry.identifier)`: names += [\(list)]")
-            }
-            if nested.count < entries.count { lines.append("        default: break") }
-            lines.append("        }")
-        }
-        lines += [
-            "        var matches: [URL: String] = [:]",
-            "        for name in names {",
-            "            if let url = bundle.url(forResource: name, withExtension: \"riv\") { matches[url.standardizedFileURL] = name }",
-            "        }",
-            "        guard !matches.isEmpty else { throw RiveCatalogResourceError.missing(asset.rawValue) }",
-            "        guard matches.count == 1, let name = matches.values.first else { throw RiveCatalogResourceError.ambiguous(asset.rawValue) }",
-            "        return .local(name, bundle)",
-            "    }",
-            "}", "",
-        ]
-        return lines + SwiftSelectionEmitter.runtimeOverloads + ["#endif", ""]
     }
 }

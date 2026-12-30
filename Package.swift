@@ -1,15 +1,32 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
+// The app-side SDK is available on Apple build hosts only. The Linux host
+// CLI and neutral generated resource product never link the Apple runtime.
+#if os(macOS)
+let appProducts: [Product] = [.library(name: "RiveAssetRuntime", targets: ["RiveAssetRuntime"])]
+let appDependencies: [Package.Dependency] = [.package(url: "https://github.com/rive-app/rive-ios.git", exact: "6.32.1")]
+let appTargets: [Target] = [.target(name: "RiveAssetRuntime", dependencies: [
+    "RiveAssetCore", .product(name: "RiveRuntime", package: "rive-ios")
+])]
+#else
+let appProducts: [Product] = []
+let appDependencies: [Package.Dependency] = []
+let appTargets: [Target] = []
+#endif
+
 let package = Package(
     name: "RiveAssetGenerator",
-    platforms: [.macOS("13.1")],
+    platforms: [.iOS(.v14), .macOS("13.1"), .tvOS(.v16), .visionOS(.v1), .macCatalyst(.v14)],
     products: [
+        .library(name: "RiveAssetCore", targets: ["RiveAssetCore"]),
         .library(name: "RiveMetadata", targets: ["RiveMetadata"]),
         .executable(name: "rive-catalog", targets: ["rive-catalog"]),
         .plugin(name: "RiveCatalogPlugin", targets: ["RiveCatalogPlugin"]),
-    ],
+    ] + appProducts,
+    dependencies: appDependencies,
     targets: [
+        .target(name: "RiveAssetCore"),
         // Host-side official Rive core only, no feature or rendering dependencies.
         .target(
             name: "RiveRuntimeC",
@@ -45,6 +62,6 @@ let package = Package(
         .plugin(name: "RiveCatalogPlugin", capability: .buildTool(), dependencies: ["rive-catalog"]),
         .testTarget(name: "RiveMetadataTests", dependencies: ["RiveMetadata"]),
         .testTarget(name: "RiveCatalogCLITests", dependencies: ["rive-catalog", "RiveMetadata"]),
-    ],
+    ] + appTargets,
     cxxLanguageStandard: .cxx17
 )

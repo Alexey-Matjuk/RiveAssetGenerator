@@ -30,6 +30,15 @@ MAX_BINARY = 128 * 1024 * 1024
 PUBLIC_REPOSITORY = "https://github.com/Alexey-Matjuk/RiveAssetGenerator"
 ROOT = "RiveCatalog.artifactbundle/"
 PLUGIN = "Plugins/RiveCatalogPlugin/plugin.swift"
+LIBRARY_SOURCES = (
+    "Sources/RiveAssetCore/RiveCatalogMetadata.swift",
+    "Sources/RiveAssetCore/RiveSelection.swift",
+    "Sources/RiveAssetRuntime/NativeRive.swift",
+    "Sources/RiveAssetRuntime/RiveAssetUIView.swift",
+    "Sources/RiveAssetRuntime/RiveAssetView.swift",
+    "Sources/RiveAssetRuntime/RiveBinding.swift",
+    "Sources/RiveAssetRuntime/RiveWorkerSource.swift",
+)
 def package_manifest(version, records):
     # The manifest runs on the host, even when the app targets iOS. Select the
     # exact host ZIP here instead of the artifact index's version-sensitive
@@ -50,12 +59,28 @@ import PackageDescription
 #error("RiveAssetGenerator has no prebuilt tool for this build host.")
 #endif
 
-let package = Package(name: "RiveAssetGenerator", platforms: [.macOS("13.1")], products: [
+// The app-side SDK is available on Apple build hosts only. The Linux host
+// CLI and neutral generated resource product never link the Apple runtime.
+#if os(macOS)
+let appProducts: [Product] = [.library(name: "RiveAssetRuntime", targets: ["RiveAssetRuntime"])]
+let appDependencies: [Package.Dependency] = [.package(url: "https://github.com/rive-app/rive-ios.git", exact: "6.32.1")]
+let appTargets: [Target] = [.target(name: "RiveAssetRuntime", dependencies: [
+    "RiveAssetCore", .product(name: "RiveRuntime", package: "rive-ios")
+])]
+#else
+let appProducts: [Product] = []
+let appDependencies: [Package.Dependency] = []
+let appTargets: [Target] = []
+#endif
+
+let package = Package(name: "RiveAssetGenerator", platforms: [.iOS(.v14), .macOS("13.1"), .tvOS(.v16), .visionOS(.v1), .macCatalyst(.v14)], products: [
+    .library(name: "RiveAssetCore", targets: ["RiveAssetCore"]),
     .plugin(name: "RiveCatalogPlugin", targets: ["RiveCatalogPlugin"]),
-], targets: [
+] + appProducts, dependencies: appDependencies, targets: [
+    .target(name: "RiveAssetCore"),
     binary,
     .plugin(name: "RiveCatalogPlugin", capability: .buildTool(), dependencies: ["RiveCatalogBinary"]),
-])
+] + appTargets)
 '''.encode()
 
 
@@ -203,6 +228,8 @@ def build_distribution(repo, archives, output, version, test_host=None):
     payloads = {host: read_host(repo, archives, host, source) for host in hosts}
     plugin = source_file(repo, PLUGIN)
     notices = {name: source_file(repo, name) for name in NOTICES}
+    libraries = {name: source_file(repo, name) for name in LIBRARY_SOURCES}
+    expect(all(0 < len(value) <= 256 * 1024 for value in libraries.values()), "Invalid app library source")
     expect(all(0 < len(value) <= NOTICES[name] for name, value in notices.items()), "Invalid license notice")
 
     # Keep archives out of the thin Git tree; consumers download one host ZIP.
@@ -236,15 +263,20 @@ def build_distribution(repo, archives, output, version, test_host=None):
     (package / PLUGIN).write_bytes(plugin)
     for name, data in notices.items():
         (package / name).write_bytes(data)
+    for name, data in libraries.items():
+        (package / name).parent.mkdir(parents=True, exist_ok=True)
+        (package / name).write_bytes(data)
     record = {**source, "version": version, "hosts": records,
-              "pluginSHA256": digest(plugin), "packageManifestSHA256": digest(manifest)}
+              "pluginSHA256": digest(plugin), "packageManifestSHA256": digest(manifest),
+              "librarySourceSHA256": {name: digest(data) for name, data in libraries.items()}}
     for directory in (package, assets):
         (directory / "RELEASE.json").write_bytes(json_bytes(record))
     write_checksum(assets / "RELEASE.json")
     (package / "README.md").write_text("# RiveAssetGenerator\n\n"
         f"SwiftPM binary distribution `{version}`. [Source]({PUBLIC_REPOSITORY}/tree/{source['sourceCommit']}).\n\n"
-        "Attach `RiveCatalogPlugin` to the consuming target. The host tool is downloaded from the "
-        "release and is not linked into the app.\n\n"
+        "Attach `RiveCatalogPlugin` to the consuming target and link `RiveAssetCore` "
+        "(metadata only) or `RiveAssetRuntime` (Apple playback and data binding). The host tool is downloaded "
+        "from the release and is not linked into the app.\n\n"
         f"[Quick start]({PUBLIC_REPOSITORY}/blob/{source['sourceCommit']}/README.md#setup) · "
         f"[Development & releases]({PUBLIC_REPOSITORY}/blob/{source['sourceCommit']}/docs/development.md)\n\n"
         "[MIT](LICENSE) · [Rive/Skia notices](LICENSE.Rive) · [Linux static SDK notices](LICENSE.StaticSDK)\n")

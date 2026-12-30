@@ -1,6 +1,7 @@
-/// UIKit facade emitted beside the common binding session, only where UIKit is available.
-enum SwiftUIKitEmitter {
-    static let source = #"""
+import Foundation
+import RiveAssetCore
+import RiveRuntime
+
 #if canImport(UIKit) && canImport(RiveRuntime)
 import UIKit
 import RiveRuntime
@@ -17,9 +18,10 @@ import RiveRuntime
 @MainActor
 public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
     private var renderer: RiveUIView?
-    private let session = RiveAssetSession()
+    private let session = RiveWorkerSession()
+    private let workerResolver = RiveWorkerResolver()
     private var plan: RiveBindingPlan
-    private var worker: Worker
+    private let worker: RiveWorkerSource
 
     public var onError: (@MainActor (Error) -> Void)?
 
@@ -46,7 +48,7 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
 
     public convenience init<S: RiveAssetSelection>(
         _ selection: S,
-        worker: Worker,
+        worker: RiveWorkerSource = .shared,
         fit: Fit = .contain(alignment: .center),
         backgroundColor: RiveRuntime.Color = .init(red: 0, green: 0, blue: 0, alpha: 0),
         onError: (@MainActor (Error) -> Void)? = nil
@@ -57,7 +59,7 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
 
     public convenience init<Properties>(
         _ configuration: RiveBindingConfiguration<Properties>,
-        worker: Worker,
+        worker: RiveWorkerSource = .shared,
         fit: Fit = .contain(alignment: .center),
         backgroundColor: RiveRuntime.Color = .init(red: 0, green: 0, blue: 0, alpha: 0),
         onError: (@MainActor (Error) -> Void)? = nil
@@ -68,7 +70,7 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
 
     private init(
         plan: RiveBindingPlan,
-        worker: Worker,
+        worker: RiveWorkerSource = .shared,
         fit: Fit,
         backgroundColor: RiveRuntime.Color,
         onError: (@MainActor (Error) -> Void)?
@@ -87,17 +89,15 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
     }
 
     /// Replaces the selection, retaining the view's presentation settings.
-    public func configure<S: RiveAssetSelection>(_ selection: S, worker: Worker) {
+    public func configure<S: RiveAssetSelection>(_ selection: S) {
         plan = RiveBindingPlan(selection: selection.selection)
-        self.worker = worker
         refresh()
     }
 
     /// Updates a typed configuration. A changed source remounts; an updated
     /// binding destination for the same source is refreshed without remounting.
-    public func configure<Properties>(_ configuration: RiveBindingConfiguration<Properties>, worker: Worker) {
+    public func configure<Properties>(_ configuration: RiveBindingConfiguration<Properties>) {
         plan = configuration.plan
-        self.worker = worker
         refresh()
     }
 
@@ -114,7 +114,7 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
     private func refresh() {
         guard window != nil else { return }
         session.update(
-            plan, worker: worker, fit: fit, backgroundColor: riveBackgroundColor,
+            plan, worker: worker, resolver: workerResolver, fit: fit, backgroundColor: riveBackgroundColor,
             onRive: { [weak self] rive in
                 guard let self, self.window != nil else { return }
                 self.replaceRenderer(with: rive)
@@ -164,5 +164,3 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
     }
 }
 #endif
-"""#
-}

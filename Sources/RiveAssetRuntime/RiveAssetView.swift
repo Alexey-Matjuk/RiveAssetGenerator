@@ -1,5 +1,7 @@
-enum SwiftBindingViews {
-    static let source = #"""
+import Foundation
+import RiveAssetCore
+import RiveRuntime
+
 #if canImport(SwiftUI) && (canImport(UIKit) || canImport(AppKit))
 import SwiftUI
 
@@ -28,7 +30,8 @@ public extension RiveBindingConfiguration {
 @MainActor
 public struct RiveAssetView: SwiftUI.View {
     private let plan: RiveBindingPlan
-    private let worker: RiveRuntime.Worker
+    private let worker: RiveWorkerSource
+    @StateObject private var workerResolver = RiveWorkerResolver()
     private var fit: RiveRuntime.Fit
     private var backgroundColor: RiveRuntime.Color
     private var paused = false
@@ -37,7 +40,7 @@ public struct RiveAssetView: SwiftUI.View {
     private let onError: @MainActor (Error) -> Void
 
     public init<Selection: RiveAssetSelection>(
-        _ selection: Selection, worker: RiveRuntime.Worker,
+        _ selection: Selection, worker: RiveWorkerSource = .shared,
         fit: RiveRuntime.Fit = .contain(alignment: .center),
         backgroundColor: RiveRuntime.Color = .init(red: 0, green: 0, blue: 0, alpha: 0),
         delegate: RiveRuntime.RiveUIViewDelegate? = nil,
@@ -48,7 +51,7 @@ public struct RiveAssetView: SwiftUI.View {
     }
 
     public init<Properties>(
-        _ configuration: RiveBindingConfiguration<Properties>, worker: RiveRuntime.Worker,
+        _ configuration: RiveBindingConfiguration<Properties>, worker: RiveWorkerSource = .shared,
         fit: RiveRuntime.Fit = .contain(alignment: .center),
         backgroundColor: RiveRuntime.Color = .init(red: 0, green: 0, blue: 0, alpha: 0),
         delegate: RiveRuntime.RiveUIViewDelegate? = nil,
@@ -58,7 +61,7 @@ public struct RiveAssetView: SwiftUI.View {
                   backgroundColor: backgroundColor, delegate: delegate, onError: onError)
     }
 
-    private init(plan: RiveBindingPlan, worker: RiveRuntime.Worker, fit: RiveRuntime.Fit,
+    private init(plan: RiveBindingPlan, worker: RiveWorkerSource = .shared, fit: RiveRuntime.Fit,
                  backgroundColor: RiveRuntime.Color, delegate: RiveRuntime.RiveUIViewDelegate?,
                  onError: @escaping @MainActor (Error) -> Void) {
         self.plan = plan; self.worker = worker; self.fit = fit; self.backgroundColor = backgroundColor
@@ -82,23 +85,23 @@ public struct RiveAssetView: SwiftUI.View {
         // A different render selection uses a fresh native Metal surface; old
         // drawables cannot flash while the newly selected asset is loading.
         // Bound values/destinations, fit and playback are not mount identity.
-        return RiveNativeBindingView(configuration: self, updateToken: UUID())
-            .id(plan.mountID(worker: worker))
+        return RiveNativeBindingView(configuration: self, workerResolver: workerResolver, updateToken: UUID())
+            .id(plan.mountID())
     }
 
-    fileprivate func makeNativeView(coordinator: RiveNativeBindingView.Coordinator) -> RiveRuntime.RiveUIView {
+    fileprivate func makeNativeView(coordinator: RiveNativeBindingView.Coordinator, resolver: RiveWorkerResolver) -> RiveRuntime.RiveUIView {
         let view = RiveRuntime.RiveUIView(rive: nil, delegate: delegate, isPaused: paused)
-        updateNativeView(view, coordinator: coordinator)
+        updateNativeView(view, coordinator: coordinator, resolver: resolver)
         return view
     }
 
-    fileprivate func updateNativeView(_ view: RiveRuntime.RiveUIView, coordinator: RiveNativeBindingView.Coordinator) {
+    fileprivate func updateNativeView(_ view: RiveRuntime.RiveUIView, coordinator: RiveNativeBindingView.Coordinator, resolver: RiveWorkerResolver) {
         view.delegate = delegate
         view.isPaused = paused
         view.frameRate = frameRate
         // A committed representable update refreshes Binding destinations even if
         // two different storage locations currently contain the same value.
-        coordinator.session.update(plan, worker: worker, fit: fit, backgroundColor: backgroundColor,
+        coordinator.session.update(plan, worker: worker, resolver: resolver, fit: fit, backgroundColor: backgroundColor,
             onRive: { [weak view] rive in
                 view?.isHidden = rive == nil
                 view?.rive = rive
@@ -109,10 +112,11 @@ public struct RiveAssetView: SwiftUI.View {
 @MainActor
 private struct RiveNativeBindingView {
     let configuration: RiveAssetView
+    let workerResolver: RiveWorkerResolver
     let updateToken: UUID
 
     @MainActor final class Coordinator {
-        let session = RiveAssetSession()
+        let session = RiveWorkerSession()
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -122,11 +126,11 @@ private struct RiveNativeBindingView {
 import UIKit
 extension RiveNativeBindingView: UIViewRepresentable {
     func makeUIView(context: Context) -> RiveRuntime.RiveUIView {
-        configuration.makeNativeView(coordinator: context.coordinator)
+        configuration.makeNativeView(coordinator: context.coordinator, resolver: workerResolver)
     }
 
     func updateUIView(_ view: RiveRuntime.RiveUIView, context: Context) {
-        configuration.updateNativeView(view, coordinator: context.coordinator)
+        configuration.updateNativeView(view, coordinator: context.coordinator, resolver: workerResolver)
     }
 
     static func dismantleUIView(_ view: RiveRuntime.RiveUIView, coordinator: RiveNativeBindingView.Coordinator) {
@@ -139,11 +143,11 @@ extension RiveNativeBindingView: UIViewRepresentable {
 import AppKit
 extension RiveNativeBindingView: NSViewRepresentable {
     func makeNSView(context: Context) -> RiveRuntime.RiveUIView {
-        configuration.makeNativeView(coordinator: context.coordinator)
+        configuration.makeNativeView(coordinator: context.coordinator, resolver: workerResolver)
     }
 
     func updateNSView(_ view: RiveRuntime.RiveUIView, context: Context) {
-        configuration.updateNativeView(view, coordinator: context.coordinator)
+        configuration.updateNativeView(view, coordinator: context.coordinator, resolver: workerResolver)
     }
 
     static func dismantleNSView(_ view: RiveRuntime.RiveUIView, coordinator: RiveNativeBindingView.Coordinator) {
@@ -154,5 +158,3 @@ extension RiveNativeBindingView: NSViewRepresentable {
 }
 #endif
 #endif
-"""#
-}

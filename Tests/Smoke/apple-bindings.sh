@@ -52,7 +52,11 @@ target="$(uname -m)-apple-ios14.0-simulator"
 sim_frameworks="$sdk/ios-arm64_x86_64-simulator"
 swiftc_sim=(xcrun swiftc -swift-version 6 -target "$target" -sdk "$sim_sdk"
            -F "$sim_frameworks" -module-cache-path "$fixture/modulecache-sim")
-"${swiftc_sim[@]}" -emit-module -parse-as-library -module-name AssetTypes \
+"${swiftc_sim[@]}" -emit-module -parse-as-library -module-name RiveAssetCore \
+    -emit-module-path "$fixture/RiveAssetCore.swiftmodule" "$repo"/Sources/RiveAssetCore/*.swift
+"${swiftc_sim[@]}" -I "$fixture" -emit-module -parse-as-library -module-name RiveAssetRuntime \
+    -emit-module-path "$fixture/RiveAssetRuntime.swiftmodule" "$repo"/Sources/RiveAssetRuntime/*.swift
+"${swiftc_sim[@]}" -I "$fixture" -emit-module -parse-as-library -module-name AssetTypes \
     -emit-module-path "$fixture/AssetTypes.swiftmodule" Generated.swift
 cat > Caller.swift <<'SWIFT'
 import Foundation
@@ -60,7 +64,23 @@ import Observation
 import SwiftUI
 import RiveRuntime
 import AssetTypes
+import RiveAssetRuntime
 import UIKit
+
+// Each shorthand resolves to the same concrete generated scope.
+@MainActor func nativePlayback(worker: Worker) async throws {
+    _ = try await Rive(.chest, worker: worker)
+    _ = try await Rive(.chest.panel, worker: worker)
+    _ = try await Rive(.chest.panel.main, worker: worker)
+    _ = try await File(source: .local(.chest), worker: worker)
+    _ = RiveAssetView(.chest.panel.main)
+    _ = RiveAssetView(.chest.panel.main, worker: .shared)
+    _ = RiveAssetView(.chest.panel.main, worker: .custom(worker))
+    _ = RiveAssetView(.chest.panel.main, worker: .custom { try await Worker() })
+    let path = RiveAssets.chest.panel.main
+    precondition(path.artboardName == "Panel" && path.stateMachineName == "Main")
+    precondition(path.resourceName == "chest" && path.size.width == 320)
+}
 
 @available(iOS 17, *)
 @Observable
@@ -79,15 +99,15 @@ struct Demo: View {
                     .bind(\.progress, to: $progress)
                     .bind(\.child.label, to: Binding.constant("Label"))
                     .bind(\.mode, to: Binding.constant(.dark)),
-                worker: worker
+                worker: .custom(worker)
             )
             RiveAssetView(
                 RiveAssets.chest.other.otherMachine
                     .viewModel(\.details)
                     .bind(\.label, to: Binding.constant("Other")),
-                worker: worker
+                worker: .custom(worker)
             )
-            RiveAssetView(RiveAssets.unbound.panel, worker: worker)
+            RiveAssetView(RiveAssets.unbound.panel, worker: .custom(worker))
             Slider(value: $progress, in: 0...1)
         }
     }
@@ -98,7 +118,7 @@ struct Demo: View {
 func observableDemo(model: AppModel, worker: Worker) -> some View {
     RiveAssetView(
         RiveAssets.chest.viewModel(\.chest).bind(\.progress, to: model, at: \.progress),
-        worker: worker
+        worker: .custom(worker)
     )
 }
 
@@ -106,10 +126,13 @@ func observableDemo(model: AppModel, worker: Worker) -> some View {
 // Plain playback must still compile at iOS 14.
 @MainActor
 func uiKitPlayback(worker: Worker) -> UIView {
-    let view = RiveAssetUIView(RiveAssets.chest.panel.main, worker: worker)
+    _ = RiveAssetUIView(.chest.panel.main)
+    _ = RiveAssetUIView(.chest.panel.main, worker: .shared)
+    _ = RiveAssetUIView(.chest.panel.main, worker: .custom { try await Worker() })
+    let view = RiveAssetUIView(RiveAssets.chest.panel.main, worker: .custom(worker))
     view.isPaused = true
     view.frameRate = .fps(30)
-    view.configure(RiveAssets.second, worker: worker)
+    view.configure(RiveAssets.second)
     return view
 }
 
@@ -119,9 +142,9 @@ func uiKitBinding(model: AppModel, worker: Worker) -> UIView {
     let configuration = RiveAssets.chest.panel.main
         .viewModel(\.chest, instance: \.closed)
         .bind(\.progress, to: model, at: \.progress)
-    let view = RiveAssetUIView(configuration, worker: worker)
+    let view = RiveAssetUIView(configuration, worker: .custom(worker))
     model.progress = 0.75
-    view.configure(configuration, worker: worker)
+    view.configure(configuration)
     return view
 }
 SWIFT
@@ -132,6 +155,7 @@ SWIFT
 cat > Incorrect.swift <<'SWIFT'
 import SwiftUI
 import AssetTypes
+import RiveAssetRuntime
 @MainActor func wrongOwner() {
     let first = \RiveAssets.ChestAsset.Model0Properties.progress
     _ = RiveAssets.second.viewModel(\.chest).bind(first, to: Binding.constant(Float(0.5)))
@@ -144,6 +168,7 @@ grep -E 'cannot convert|conflicting arguments|requires the types' wrong-owner.lo
 cat > Incorrect.swift <<'SWIFT'
 import SwiftUI
 import AssetTypes
+import RiveAssetRuntime
 @MainActor func wrongBoardModel() {
     _ = RiveAssets.chest.other.otherMachine.viewModel(\.chest)
 }
@@ -155,6 +180,7 @@ grep -E 'has no member|could not be inferred|cannot convert|requires the types' 
 cat > Incorrect.swift <<'SWIFT'
 import SwiftUI
 import AssetTypes
+import RiveAssetRuntime
 @MainActor func noAuthoredModel() {
     _ = RiveAssets.unbound.panel.viewModel(\.chest)
 }
@@ -166,6 +192,7 @@ grep 'has no member' no-model.log
 cat > Incorrect.swift <<'SWIFT'
 import SwiftUI
 import AssetTypes
+import RiveAssetRuntime
 @MainActor func wrongType() {
     _ = RiveAssets.chest.viewModel(\.chest).bind(\.progress, to: Binding.constant("bad"))
 }
@@ -175,13 +202,46 @@ if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-value.log
 fi
 grep -E 'cannot convert|conflicting arguments|requires the types|no exact matches' wrong-value.log
 
+# A selected machine must belong to that exact board, and explicit file
+# loading accepts only file paths, not artboards or machines.
+cat > Incorrect.swift <<'SWIFT'
+import RiveRuntime
+import AssetTypes
+import RiveAssetRuntime
+@MainActor func wrongMachine(worker: Worker) async throws {
+    _ = try await Rive(.chest.panel.otherMachine, worker: worker)
+}
+SWIFT
+if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-machine.log 2>&1; then
+    echo "Incorrect machine owner compiled"; exit 1
+fi
+grep -E 'no member|cannot infer|could not be inferred|no exact matches' wrong-machine.log
+cat > Incorrect.swift <<'SWIFT'
+import RiveRuntime
+import AssetTypes
+import RiveAssetRuntime
+@MainActor func wrongFile(worker: Worker) async throws {
+    _ = try await File(source: .local(.chest.panel), worker: worker)
+}
+SWIFT
+if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-file.log 2>&1; then
+    echo "Non-file source selection compiled"; exit 1
+fi
+grep -E 'requires that|conform|cannot infer|could not be inferred|no exact matches' wrong-file.log
+
 # Run deterministic fake-port synchronization tests using the emitted
 # implementation linked with the real SDK. They need no actual GPU.
 mac_frameworks="$sdk/macos-arm64_x86_64"
+mkdir -p "$fixture/core-mac"
+xcrun swiftc -disable-sandbox -swift-version 6 -parse-as-library -whole-module-optimization \
+    -target "$(uname -m)-apple-macos13.1" -module-name RiveAssetCore \
+    -emit-module -emit-module-path "$fixture/core-mac/RiveAssetCore.swiftmodule" \
+    -emit-object -o "$fixture/core-mac/core.o" "$repo"/Sources/RiveAssetCore/*.swift
 xcrun swiftc -disable-sandbox -swift-version 6 -parse-as-library \
     -target "$(uname -m)-apple-macos14.0" -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
+    -I "$fixture/core-mac" "$fixture/core-mac/core.o" \
     -F "$mac_frameworks" -framework RiveRuntime -Xlinker -rpath -Xlinker "$mac_frameworks" \
-    -module-cache-path "$fixture/modulecache-mac" Generated.swift \
+    -module-cache-path "$fixture/modulecache-mac" "$repo"/Sources/RiveAssetRuntime/*.swift \
     "$repo/Tests/Smoke/apple-binding-channel.swift" -o binding-tests
 ./binding-tests
 
@@ -189,6 +249,7 @@ xcrun swiftc -disable-sandbox -swift-version 6 -parse-as-library \
 # and each resolves its own bundle even if the application has a same-named file.
 mkdir -p Package/Sources/{ChestAssets,OtherAssets,Host}
 ln -s "$sdk" Package/RiveRuntime.xcframework
+cp -R "$repo/Sources/RiveAssetCore" "$repo/Sources/RiveAssetRuntime" Package/Sources/
 cp chest.riv Package/Sources/ChestAssets/chest.riv
 python3 "$repo/gradle-plugin/smoke/fixture.py" Package/Sources/OtherAssets/chest.riv 401
 cp chest.riv Package/Sources/Host/chest.riv
@@ -197,7 +258,7 @@ for module in ChestAssets OtherAssets; do
         --output "Package/Sources/$module/Generated.swift" "Package/Sources/$module/chest.riv"
     cat > "Package/Sources/$module/BundleProbe.swift" <<'SWIFT'
 import Foundation
-import RiveRuntime
+import RiveAssetRuntime
 public func generatedResourceURL() throws -> URL {
     let source = try RiveAssets.chest.selection.source()
     guard case .local(let name, let bundle) = source,
@@ -211,9 +272,11 @@ cat > Package/Package.swift <<'SWIFT'
 import PackageDescription
 let package = Package(name: "AppleBindingProbe", platforms: [.macOS("13.1")], targets: [
     .binaryTarget(name: "RiveRuntime", path: "RiveRuntime.xcframework"),
-    .target(name: "ChestAssets", dependencies: ["RiveRuntime"], resources: [.copy("chest.riv")]),
-    .target(name: "OtherAssets", dependencies: ["RiveRuntime"], resources: [.copy("chest.riv")]),
-    .executableTarget(name: "Host", dependencies: ["ChestAssets", "OtherAssets", "RiveRuntime"], resources: [.copy("chest.riv")])
+    .target(name: "RiveAssetCore"),
+    .target(name: "RiveAssetRuntime", dependencies: ["RiveAssetCore", "RiveRuntime"]),
+    .target(name: "ChestAssets", dependencies: ["RiveAssetRuntime"], resources: [.copy("chest.riv")]),
+    .target(name: "OtherAssets", dependencies: ["RiveAssetRuntime"], resources: [.copy("chest.riv")]),
+    .executableTarget(name: "Host", dependencies: ["ChestAssets", "OtherAssets", "RiveAssetRuntime"], resources: [.copy("chest.riv")])
 ])
 SWIFT
 cat > Package/Sources/Host/main.swift <<'SWIFT'
@@ -222,19 +285,20 @@ import SwiftUI
 import RiveRuntime
 import ChestAssets
 import OtherAssets
+import RiveAssetRuntime
 
 @MainActor
 func views(worker: Worker) -> some View {
     VStack {
-        ChestAssets.RiveAssetView(
+        RiveAssetView(
             ChestAssets.RiveAssets.chest.panel.main
                 .viewModel(\.chest, instance: \.closed)
                 .bind(\.progress, to: Binding.constant(Float(0.5)))
                 .bind(\.child.label, to: Binding.constant("Hi"))
                 .bind(\.mode, to: Binding.constant(.light)),
-            worker: worker
+            worker: .custom(worker)
         )
-        OtherAssets.RiveAssetView(OtherAssets.RiveAssets.chest, worker: worker)
+        RiveAssetView(OtherAssets.RiveAssets.chest, worker: .custom(worker))
     }
 }
 
@@ -242,9 +306,17 @@ let first = try ChestAssets.generatedResourceURL()
 let second = try OtherAssets.generatedResourceURL()
 let host = Bundle.module.url(forResource: "chest", withExtension: "riv")!
 precondition(first != second && first != host && second != host)
+precondition(ChestAssets.RiveAssets.chest.selection.identity != OtherAssets.RiveAssets.chest.selection.identity)
 precondition(ChestAssets.RiveAssets.chest.size.width == 320)
 precondition(OtherAssets.RiveAssets.chest.size.width == 401)
 print("Apple typed module resource isolation: PASS")
+@MainActor func nativeRenderers(worker: Worker) async throws {
+    _ = try await Rive(ChestAssets.RiveAssets.chest.panel.main, worker: worker)
+    _ = try await Rive(OtherAssets.RiveAssets.chest, worker: worker)
+    _ = try await File(source: .local(ChestAssets.RiveAssets.chest), worker: worker)
+    _ = try await File(source: .local(OtherAssets.RiveAssets.chest), worker: worker)
+}
+
 SWIFT
 (
     cd Package

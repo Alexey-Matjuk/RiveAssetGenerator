@@ -19,6 +19,7 @@ HOSTS = {
     "linux-x86_64": ("os(Linux) && arch(x86_64)", ["x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"]),
 }
 PLUGIN = "Plugins/RiveCatalogPlugin/plugin.swift"
+LIBRARY_SOURCES = ('Sources/RiveAssetCore/RiveCatalogMetadata.swift', 'Sources/RiveAssetCore/RiveSelection.swift', 'Sources/RiveAssetRuntime/NativeRive.swift', 'Sources/RiveAssetRuntime/RiveAssetUIView.swift', 'Sources/RiveAssetRuntime/RiveAssetView.swift', 'Sources/RiveAssetRuntime/RiveBinding.swift', 'Sources/RiveAssetRuntime/RiveWorkerSource.swift')
 ROOT = "RiveCatalog.artifactbundle/"
 URL = "https://github.com/Alexey-Matjuk/RiveAssetGenerator/releases/download"
 
@@ -65,6 +66,9 @@ class SwiftPMDistributionTests(unittest.TestCase):
         shutil.copyfile(REPO / "tools/swiftpm_distribution.py", self.packager)
         (self.repo / PLUGIN).parent.mkdir(parents=True)
         shutil.copyfile(REPO / PLUGIN, self.repo / PLUGIN)
+        for name in LIBRARY_SOURCES:
+            (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO / name, self.repo / name)
         for notice in ("LICENSE", "LICENSE.Rive", "LICENSE.StaticSDK"):
             shutil.copyfile(REPO / notice, self.repo / notice)
         git(self.repo, "add", ".")
@@ -100,15 +104,16 @@ class SwiftPMDistributionTests(unittest.TestCase):
         self.assertEqual(record["version"], version)
         self.assertEqual(set(record["hosts"]), set(hosts))
         self.assertEqual(set(record), {"sourceCommit", "sourceTree", "runtimeCommit", "version", "hosts",
-                                      "pluginSHA256", "packageManifestSHA256"})
+                                      "pluginSHA256", "packageManifestSHA256", "librarySourceSHA256"})
+        self.assertEqual(record["librarySourceSHA256"], {name: sha((package / name).read_bytes()) for name in LIBRARY_SOURCES})
         self.assertEqual(record["pluginSHA256"], sha((package / PLUGIN).read_bytes()))
         manifest = (package / "Package.swift").read_text()
-        self.assertIn('platforms: [.macOS("13.1")]', manifest)
+        self.assertIn('.macOS("13.1")', manifest)
         self.assertEqual(record["packageManifestSHA256"], sha(manifest.encode()))
         self.assertIn('    binary,\n    .plugin(name: "RiveCatalogPlugin",', manifest)
         self.assertIn('#else\n#error("RiveAssetGenerator has no prebuilt tool for this build host.")\n#endif', manifest)
         self.assertNotIn("artifactbundleindex", manifest)
-        self.assertEqual(len(re.findall(r"^#(?:if|elseif) ", manifest, re.M)), len(hosts))
+        self.assertEqual(len(re.findall(r"^#(?:if|elseif) ", manifest, re.M)), len(hosts) + 1)
         self.assertEqual(manifest.count("Target.binaryTarget("), len(hosts))
         expected_assets = {"RELEASE.json", "RELEASE.json.sha256"}
         for i, host in enumerate(hosts):
@@ -144,7 +149,9 @@ class SwiftPMDistributionTests(unittest.TestCase):
                     self.assertEqual(zipped.read(ROOT + notice), (self.repo / notice).read_bytes())
         self.assertEqual({p.name for p in assets.iterdir()}, expected_assets)
         self.assertFalse(any(package.rglob("*.zip")))
-        self.assertFalse((package / "Sources").exists())
+        self.assertEqual({str(f.relative_to(package)) for f in (package / "Sources").rglob("*.swift")}, set(LIBRARY_SOURCES))
+        self.assertFalse((package / "Sources/RiveRuntimeC").exists())
+        self.assertFalse((package / "Sources/RiveCatalogCLI").exists())
         self.assertFalse((package / ".gitmodules").exists())
         return record
 

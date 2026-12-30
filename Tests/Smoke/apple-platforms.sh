@@ -2,6 +2,7 @@
 # Compile the exact generated source and an independent consumer against every
 # Apple SDK slice supported by Rive. No device, simulator runtime or GPU needed.
 set -euo pipefail
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
 sdk="${1:?RiveRuntime.xcframework directory}"
 generated="${2:?Generated Swift file}"
 work="${3:?Isolated working directory}"
@@ -15,9 +16,25 @@ import SwiftUI
 import Observation
 import RiveRuntime
 import AssetTypes
+import RiveAssetRuntime
 #if RIVE_EXPECT_UIKIT
 import UIKit
 #endif
+
+// Each shorthand resolves to the same concrete generated scope.
+@MainActor func nativePlayback(worker: Worker) async throws {
+    _ = try await Rive(.chest, worker: worker)
+    _ = try await Rive(.chest.panel, worker: worker)
+    _ = try await Rive(.chest.panel.main, worker: worker)
+    _ = try await File(source: .local(.chest), worker: worker)
+    _ = RiveAssetView(.chest.panel.main)
+    _ = RiveAssetView(.chest.panel.main, worker: .shared)
+    _ = RiveAssetView(.chest.panel.main, worker: .custom(worker))
+    _ = RiveAssetView(.chest.panel.main, worker: .custom { try await Worker() })
+    let path = RiveAssets.chest.panel.main
+    precondition(path.artboardName == "Panel" && path.stateMachineName == "Main")
+    precondition(path.resourceName == "chest" && path.size.width == 320)
+}
 
 @MainActor
 struct BindingView: View {
@@ -25,12 +42,12 @@ struct BindingView: View {
     let worker: Worker
     var body: some View {
         VStack {
-            RiveAssetView(RiveAssets.chest.panel.main, worker: worker)
+            RiveAssetView(RiveAssets.chest.panel.main, worker: .custom(worker))
             RiveAssetView(
                 RiveAssets.chest.panel.main
                     .viewModel(\.chest, instance: \.closed)
                     .bind(\.progress, to: $progress),
-                worker: worker
+                worker: .custom(worker)
             )
             Text(String(progress))
         }
@@ -45,15 +62,18 @@ struct BindingView: View {
 @available(iOS 17, macOS 14, tvOS 17, visionOS 1, macCatalyst 17, *)
 @MainActor func observableView(model: Model, worker: Worker) -> some View {
     RiveAssetView(RiveAssets.chest.viewModel(\.chest).bind(\.progress, to: model, at: \.progress),
-                  worker: worker)
+                  worker: .custom(worker))
 }
 
 #if RIVE_EXPECT_UIKIT
 @MainActor func nativeView(worker: Worker) -> UIView {
-    let view = RiveAssetUIView(RiveAssets.chest.panel.main, worker: worker)
+    _ = RiveAssetUIView(.chest.panel.main)
+    _ = RiveAssetUIView(.chest.panel.main, worker: .shared)
+    _ = RiveAssetUIView(.chest.panel.main, worker: .custom { try await Worker() })
+    let view = RiveAssetUIView(RiveAssets.chest.panel.main, worker: .custom(worker))
     view.isPaused = true
     view.frameRate = .fps(30)
-    view.configure(RiveAssets.chest, worker: worker)
+    view.configure(RiveAssets.chest)
     return view
 }
 
@@ -61,7 +81,7 @@ struct BindingView: View {
 @MainActor func nativeBinding(model: Model, worker: Worker) -> UIView {
     let configuration = RiveAssets.chest.viewModel(\.chest)
         .bind(\.progress, to: model, at: \.progress)
-    return RiveAssetUIView(configuration, worker: worker)
+    return RiveAssetUIView(configuration, worker: .custom(worker))
 }
 #endif
 SWIFT
@@ -82,7 +102,11 @@ probe() {
         args+=(-F "$sdk_path/System/iOSSupport/System/Library/Frameworks"
               -I "$sdk_path/System/iOSSupport/usr/include")
     fi
-    "${args[@]}" -parse-as-library -emit-module -module-name AssetTypes \
+    "${args[@]}" -parse-as-library -emit-module -module-name RiveAssetCore \
+        -emit-module-path "$out/RiveAssetCore.swiftmodule" "$repo"/Sources/RiveAssetCore/*.swift
+    "${args[@]}" -I "$out" -parse-as-library -emit-module -module-name RiveAssetRuntime \
+        -emit-module-path "$out/RiveAssetRuntime.swiftmodule" "$repo"/Sources/RiveAssetRuntime/*.swift
+    "${args[@]}" -I "$out" -parse-as-library -emit-module -module-name AssetTypes \
         -emit-module-path "$out/AssetTypes.swiftmodule" "$generated"
     "${args[@]}" -I "$out" -typecheck "$work/Caller.swift"
     echo "Apple platform typecheck: $label ($target) PASS"

@@ -37,11 +37,18 @@ shutil.copy2(executable, binary)
     }
 }))
 shutil.copytree(repo / "Plugins/RiveCatalogPlugin", fixture / "Plugins/RiveCatalogPlugin")
+for module in ("RiveAssetCore", "RiveAssetRuntime"):
+    shutil.copytree(repo / "Sources" / module, fixture / "Sources" / module)
 (fixture / "Package.swift").write_text("""// swift-tools-version: 6.2
 import PackageDescription
-let package = Package(name: "RiveAssetGenerator", platforms: [.macOS(.v14)],
-    products: [.plugin(name: "RiveCatalogPlugin", targets: ["RiveCatalogPlugin"])],
+let package = Package(name: "RiveAssetGenerator", platforms: [.iOS(.v14), .macOS("13.1"), .tvOS(.v16), .visionOS(.v1), .macCatalyst(.v14)],
+    products: [.plugin(name: "RiveCatalogPlugin", targets: ["RiveCatalogPlugin"]),
+               .library(name: "RiveAssetCore", targets: ["RiveAssetCore"]),
+               .library(name: "RiveAssetRuntime", targets: ["RiveAssetRuntime"])],
+    dependencies: [.package(path: "./rive-ios")],
     targets: [.binaryTarget(name: "RiveCatalogBinary", path: "RiveCatalog.artifactbundle"),
+              .target(name: "RiveAssetCore"),
+              .target(name: "RiveAssetRuntime", dependencies: ["RiveAssetCore", .product(name: "RiveRuntime", package: "rive-ios")]),
               .plugin(name: "RiveCatalogPlugin", capability: .buildTool(), dependencies: ["RiveCatalogBinary"])])
 """)
 
@@ -61,19 +68,7 @@ let package = Package(name: "RiveRuntime",
 example = fixture / "Examples/iOS"
 shutil.copytree(repo / "Examples/iOS", example,
                 ignore=shutil.ignore_patterns(".build", ".swiftpm", "DerivedData", "xcuserdata", "*.xcuserstate"))
-manifest = example / "BindingExampleAssets/Package.swift"
-original = '.package(url: "https://github.com/rive-app/rive-ios.git", exact: "6.32.1")'
-contents = manifest.read_text()
-assert contents.count(original) == 1
-manifest.write_text(contents.replace(original, '.package(name: "rive-ios", path: "../../../rive-ios")'))
-project = example / "RiveBindingExample.xcodeproj/project.pbxproj"
-contents = project.read_text()
-original = '''isa = XCRemoteSwiftPackageReference;
-            repositoryURL = "https://github.com/rive-app/rive-ios.git";
-            requirement = { kind = exactVersion; version = 6.32.1; };'''
-assert contents.count(original) == 1
-project.write_text(contents.replace(original, '''isa = XCLocalSwiftPackageReference;
-            relativePath = "../../rive-ios";'''))
+
 PYTHON
 
 # CI may use an already-installed iPhone simulator. No simulator is created or
@@ -132,4 +127,5 @@ notice="$(dirname "$resource")/LICENSE.RiveExample"
 test -f "$notice"
 cmp "$notice" "$repo/Examples/iOS/BindingExampleAssets/Sources/BindingExampleAssets/Resources/LICENSE.RiveExample"
 echo "iOS example app and isolated asset package: PASS"
+
 

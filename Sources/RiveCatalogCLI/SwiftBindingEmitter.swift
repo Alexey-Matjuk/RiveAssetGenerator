@@ -1,14 +1,14 @@
 import Foundation
 import RiveMetadata
 
-/// Additive API. The existing RiveAsset enum, selection references and stock SDK
-/// overloads are intentionally unchanged. Each generated concrete asset scope
-/// carries only that file's models and each model carries its own property keys.
+/// One generated resource tree. SDK-specific schema extensions are conditional;
+/// resource names, metadata and concrete selections remain available without SDK.
 enum SwiftBindingEmitter {
     private static let reserved: Set<String> = [
         "self", "Self", "super", "init", "deinit", "subscript", "Type", "Protocol",
         "selection", "viewModels", "viewModel", "size", "pathPrefix", "path", "rawValue",
-        "allCases", "hashValue", "hash", "description", "invalid", "none"
+        "allCases", "hashValue", "hash", "description", "invalid", "none",
+        "metadata", "resourceName", "artboardName", "stateMachineName"
     ]
 
     private struct Symbol {
@@ -36,25 +36,37 @@ enum SwiftBindingEmitter {
         symbol.usable ? [] : ["\(indent)@available(*, unavailable, message: \(SwiftEmitter.literal("Cannot uniquely address this \(kind): \(symbol.raw)")))"]
     }
 
-    static func emit(_ entries: [RiveCatalogEntry]) -> [String] {
-        var lines = ["", "#if canImport(RiveRuntime) && canImport(Observation)",
-                     "import RiveRuntime", "import Observation", "", SwiftBindingSupport.source, "",
-                     "public enum RiveAssets {"]
+    static func emit(_ entries: [RiveCatalogEntry], candidates: [String: [String]]) -> [String] {
+        var lines = ["", "public enum RiveAssets {"]
         var allocatedTypes = Set(entries.map(\.identifier))
-        for entry in entries {
+        var extensions = [String](), platformExtensions = [String]()
+        var allFiles = [String]()
+        for (index, entry) in entries.enumerated() {
             let base = entry.identifier.prefix(1).uppercased() + entry.identifier.dropFirst() + "Asset"
             var type = base, suffix = 2
             while !allocatedTypes.insert(type).inserted { type = "\(base)_\(suffix)"; suffix += 1 }
-            lines.append("    public static let `\(entry.identifier)` = \(type)()")
-            lines += fileScope(entry, type: type)
+            let member = "`\(entry.identifier)`"
+            lines.append("    public static let \(member) = \(type)()")
+            allFiles.append(member)
+            extensions += ["", "public extension RiveAssetSelection where Self == RiveAssets.\(type) {",
+                           "    static var \(member): Self { RiveAssets.\(member) }", "}"]
+            let scoped = fileScope(entry, index: index, type: type, candidates: candidates[entry.resource, default: []])
+            lines += scoped.lines
+            platformExtensions += scoped.extensions
         }
-        lines += ["}", "", SwiftBindingViews.source, "", SwiftUIKitEmitter.source, "#endif", ""]
+        lines += ["", "    public static var allCases: [any RiveAssetFileSelection] { [\(allFiles.joined(separator: ", "))] }", "}"]
+        lines += extensions
+        lines += ["", "#if canImport(RiveAssetRuntime)",
+                  ""]
+        lines += platformExtensions
+        lines += ["#endif", ""]
         return lines
     }
 
-    private static func fileScope(_ entry: RiveCatalogEntry, type: String) -> [String] {
+    private static func fileScope(_ entry: RiveCatalogEntry, index: Int, type: String, candidates: [String]) -> (lines: [String], extensions: [String]) {
         let file = entry.metadata
         let resource = SwiftEmitter.literal(entry.resource)
+        let resourceNames = ([entry.resource] + candidates).map(SwiftEmitter.literal).joined(separator: ", ")
         let models = symbols(file.viewModels.map(\.name))
         // An artboard declares one primary binding schema. Do not infer that
         // any other file-local model is compatible with this artboard.
@@ -64,21 +76,20 @@ enum SwiftBindingEmitter {
                   models.contains(where: { $0.index == index && $0.usable }) else { return nil }
             return "ModelSelection\(index)"
         }
-        func conformance(_ scope: String?) -> String {
-            scope == nil ? "RiveAssetSelection" : "RiveAssetBindableSelection"
-        }
-        func bindingMembers(_ scope: String?, indent: String) -> [String] {
-            guard let scope else { return [] }
-            return ["\(indent)public typealias Models = \(scope)",
-                    "\(indent)public var viewModels: Models { .init() }"]
+        var extensions = [String]()
+        func addBinding(_ scope: String?, qualified: String) {
+            guard let scope else { return }
+            extensions += ["", "extension RiveAssets.\(type)\(qualified): RiveAssetBindableSelection {",
+                           "    public typealias Models = RiveAssets.\(type).\(scope)",
+                           "    public var viewModels: Models { .init() }", "}"]
         }
         let defaultScope = modelScope(file.artboards.first?.viewModelIndex)
-        var lines = ["", "    public struct \(type): \(conformance(defaultScope)) {",
+        var lines = ["", "    public struct \(type): RiveAssetFileSelection {",
                      "        fileprivate init() {}",
                      "        public var selection: RiveSelection {",
-                     "            .init(identity: \(resource), artboard: nil, machine: nil, source: { try RiveRuntime.Source.local(.`\(entry.identifier)`) }, size: CGSize(width: \(file.artboards[0].width), height: \(file.artboards[0].height)))",
+                     "            .init(resourceName: \(resource), metadata: __RiveCatalogInventory.file\(index), resourceNames: [\(resourceNames)], bundle: __riveResourceBundle)",
                      "        }"]
-        lines += bindingMembers(defaultScope, indent: "        ")
+        addBinding(defaultScope, qualified: "")
 
         for board in symbols(file.artboards.map(\.name)) {
             let item = file.artboards[board.index]
@@ -86,25 +97,26 @@ enum SwiftBindingEmitter {
             let primary = modelScope(item.viewModelIndex)
             lines += unavailable(board, indent: "        ", kind: "artboard")
             lines += ["        public var `\(board.name)`: \(scope) { .init() }",
-                      "        public struct \(scope): \(conformance(primary)) {", "            fileprivate init() {}",
+                      "        public struct \(scope): RiveAssetSelection {", "            fileprivate init() {}",
                       "            public var selection: RiveSelection {",
-                      "                .init(identity: \(resource), artboard: \(SwiftEmitter.literal(item.name)), machine: nil, source: { try RiveRuntime.Source.local(.`\(entry.identifier)`) }, size: CGSize(width: \(item.width), height: \(item.height)))",
+                      "                \(type)().selection.selecting(board: \(board.index))",
                       "            }"]
-            lines += bindingMembers(primary, indent: "            ")
+            addBinding(primary, qualified: ".\(scope)")
             for machine in symbols(item.stateMachines.map(\.name)) {
                 let machineScope = "Machine\(machine.index)"
                 lines += unavailable(machine, indent: "            ", kind: "state machine")
                 lines += ["            public var `\(machine.name)`: \(machineScope) { .init() }",
-                          "            public struct \(machineScope): \(conformance(primary)) {", "                fileprivate init() {}",
+                          "            public struct \(machineScope): RiveAssetSelection {", "                fileprivate init() {}",
                           "                public var selection: RiveSelection {",
-                          "                    .init(identity: \(resource), artboard: \(SwiftEmitter.literal(item.name)), machine: \(SwiftEmitter.literal(machine.raw)), source: { try RiveRuntime.Source.local(.`\(entry.identifier)`) }, size: CGSize(width: \(item.width), height: \(item.height)))",
+                          "                    \(scope)().selection.selecting(machine: \(machine.index))",
                           "                }"]
-                lines += bindingMembers(primary, indent: "                ")
+                addBinding(primary, qualified: ".\(scope).\(machineScope)")
                 lines.append("            }")
             }
             lines.append("        }")
         }
 
+        lines += ["        #if canImport(RiveAssetRuntime)"]
         let associated = Set(file.artboards.compactMap(\.viewModelIndex))
         for model in models where associated.contains(model.index) && modelScope(model.index) != nil {
             let item = file.viewModels[model.index]
@@ -132,7 +144,7 @@ enum SwiftBindingEmitter {
                 case "ViewModelPropertyNumber": output = ("RivePropertyKey<Float>", ".number(path(\(name)))")
                 case "ViewModelPropertyString": output = ("RivePropertyKey<String>", ".string(path(\(name)))")
                 case "ViewModelPropertyBoolean": output = ("RivePropertyKey<Bool>", ".boolean(path(\(name)))")
-                case "ViewModelPropertyColor": output = ("RivePropertyKey<RiveRuntime.Color>", ".color(path(\(name)))")
+                case "ViewModelPropertyColor": output = ("RivePropertyKey<RiveColor>", ".color(path(\(name)))")
                 case "ViewModelPropertyEnumCustom":
                     if let ei = property.enumIndex, file.enums.indices.contains(ei), !file.enums[ei].cases.isEmpty {
                         output = ("RivePropertyKey<Enum\(ei)>", ".enumeration(path(\(name)))")
@@ -157,6 +169,6 @@ enum SwiftBindingEmitter {
             }
             lines.append("        }")
         }
-        return lines + ["    }"]
+        return (lines + ["        #endif", "    }"], extensions)
     }
 }

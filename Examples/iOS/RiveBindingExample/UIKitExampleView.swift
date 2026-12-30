@@ -1,6 +1,6 @@
 import BindingExampleAssets
 import Observation
-import RiveRuntime
+import RiveAssetRuntime
 import SwiftUI
 import UIKit
 
@@ -59,7 +59,7 @@ final class RatingViewController: UIViewController {
             RiveAssets.ratingAnimationAll.simple.stateMachine1
                 .viewModel(\.ratingAnimation)
                 .bind(\.numberStar, to: model, at: \.rating),
-            worker: worker,
+            worker: .custom(worker),
             onError: { [weak self] error in self?.errorLabel.text = error.localizedDescription }
         )
         animation.isAccessibilityElement = true
@@ -137,3 +137,4 @@ final class RatingViewController: UIViewController {
         }
     }
 }
+
