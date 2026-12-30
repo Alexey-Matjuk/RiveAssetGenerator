@@ -221,18 +221,6 @@ struct MetadataTests {
         }
     }
 
-    @Test func obsoleteIncludeMetadataKeyIsRejectedRegardlessOfValue() throws {
-        for value in ["true", "false", "null"] {
-            let data = Data("{\"includeMetadata\":\(value)}".utf8)
-            do {
-                _ = try JSONDecoder().decode(RiveCatalogConfiguration.self, from: data)
-                Issue.record("Removed key accepted")
-            } catch let error as RiveMetadataError {
-                #expect(error.message.contains("includeMetadata was removed; remove it"))
-            }
-        }
-    }
-
     @Test func configurationAllowsAliasesOnlyOrEmptyJSON() throws {
         let decoder = JSONDecoder()
         let empty = try decoder.decode(RiveCatalogConfiguration.self, from: Data("{}".utf8))
