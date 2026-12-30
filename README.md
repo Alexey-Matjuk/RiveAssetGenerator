@@ -86,7 +86,7 @@ Rive(RiveAssets.OpeningPanel, worker)
 // Or: Rive(R.raw.opening_panel, worker)
 ```
 
-See [advanced usage](docs/advanced.md) to select a specific artboard or state machine, inspect metadata, and use native SDK sources.
+See [Apple Advanced](docs/apple-advanced.md) or [Android Advanced](docs/android-advanced.md) for scoped playback and metadata.
 
 ## Configuration
 
