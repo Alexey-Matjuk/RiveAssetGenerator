@@ -1,0 +1,69 @@
+"""Check CI diagnostics without copying raw logs or claiming unknown root causes."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from ci_job_summary import render
+
+
+def item(outcome, conclusion=None, **outputs):
+    return {"outcome": outcome, "conclusion": conclusion or outcome, "outputs": outputs}
+
+
+class JobSummaryTests(unittest.TestCase):
+    def test_verified_retry_recovered_only_after_exact_version_check(self):
+        steps = {"swift-setup": item("success", retry="true"),
+                 "swift-retry": item("success"), "swift-verify": item("success")}
+        summary = render("macos-aarch64", "success", steps)
+        self.assertIn("PASSED", summary)
+        self.assertIn("Recovered verified Swift download interruption", summary)
+        steps["swift-verify"] = item("failure")
+        summary = render("macos-aarch64", "failure", steps)
+        self.assertIn("recovery is not confirmed", summary)
+        self.assertIn("Verify exact Swift version", summary)
+        self.assertNotIn("Recovered", summary)
+
+    def test_retry_exhausted_only_known_if_verified(self):
+        steps = {"swift-setup": item("success", retry="true"),
+                 "swift-retry": item("failure", transfer_interruption="true")}
+        summary = render("linux-x86_64", "failure", steps)
+        self.assertIn("FAILED", summary)
+        self.assertIn("bounded retry exhausted", summary)
+        steps["swift-retry"] = item("failure")
+        summary = render("linux-x86_64", "failure", steps)
+        self.assertIn("cause unclassified", summary)
+        self.assertNotIn("bounded retry exhausted", summary)
+
+    def test_ui_failure_artifact_platform_and_exact_stage(self):
+        for stage, host, filename in (
+            ("ios-ui", "macos-aarch64", "ios-ui-failure-macos-aarch64-2"),
+            ("android-ui", "linux-x86_64", "android-ui-failure-linux-x86_64-2"),
+        ):
+            summary = render(host, "failure", {stage: item("failure")},
+                             "https://github.com/example/repo/actions/runs/42", "2")
+            self.assertIn("UI validation", summary)
+            self.assertIn("assertion or runner cause unclassified", summary)
+            self.assertIn(filename, summary)
+            self.assertIn("/actions/runs/42", summary)
+            self.assertNotIn("Recovered", summary)
+
+    def test_optional_failures_unknown_and_cancelled(self):
+        summary = render("macos-aarch64", "success", {"save-debug": item("failure", "success")})
+        self.assertIn("Non-blocking warnings", summary)
+        self.assertIn("PASSED", summary)
+        self.assertNotIn("Failed stage(s)", summary)
+        summary = render("linux-x86_64", "failure", {"unexpected": item("failure")})
+        self.assertIn("could not be determined", summary)
+        self.assertNotIn("PASSED", summary)
+        summary = render("linux-x86_64", "cancelled", {"android-ui": item("cancelled")})
+        self.assertIn("CANCELLED", summary)
+        self.assertIn("not a passing result", summary)
+        self.assertNotIn("PASSED", summary)
+
+    def test_no_raw_step_outputs_or_unknown_labels_leak(self):
+        summary = render("classification", "failure",
+                         {"docs-check": item("failure", secret="SENSITIVE-DATA"),
+                          "unknown-SENSITIVE-DATA": item("failure")})
+        self.assertIn("Check Markdown and offline CI tests", summary)
+        self.assertNotIn("SENSITIVE-DATA", summary)

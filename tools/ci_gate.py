@@ -1,22 +1,34 @@
 #!/usr/bin/env python3
-"""Report CI conclusion accurately; only complete required validation passes."""
+"""Report CI conclusion accurately; only complete selected validation passes."""
 import argparse
+import json
 import os
 
+from ci_change_scope import ANDROID, APPLE, AUTOMATION, DOCS, FULL, validation_matrix
 
-def evaluate(classify, scope, native):
+
+def evaluate(classify, scope, native, matrix=None, event="pull_request"):
     if "cancelled" in (classify, native):
-        # A skipped required job can count as successful on GitHub. Keep
-        # incomplete validation non-green even if this was a superseded run.
         return False, "cancelled", "Required validation was cancelled or superseded; no passing result."
     if classify != "success":
         return False, "failed", f"Change classification did not succeed ({classify})."
-    if (scope, native) in {("docs", "skipped"), ("automation", "skipped")}:
+    if scope not in {DOCS, AUTOMATION, APPLE, ANDROID, FULL}:
+        return False, "incomplete", "Change classification did not return a recognized scope."
+    if event not in {"pull_request", "push", "workflow_dispatch"}:
+        return False, "incomplete", "Unexpected validation event."
+    if event == "workflow_dispatch" and scope != FULL:
+        return False, "incomplete", "Manual validation must select every native host."
+    expected = validation_matrix(scope, event)
+    # The aggregate matrix result is sufficient only if the exact planned
+    # runner/host entries were selected. Missing or extra hosts are not green.
+    if matrix != expected:
+        return False, "incomplete", "Selected native host matrix does not match the required scope."
+    if scope in {DOCS, AUTOMATION} and native == "skipped":
         return True, "passed", "Fast validation passed; native build not required."
-    if (scope, native) == ("full", "success"):
-        return True, "passed", "Selected native host validation passed."
+    if scope in {APPLE, ANDROID, FULL} and native == "success":
+        return True, "passed", "All selected native host validation passed."
     if native == "failure":
-        return False, "failed", "Required native validation failed; inspect the failed step."
+        return False, "failed", "Native validation failed; inspect the platform job summary and failed step."
     return False, "incomplete", "Required validation did not produce the expected result."
 
 
@@ -25,15 +37,29 @@ def main():
     parser.add_argument("--classify", required=True)
     parser.add_argument("--scope", required=True)
     parser.add_argument("--native", required=True)
+    parser.add_argument("--matrix", required=True)
+    parser.add_argument("--event", required=True)
     args = parser.parse_args()
-    success, kind, detail = evaluate(args.classify, args.scope, args.native)
+    try:
+        matrix = json.loads(args.matrix)
+    except (ValueError, TypeError):
+        matrix = None
+    success, kind, detail = evaluate(args.classify, args.scope, args.native, matrix, args.event)
     print(f"CI result: {kind.upper()}: {detail}")
     print(f"Classification={args.classify}; scope={args.scope}; native={args.native}")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as out:
             out.write(f"### CI: {kind.upper()}\n\n{detail}\n\n")
-            out.write(f"Classification: `{args.classify}`; scope: `{args.scope}`; native: `{args.native}`.\n")
+            out.write(f"Classification: {args.classify}; scope: {args.scope}; native: {args.native}.\n\n")
+            if isinstance(matrix, dict) and matrix == validation_matrix(args.scope, args.event):
+                hosts = ", ".join(row["host"] for row in matrix["include"]) or "none"
+                out.write(f"Selected hosts: {hosts}.\n\n")
+            server, repo, run = (os.environ.get(name) for name in
+                                 ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"))
+            if all((server, repo, run)):
+                out.write(f"[Open workflow jobs, platform summaries, logs and artifacts]"
+                          f"({server}/{repo}/actions/runs/{run}).\n")
     if not success:
         level = "notice" if kind == "cancelled" else "error"
         print(f"::{level} title=CI {kind}::{detail}")

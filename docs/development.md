@@ -28,20 +28,46 @@ The [CI workflow](../.github/workflows/native-metadata.yml) selects its
 validation scope automatically on pull requests and pushes to `main`.
 The [change classifier](../tools/ci_change_scope.py) reads the Git diff using
 the trusted base commit's classifier; missing or ambiguous history defaults
-to full validation.
+to both platforms.
 
-| Mode | When | Native hosts |
+| Mode | When | Native hosts / app checks |
 | --- | --- | --- |
 | Fast | Only root README, example READMEs, docs Markdown, or allowlisted publication workflows, signing/publishing scripts and their offline tests | None |
-| Standard | Generator, Swift/Kotlin, dependencies, build recipes, CI rules, unknown paths or mixed changes | macOS arm64, Linux x86_64 |
-| Full | Manual CI or release artifact preparation | macOS arm64, macOS x86_64, Linux x86_64 |
+| Apple | Only Apple runtime, iOS example/tests and Apple-only smoke tests | macOS arm64; native tests, Apple integration and iOS UI |
+| Android | Only Kotlin libraries, Gradle plugin, Android example/tests and Android-only smoke tests | Linux x86_64; native host tests, Kotlin/Android integration and Android UI |
+| Standard (both) | Common generator, metadata/native runtime, SwiftPM Core/plugin, shared dependencies/fixtures, CI rules, unknown paths, or mixed platform changes | macOS arm64 and Linux x86_64; both platform suites |
+| Full | Manual CI | macOS arm64, macOS x86_64 and Linux x86_64; both platform suites |
+
+The classifier routes only explicitly platform-owned paths, never individual
+tests. Shared files include the Swift CLI, C++ runtime, Package.swift, the
+SwiftPM metadata-only product/plugin (also used on Linux), and the generated
+fixture script used by both Apple and Android smoke tests. A change of file
+type/mode, symlink, malformed diff, unknown path, or release administration
+mixed with platform code requires Standard validation. Docs alongside
+platform code do not broaden the selected platform. Both old and new sides
+of a rename are classified.
 
 Every CI run checks documentation links, Python tests and the classifier.
-Fast validation also checks diff whitespace. The final required `CI` job
-verifies that all selected checks succeeded. Canceled or incomplete required
-jobs do not count as a passing result; the gate distinguishes them from a
-failed validation. Release builds always use reviewed source and do not
-reuse compiler caches.
+The tests execute the actual workflow scope shell and gate using real temporary
+Git histories for Fast, Apple, Android, shared and manual changes. Fast also
+checks diff whitespace. The final required `CI` job validates the exact
+selected host matrix and requires the aggregate native result to succeed
+when any host is selected, or to be explicitly skipped for Fast. Cancellation,
+failure, incomplete results and unexpected skips never pass.
+
+Each selected runner writes a concise GitHub Actions Job Summary identifying
+the platform and failed stage, distinguishing verified toolchain transfer
+interruptions from validation stages and unclassified causes. A recovered
+Swift transfer retry is a warning, not a failed test converted to success.
+If the runner can finish its reporting step, UI failures include instructions
+for finding the seven-day diagnostic artifact and the precise job log.
+For a runner that disappears before reporting, the final gate still reports
+incomplete/cancelled validation and links to the run. No raw step output or
+credentials are copied into the summary.
+
+Release artifact preparation remains an independent comprehensive three-host
+build and consumer/package validation, with no classifier or compiler cache.
+Run full manual CI (including both UI suites) before publishing a release.
 
 The pinned Swift toolchain setup validates the exact requested version.
 A verified transient Swift download failure can retry setup once; the
@@ -86,12 +112,17 @@ Each smoke test creates a disposable consumer with synthetic .riv fixtures.
 | [Gradle JVM](../gradle-plugin/smoke/run.sh) | Maven plugin resolution, generated Kotlin API, configuration cache and resource changes |
 | [Gradle KMP](../gradle-plugin/smoke/kmp.sh) | Shared resource discovery and compiled multiplatform catalog |
 | [Android](../gradle-plugin/smoke/android.sh) | Native raw/asset ownership, Compose compilation and APK packaging (no device rendering) |
+| [Android example UI](../gradle-plugin/smoke/android-ui.sh) | Actual Android example on an API 36 hosted Linux emulator using the freshly published local test runtime |
 
 The iOS example builds for testing once and runs the UI cases without
 rebuilding. A failure retains the XCTest result bundle (including
 diagnostic screenshots when available) as a CI artifact for seven days.
 Only the SDK's explicit missing-Metal-device condition may skip a
-render-dependent test; deterministic layout checks do not need Metal.
+render-dependent iOS test; deterministic layout checks do not need Metal.
+The Android UI check boots a disposable KVM emulator on the hosted Linux
+runner, installs the example and its instrumentation test APK, and retains
+failure diagnostics for seven days. Neither UI suite requires a personal Mac
+or phone; emulator/simulator results are not physical-device claims.
 
 ## Release
 
