@@ -145,9 +145,8 @@ The plugin adds a version-matched `rive-asset-core` dependency and, only when Co
 
 ## Advanced Usage & Examples
 
-- [Advanced usage](docs/advanced.md) — plain playback, ordinary SwiftUI Binding (iOS 14+), scoped references and native SDK access.
-- [Typed bindings and native comparisons](docs/bindings.md) — UIKit, named presets, supported properties and complete paired examples.
-- [Apple view API](docs/apple-view-api.md) and [Android view API](docs/android.md#android-compose-convenience) — sizing, shared workers, playback policies, loading/errors and trigger listeners.
+- [Apple Advanced](docs/apple-advanced.md) and [Android Advanced](docs/android-advanced.md) — scoped playback, metadata, binding and native SDK access.
+- [Typed bindings and native comparisons](docs/bindings.md) — shared property support, named presets and equivalent native/generated examples.
 - [Catalog configuration](docs/configuration.md) — aliases and resource discovery.
 - Runnable examples: [iOS (SwiftUI Binding, SwiftUI Observation and UIKit)](Examples/iOS/README.md) and [Android (Compose)](Examples/Android/README.md).
 
