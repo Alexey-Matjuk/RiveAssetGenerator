@@ -12,7 +12,7 @@ Optional metadata exposes timeline and ViewModel details.
 
 ## Setup
 
-**SwiftPM / Xcode** (Swift 6.2+, macOS 14+)
+**SwiftPM / Xcode** (Swift 6.2+ on a supported build host)
 
 ```swift
 .package(
@@ -28,6 +28,19 @@ Attach `RiveCatalogPlugin` to your target in Xcode under **Run Build Tool Plug-i
 ```
 
 Use a published release version and Xcode's normal plugin approval.
+
+Apple app deployment targets follow the official Rive SDK (6.32.1):
+
+| Platform | Playback / SwiftUI Binding | Observation model binding |
+| --- | --- | --- |
+| iOS / iPadOS | 14.0 | 17.0 |
+| macOS | 13.1 | 14.0 |
+| tvOS | 16.0 | 17.0 |
+| visionOS | 1.0 | 1.0 |
+| Mac Catalyst | 14.0 | 17.0 |
+
+The app deployment target is distinct from the build host's Swift/Xcode requirements.
+See [Apple platform support](docs/apple-platform-support.md) for native UIKit availability and verification.
 
 **Gradle / Android**
 

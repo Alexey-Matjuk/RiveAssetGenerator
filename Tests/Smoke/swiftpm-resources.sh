@@ -37,7 +37,7 @@ assert binary.is_file() and binary.stat().st_size > 0
 shutil.copytree(repo / "Plugins/RiveCatalogPlugin", package / "Plugins/RiveCatalogPlugin")
 (package / "Package.swift").write_text("""// swift-tools-version: 6.2
 import PackageDescription
-let package = Package(name: "LocalGenerator", platforms: [.macOS(.v14)],
+let package = Package(name: "LocalGenerator", platforms: [.macOS("13.1")],
     products: [.plugin(name: "RiveCatalogPlugin", targets: ["RiveCatalogPlugin"])],
     targets: [.binaryTarget(name: "RiveCatalogBinary", path: "RiveCatalog.artifactbundle"),
               .plugin(name: "RiveCatalogPlugin", capability: .buildTool(), dependencies: ["RiveCatalogBinary"])])
@@ -56,7 +56,7 @@ fi
 cat >Package.swift <<SWIFT
 // swift-tools-version: 6.2
 import PackageDescription
-let package = Package(name: "ResourceProbe", platforms: [.macOS(.v14)],
+let package = Package(name: "ResourceProbe", platforms: [.macOS("13.1")],
     dependencies: [.package(path: "$dependency")], targets: [
     .executableTarget(name: "Probe", exclude: ["Excluded"], resources: [.copy("Copied"), .process("Processed")$asset_catalog],
         plugins: [.plugin(name: "RiveCatalogPlugin", package: "$(basename "$dependency")")]),

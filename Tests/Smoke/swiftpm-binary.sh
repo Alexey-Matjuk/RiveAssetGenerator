@@ -6,6 +6,10 @@ fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
 ref="${1:?Usage: swiftpm-binary.sh <release-kit|repository-https-url> [version]}"
 version="${2:-}"
+# The current release must support app deployment at Rive’s macOS floor.
+# For explicitly verifying a historical release with a higher floor, override it.
+consumer_macos="${RIVE_SWIFTPM_CONSUMER_MACOS_MIN:-13.1}"
+[[ "$consumer_macos" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "Invalid macOS deployment version"; exit 1; }
 mkdir -p "$fixture/Consumer/Sources/Probe/Resources"
 python3 "$repo/gradle-plugin/smoke/fixture.py" "$fixture/Consumer/Sources/Probe/Resources/sample.riv"
 args=(--cache-path "$fixture/cache" --disable-dependency-cache --disable-netrc)
@@ -65,7 +69,7 @@ esac
 cat >"$fixture/Consumer/Package.swift" <<SWIFT
 // swift-tools-version: 6.2
 import PackageDescription
-let package = Package(name: "BinaryProbe", platforms: [.macOS(.v14)], dependencies: [
+let package = Package(name: "BinaryProbe", platforms: [.macOS("$consumer_macos")], dependencies: [
     $dependency
 ], targets: [
     .executableTarget(name: "Probe", resources: [.process("Resources")], plugins: [.plugin(name: "RiveCatalogPlugin", package: "RiveAssetGenerator")])
