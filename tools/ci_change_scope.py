@@ -38,7 +38,7 @@ SCRIPT_MODES = {b"A": (b"000000", b"100755"),
 
 def doc_path(name):
     path = PurePosixPath(name)
-    return name == "README.md" or (
+    return name in {"README.md", "Examples/iOS/README.md", "Examples/Android/README.md"} or (
         not path.is_absolute() and len(path.parts) > 1 and path.parts[0] == "docs"
         and path.suffix == ".md" and ".." not in path.parts)
 

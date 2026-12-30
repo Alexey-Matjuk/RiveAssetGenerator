@@ -55,6 +55,45 @@ class ChangeScopeTests(unittest.TestCase):
         self.commit()
         self.assertEqual(self.scope(), DOCS)
 
+    def test_example_readmes_only_are_docs(self):
+        for name in ("Examples/iOS/README.md", "Examples/Android/README.md"):
+            self.write(name, "# Example\n")
+        self.commit()
+        self.assertEqual(self.scope(), DOCS)
+        self.write("Examples/iOS/README.md", "# Updated\n")
+        self.commit()
+        self.assertEqual(self.scope(), DOCS)
+
+    def test_example_readme_mixed_with_code_or_unknown_paths_is_full(self):
+        for name in ("Examples/iOS/RiveBindingExample/App.swift",
+                     "Examples/Android/app/build.gradle.kts",
+                     "Examples/Android/app/src/main/AndroidManifest.xml",
+                     "Examples/iOS/RiveCatalog.json", "Examples/iOS/run.sh",
+                     "Examples/Android/other.md", "Examples/Android/README.MD"):
+            with self.subTest(name=name):
+                self.git("reset", "--hard", self.base)
+                self.write("Examples/iOS/README.md", "# Example\n")
+                self.write(name, "changed")
+                self.commit()
+                self.assertEqual(self.scope(), FULL)
+
+    def test_example_readme_modes_and_links_fail_closed(self):
+        name = "Examples/iOS/README.md"
+        self.write(name, "[Broken](missing.md)\n")
+        self.commit()
+        self.assertEqual(self.scope(), DOCS)
+        self.assertIn("missing.md", check(self.repo)[0])
+        self.git("reset", "--hard", self.base)
+        self.write(name, "# Example\n")
+        os.chmod(self.repo / name, 0o755)
+        self.commit()
+        self.assertEqual(self.scope(), FULL)
+        self.git("reset", "--hard", self.base)
+        (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / name).symlink_to("../../README.md")
+        self.commit()
+        self.assertEqual(self.scope(), FULL)
+
     def test_code_mixed_with_docs(self):
         self.write("README.md", "# Changed\n")
         self.write("Sources/sample.swift", "let x = 2\n")
