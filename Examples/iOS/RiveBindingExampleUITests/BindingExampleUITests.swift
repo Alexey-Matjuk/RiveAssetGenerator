@@ -26,15 +26,32 @@ final class BindingExampleUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--layout-probes"]
         app.launch()
-        for (name, expected) in [("natural", "400x200"), ("width", "120x60"),
-                                 ("height", "120x60"), ("both", "120x90"), ("fill", "120x90")] {
+        for (name, width, height) in [("plain", 120.0, 60.0), ("natural", 400.0, 200.0),
+                                      ("width", 120.0, 60.0), ("height", 120.0, 60.0),
+                                      ("both", 120.0, 90.0), ("fill", 120.0, 90.0)] {
             let measurement = app.staticTexts["layout.\(name)"]
             if !measurement.exists { app.swipeUp() }
             XCTAssertTrue(measurement.waitForExistence(timeout: 10))
+            let expected = "\(Int(width))x\(Int(height))"
             let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", expected),
                                                          object: measurement)
-            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 10), .completed,
-                           "Expected \(name) layout \(expected), got \(measurement.label)")
+            let result = XCTWaiter.wait(for: [expectation], timeout: 10)
+            let viewport = app.descendants(matching: .any)["layout.\(name).view"].firstMatch
+            let hasViewport = viewport.waitForExistence(timeout: 5)
+            if result != .completed || !hasViewport ||
+                abs(viewport.frame.width - width) > 1 || abs(viewport.frame.height - height) > 1 {
+                let attachment = XCTAttachment(screenshot: app.screenshot())
+                attachment.name = "Layout \(name) failure"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+            XCTAssertEqual(result, .completed, "Expected \(name) layout \(expected), got \(measurement.label)")
+            XCTAssertTrue(hasViewport, "Missing \(name) viewport")
+            if hasViewport {
+                XCTAssertEqual(viewport.frame.width, width, accuracy: 1, "\(name) viewport width")
+                XCTAssertEqual(viewport.frame.height, height, accuracy: 1, "\(name) viewport height")
+                print("Layout \(name): geometry \(measurement.label), viewport \(viewport.frame.size)")
+            }
         }
     }
 
