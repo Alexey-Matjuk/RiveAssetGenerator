@@ -1,0 +1,193 @@
+# Android Advanced
+
+See [Gradle and Android installation](android.md) and [catalog configuration](configuration.md) for setup.
+
+## Inspect the catalog
+
+Inspect runtime-decoded metadata without starting playback.
+
+```kotlin
+import rive.generated.RiveAssets
+
+val metadata = RiveAssets.OpeningPanel.metadata
+metadata.artboards.first().timelines.forEach { println(it.name to it.duration) }
+metadata.viewModels.forEach { println(it.name to it.properties.map { property -> property.name }) }
+```
+
+Use `RiveAssets.entries` for all generated file selections; each is the same concrete singleton accepted by playback.
+
+See [catalog metadata](catalog.md#metadata-inventory) for field meanings and limitations.
+
+The asset selection exposes its packaged resource name (`resource`).
+
+## Scoped playback paths
+
+The plugin generates a single typed path for a local file, its artboard and its state machine. Given `opening_panel.riv`, artboard `Panel` and state machine `Main controls`:
+
+```kotlin
+val file = RiveAssets.OpeningPanel                     // authored defaults
+val board = RiveAssets.OpeningPanel.Panel              // default state machine on Panel
+val machine = RiveAssets.OpeningPanel.Panel.MainControls
+```
+
+Each is an immutable `RivePath` with `resource`, `artboardName` and `stateMachineName`. Each concrete object exposes its own `metadata`; the board and state machine refer to their owning `asset`, and the state machine also refers to its `artboard`. The names are scoped to their owner; omitted selections are `null`, so the runtime chooses its authored defaults. Distinct names that normalize to the same Kotlin symbol, or that collide with a reserved Kotlin/catalog name, get deterministic numeric suffixes (for example `String_2`). Ambiguous identical names in the same owner remain in metadata, but their named path is unavailable with a compile-time diagnostic. Rename those objects in Rive to select them by name.
+
+## Artboard size
+
+The authored size is available before loading the SDK. A file path uses its first/default artboard, and a machine path uses its owning board.
+
+```kotlin
+val size = RiveAssets.OpeningPanel.size // RiveSize(width, height)
+val panelSize = RiveAssets.OpeningPanel.Panel.size
+val machineSize = RiveAssets.OpeningPanel.Panel.MainControls.size
+```
+
+## Android Compose convenience
+
+Opt in only from an Android app or library already using the external Kotlin Android and Compose compiler plugins. Your module owns the Rive SDK dependency:
+
+```kotlin
+riveAssets {
+    androidCompose.set(true)
+}
+
+dependencies {
+    implementation("app.rive:rive-android:11.17.2")
+}
+```
+
+The generated `Rive` overloads use the stock SDK `rememberRiveFile`, `rememberArtboardResult`, `rememberStateMachineResult` and `Rive` composable. No extra player, cache, runtime dependency or resource-name lookup is installed. For the default generated package `rive.generated`:
+
+```kotlin
+import app.rive.Fit
+import app.rive.rememberRiveWorker
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import rive.generated.Rive
+import rive.generated.RiveAssets
+import com.example.app.R // your Android namespace
+
+@Composable
+fun OpeningPanel() {
+    val worker = rememberRiveWorker()
+    Rive(R.raw.opening_panel, worker)
+    Rive(RiveAssets.OpeningPanel, worker)
+    Rive(RiveAssets.OpeningPanel.Panel.MainControls, worker,
+        modifier = Modifier, playing = true, fit = Fit.Contain())
+}
+```
+
+The raw-ID overload uses authored defaults. Generated paths keep their own packaged file and optionally select its artboard and state machine. `playing`, `modifier` and `fit` forward to the stock Rive composable; alignment is part of `Fit`. Optional `loading` and `error` composable slots handle asynchronous resource loading, including explicit artboard/state-machine failures. Loading is empty by default; the default error slot throws the underlying failure rather than hiding it. Supply your own UI if preferred. Render-time errors follow the stock SDK.
+
+### Default shared Worker
+
+The generated view is available with or without an explicit worker:
+
+```kotlin
+import rive.generated.RiveAssetView
+import rive.generated.RiveAssets
+
+@Composable
+fun OpeningPanel() {
+    RiveAssetView(RiveAssets.OpeningPanel.Panel.MainControls)
+}
+
+@Composable
+fun OpeningPanelOnWorker(worker: app.rive.core.CommandQueue) {
+    RiveAssetView(RiveAssets.OpeningPanel.Panel.MainControls, worker = worker)
+}
+```
+
+The same optional worker parameter applies to typed binding configurations.
+By default the view lazily leases one shared Rive worker for active
+`RiveAssetView` calls in the same Android lifecycle owner and generated
+catalog package. The last mounted view releases the shared worker's ownership
+reference; SDK resources retain their own references until disposed. Reentering
+after all views have left creates a fresh worker. Audio follows the owner's
+resumed/paused lifecycle, without stopping audio owned by another SDK worker.
+Each view still creates its own artboard, state machine and view-model instance,
+so playback and binding values are independent.
+
+Passing an explicit worker borrows it without changing its lifecycle or
+ownership; keep that worker alive yourself (for example with the stock
+`rememberRiveWorker()`). The standalone `Rive(..., worker)` overloads continue
+to take an explicit worker. Sharing is not an unmanaged process-global worker
+and does not cross independent generated catalog packages.
+
+### Presentation and layout
+
+`RiveAssetView` uses the authored artboard width and height as its default
+Compose dp size, including during loading or an error. The caller's ordinary
+`Modifier` and parent constraints override that natural size: use
+`Modifier.size(...)`, `fillMaxWidth().aspectRatio(...)`, or other Compose
+layout modifiers to resize it. In a scroll container an unbounded axis keeps
+the corresponding natural dimension. If an artboard has no positive finite
+dimensions, the parent supplies the layout constraints instead.
+The standalone `Rive(..., worker)` overload continues to leave layout entirely
+to its caller.
+
+On the API 36 emulator using ANGLE/SwiftShader, resizing a settled rating
+animation reproduced stale/cropped pixels in both `RiveAssetView` and the
+stock SDK 11.17.2 `Rive` composable. A fit or value change redrew the
+surface. This renderer/backend behavior was not verified on physical Android
+hardware; the adapter does not replace the native renderer or recreate the
+session as a resize workaround.
+
+The native Rive frame-rate policy, fit, background color, pointer-input mode,
+semantics and focus modes pass through to the SDK. The default frame rate is
+`RiveFrameRate.Unbounded`; `RiveFrameRate.Capped(30f)` limits frame production
+but does not slow animation time. The SDK's experimental semantics and focus
+modes require its native opt-in annotations when enabled. Its default
+`RivePointerInputMode.Consume` can consume scrolling gestures; use
+`RivePointerInputMode.Observe` if a scrollable parent also needs them.
+
+```kotlin
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import app.rive.RiveFrameRate
+import rive.generated.LocalRiveFrameRate
+import rive.generated.LocalRivePaused
+import rive.generated.LocalRiveRespectReducedMotion
+import rive.generated.RiveAssetView
+import rive.generated.RiveAssets
+
+@Composable
+fun PanelAnimations() {
+    CompositionLocalProvider(
+        LocalRiveFrameRate provides RiveFrameRate.Capped(30f),
+        LocalRivePaused provides false,
+        LocalRiveRespectReducedMotion provides true
+    ) {
+        RiveAssetView(RiveAssets.OpeningPanel.Panel.MainControls)
+        RiveAssetView(
+            RiveAssets.OpeningPanel.Panel.MainControls,
+            modifier = Modifier.size(160.dp, 90.dp),
+            frameRate = RiveFrameRate.Unbounded,
+            playing = true,
+            respectReducedMotion = false
+        )
+    }
+}
+```
+
+The default inherited pause and reduced-motion policy are both off.
+An explicit `playing` or `frameRate` overrides the inherited value. Opting
+into `respectReducedMotion` (locally or through the inherited policy) observes
+Android's global animator-duration-scale setting, with live observation and a
+refresh on resume: zero pauses time-based
+advancement, while the native SDK can still apply input and bindings at zero
+elapsed time. Local `respectReducedMotion = false` bypasses that policy.
+This does not change animation speed or claim to detect every manufacturer-
+specific accessibility setting or battery-saver mode; if the setting cannot
+be read the view does not force a pause. An opted-in reduced-motion pause
+overrides `playing = true`. Neither presentation controls nor resizing
+replace the loaded file, artboard, state machine, view-model instance or worker.
+
+For known unqualified `raw/*.riv`, the generated path holds a direct namespace-qualified `R.raw` reference, visible to Android resource tooling. Main `assets/**/*.riv` use their generated relative asset path with the Android `AssetManager` read on the IO dispatcher and SDK `RiveFileSource.Bytes`; Compose cancels the read when the source changes or leaves composition. No caller-supplied resource ID is paired with a generated path.
+
+JVM, KMP, and Android metadata-only modules keep the ordinary dependency-free catalog when `androidCompose` is off.
+
+See [catalog metadata](catalog.md), [Rive Android](https://rive.app/docs/runtimes/android/android), and [Rive Android API](https://api-docs.rive.app/android/latest/).
