@@ -21,7 +21,7 @@ Generated metadata exposes timeline and ViewModel details.
 )
 ```
 
-Attach `RiveCatalogPlugin` to your target in Xcode under **Run Build Tool Plug-ins**, or in SwiftPM:
+Add the `RiveAssetRuntime` product (or `RiveAssetCore` for metadata-only) and attach `RiveCatalogPlugin` to your target in Xcode under **Run Build Tool Plug-ins**, or in SwiftPM:
 
 ```swift
 .plugin(name: "RiveCatalogPlugin", package: "RiveAssetGenerator")
@@ -67,7 +67,7 @@ Add `opening_panel.riv` to your consuming target’s resources.
 **Swift**
 
 ```swift
-import RiveRuntime
+import RiveAssetRuntime
 
 let worker = try await Worker() // Create once and reuse.
 
@@ -91,7 +91,7 @@ Rive(RiveAssets.OpeningPanel, worker)
 // Or: Rive(R.raw.opening_panel, worker)
 ```
 
-See [advanced usage](docs/advanced.md) to select a specific artboard or state machine, inspect metadata, and use native SDK sources.
+See [Apple Advanced](docs/apple-advanced.md) or [Android Advanced](docs/android-advanced.md) for scoped playback and metadata.
 
 ## Configuration
 
