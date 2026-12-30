@@ -48,7 +48,7 @@ enum SwiftBindingEmitter {
             lines.append("    public static let `\(entry.identifier)` = \(type)()")
             lines += fileScope(entry, type: type)
         }
-        lines += ["}", "", SwiftBindingViews.source, "#endif", ""]
+        lines += ["}", "", SwiftBindingViews.source, "", SwiftUIKitEmitter.source, "#endif", ""]
         return lines
     }
 

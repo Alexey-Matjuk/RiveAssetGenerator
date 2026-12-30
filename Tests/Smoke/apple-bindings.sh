@@ -61,6 +61,7 @@ import Observation
 import SwiftUI
 import RiveRuntime
 import AssetTypes
+import UIKit
 
 @available(iOS 17, *)
 @Observable
@@ -100,6 +101,29 @@ func observableDemo(model: AppModel, worker: Worker) -> some View {
         RiveAssets.chest.viewModel(\.chest).bind(\.progress, to: model, at: \.progress),
         worker: worker
     )
+}
+
+// A UIKit caller does not need a session or automatic UIKit observation tracking.
+// Plain playback must still compile at iOS 14.
+@MainActor
+func uiKitPlayback(worker: Worker) -> UIView {
+    let view = RiveAssetUIView(RiveAssets.chest.panel.main, worker: worker)
+    view.isPaused = true
+    view.frameRate = .fps(30)
+    view.configure(RiveAssets.second, worker: worker)
+    return view
+}
+
+@available(iOS 17, *)
+@MainActor
+func uiKitBinding(model: AppModel, worker: Worker) -> UIView {
+    let configuration = RiveAssets.chest.panel.main
+        .viewModel(\.chest, instance: \.closed)
+        .bind(\.progress, to: model, at: \.progress)
+    let view = RiveAssetUIView(configuration, worker: worker)
+    model.progress = 0.75
+    view.configure(configuration, worker: worker)
+    return view
 }
 SWIFT
 "${swiftc_sim[@]}" -disable-sandbox -I "$fixture" -typecheck Caller.swift
