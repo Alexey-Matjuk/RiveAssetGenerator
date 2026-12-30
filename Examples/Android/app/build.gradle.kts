@@ -5,6 +5,8 @@ plugins {
     id("io.github.alexey-matjuk.rive-assets")
 }
 
+val includeUiFixtures = providers.gradleProperty("riveExampleUiTests").map(String::toBoolean).orElse(false)
+
 android {
     namespace = "example.riveassets.demo"
     compileSdk = 36
@@ -15,6 +17,16 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // The additional authored station fixture and debug Activity exist only in
+    // the UI-test build. They are not packaged in a normal example APK.
+    if (includeUiFixtures.get()) {
+        sourceSets.getByName("main").res.srcDir("src/uiTest/res")
+        sourceSets.getByName("debug").java.srcDir("src/uiTest/kotlin")
+        sourceSets.getByName("debug").manifest.srcFile("src/uiTest/AndroidManifest.xml")
+        sourceSets.getByName("androidTest").java.srcDir("src/uiTest/androidTest")
     }
 
     buildFeatures { compose = true }
@@ -40,4 +52,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.startup:startup-runtime:1.2.0")
+
+    androidTestImplementation("androidx.test:core:1.7.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }

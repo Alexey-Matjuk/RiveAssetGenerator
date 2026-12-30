@@ -48,6 +48,21 @@ class JobSummaryTests(unittest.TestCase):
             self.assertIn("/actions/runs/42", summary)
             self.assertNotIn("Recovered", summary)
 
+    def test_definitive_android_infrastructure_markers(self):
+        for kind, expected in (
+            ("emulator_acceleration_unavailable", "KVM acceleration unavailable"),
+            ("emulator_boot_failed", "provisioning/boot failed before tests"),
+            ("emulator_preexisting_device", "unexpected existing device"),
+            ("android_sdk_setup_failed", "SDK setup failed before tests"),
+            ("untrusted", "assertion or runner cause unclassified"),
+        ):
+            with self.subTest(kind=kind):
+                summary = render("linux-x86_64", "failure",
+                                 {"android-ui": item("failure", failure_kind=kind)})
+                self.assertIn(expected, summary)
+                self.assertIn("FAILED", summary)
+                self.assertNotIn("PASSED", summary)
+
     def test_optional_failures_unknown_and_cancelled(self):
         summary = render("macos-aarch64", "success", {"save-debug": item("failure", "success")})
         self.assertIn("Non-blocking warnings", summary)
