@@ -174,8 +174,8 @@ rm src/main/kotlin/UsePath.kt
 rm src/main/resources/sample.riv
 run "$@" | tee empty.log
 grep -F 'val entries: List<RiveAsset> by lazy { emptyList() }' "$generated"
-if grep -F 'object Sample : RiveAsset' "$generated"
-grep -F 'import io.github.alexeymatjuk.riveassets.core.*' "$generated"; then exit 1; fi
+if grep -F 'object Sample : RiveAsset' "$generated"; then exit 1; fi
+grep -F 'import io.github.alexeymatjuk.riveassets.core.*' "$generated"
 python3 "$here/fixture.py" src/main/resources/restored.riv
 run "$@" | tee restored.log
 grep -F 'object Restored : RiveAsset' "$generated"
@@ -313,4 +313,4 @@ KTS
 run "$@" | tee generated-resource.log
 grep -F 'object Generated : RiveAsset' "$generated"
 grep -F ':prepareDeclaredRive' generated-resource.log
-printf 'Local/remote Maven resolution, typed paths and Kotlin compilation, name shadowing and ambiguity diagnostics, metadata opt-in, declared resources and configuration-cache paths, add/change/delete/empty, missing alias and rejected invalid configuration passed.\n'
+printf 'Local/remote Maven resolution, typed paths and Kotlin compilation, name shadowing and ambiguity diagnostics, mandatory metadata, declared resources and configuration-cache paths, add/change/delete/empty, missing alias and rejected invalid configuration passed.\n'

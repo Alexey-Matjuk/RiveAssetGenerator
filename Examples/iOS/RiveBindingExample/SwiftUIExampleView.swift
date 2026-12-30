@@ -117,11 +117,6 @@ struct SwiftUIObservationExampleView: View {
 /// UI-test-only probe for the public image-like layout API. A deliberately
 /// failing Worker verifies sizing and placeholder state without needing Metal.
 private enum LayoutProbeError: Error { case expected }
-private struct LayoutProbeSize: PreferenceKey {
-    static let defaultValue = CGSize.zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
-}
-
 private struct LayoutMeasurement<Content: View>: View {
     let name: String
     let content: Content
@@ -133,12 +128,16 @@ private struct LayoutMeasurement<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            content.background {
-                GeometryReader { proxy in
-                    Color.clear.preference(key: LayoutProbeSize.self, value: proxy.size)
+            content
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { measured = $0 }
+                // Accessibility measures the clipped viewport, not an
+                // overflowing scaled-to-fill child.
+                .overlay {
+                    Rectangle().strokeBorder(SwiftUI.Color.secondary, lineWidth: 1)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Layout viewport \(name)")
+                        .accessibilityIdentifier("layout.\(name).view")
                 }
-            }
-            .onPreferenceChange(LayoutProbeSize.self) { measured = $0 }
             Text("\(Int(measured.width.rounded()))x\(Int(measured.height.rounded()))")
                 .accessibilityIdentifier("layout.\(name)")
         }
@@ -156,6 +155,7 @@ struct LayoutProbeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
+                LayoutMeasurement("plain") { SwiftUI.Color.gray.frame(width: 120, height: 60) }
                 LayoutMeasurement("natural") { animation }
                 LayoutMeasurement("width") {
                     animation.resizable().scaledToFit().frame(width: 120)
