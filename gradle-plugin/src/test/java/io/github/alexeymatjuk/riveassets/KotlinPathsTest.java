@@ -168,6 +168,19 @@ public class KotlinPathsTest {
         assertFalse(generic.contains("BindingSchemas"));
     }
 
+    @Test public void renderOnlyCatalogDoesNotReserveUnusedBindingNames() {
+        var assets = List.of(asset("binding_schemas", "bindingSchemas", board("View Models", "RiveBindablePath")));
+        var generic = KotlinCatalog.render("sample.generated", assets);
+        assertTrue(generic.contains("object BindingSchemas : RivePath"));
+        assertTrue(generic.contains("object ViewModels : RivePath"));
+        assertTrue(generic.contains("object RiveBindablePath : RivePath"));
+        var android = KotlinCatalog.render("sample.generated", assets, "sample.feature",
+            Map.of("binding_schemas", new AndroidSources.Source(true, "binding_schemas")));
+        assertTrue(android.contains("object BindingSchemas : AndroidRivePath"));
+        assertTrue(android.contains("object ViewModels : AndroidRivePath"));
+        assertTrue(android.contains("object RiveBindablePath : AndroidRivePath"));
+    }
+
     @Test public void boundViewUsesOneConfirmedInstanceAndRefreshesBindingDestinations() {
         var source = AndroidComposeCatalog.render("sample.generated");
         assertTrue(source.contains("key(configuration.path, configuration.source, worker)"));

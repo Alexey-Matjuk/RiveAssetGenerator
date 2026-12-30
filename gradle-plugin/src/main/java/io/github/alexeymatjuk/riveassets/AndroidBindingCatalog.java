@@ -51,7 +51,7 @@ final class AndroidBindingCatalog {
                         RiveBindingKey<T>(path,
                             { instance, value -> instance.setEnum(path, encode(value)) },
                             { instance, worker -> decode(worker.getEnumProperty(instance.instanceHandle, path)) },
-                            { instance -> instance.getEnumFlow(path).map(decode) })
+                            { instance -> instance.getEnumFlow(path).map { decode(it) } })
                 }
             }
 
