@@ -55,7 +55,7 @@ private fun RatingExample(worker: CommandQueue) {
     // This is the source of truth for our Compose controls.
     // Its initial value is sent to Rive before the view is displayed.
     val rating = remember { mutableFloatStateOf(3f) }
-    var showPlainPlayback by remember { mutableStateOf(false) }
+    var showIndependentPlayback by remember { mutableStateOf(false) }
 
     val scene = RiveAssets.RatingAnimationAll.Simple.StateMachine1
     val canvasAspectRatio = (scene.size.width / scene.size.height).toFloat()
@@ -103,14 +103,17 @@ private fun RatingExample(worker: CommandQueue) {
             )
             Button(onClick = { rating.floatValue = 3f }) { Text("Reset to 3") }
 
-            TextButton(onClick = { showPlainPlayback = !showPlainPlayback }) {
-                Text(if (showPlainPlayback) "Hide independent playback" else "Show independent playback")
+            TextButton(onClick = { showIndependentPlayback = !showIndependentPlayback }) {
+                Text(if (showIndependentPlayback) "Hide independent playback" else "Show independent playback")
             }
-            if (showPlainPlayback) {
-                Text("This view shares the worker and uses its own authored model, without an external binding.")
+            if (showIndependentPlayback) {
+                val independentRating = remember { mutableFloatStateOf(2f) }
+                Text("Same worker, separate Compose state: tap the second animation independently.")
+                Text("Independent rating: ${independentRating.floatValue.roundToInt()} / 5")
                 Card(modifier = Modifier.fillMaxWidth()) {
                     RiveAssetView(
-                        scene.viewModel(RatingAnimationViewModels::ratingAnimation),
+                        scene.viewModel(RatingAnimationViewModels::ratingAnimation)
+                            .bind(RatingAnimationProperties::numberStar, to = independentRating),
                         worker,
                         modifier = Modifier.fillMaxWidth().aspectRatio(canvasAspectRatio)
                     )

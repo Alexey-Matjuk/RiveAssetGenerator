@@ -29,7 +29,7 @@ Android Studio can also use source mode: set `riveExampleUseSource=true` and `ri
 2. Drag the native slider to 5. The star animation and rating label update.
 3. Tap a different star **in the Rive animation**. The number and slider should update through the same binding.
 4. Reset to 3. The animation and native UI both follow the new state.
-5. Choose **Show independent playback** and tap its stars. This second view uses the same worker and the authored default model, but has no app-side binding. The first view's rating must not change.
+5. Choose **Show independent playback** and tap its stars. This second view uses the same worker but holds its own Compose state, initially 2. Tapping its stars must update only its own rating label; the first view's rating must not change.
 
 The generated metadata is enabled in `app/RiveCatalog.json`. The interesting example is in [MainActivity.kt](app/src/main/kotlin/example/riveassets/demo/MainActivity.kt). There is no manually-created ViewModelInstance or session wiring in that file. The official sample has one unnamed authored default preset, so its typed view model selection does not specify a named instance.
 
@@ -38,3 +38,5 @@ The generated metadata is enabled in `app/RiveCatalog.json`. The interesting exa
 `app/src/main/res/raw/rating_animation_all.riv` is copied unmodified from the [official Rive Android 11.17.2 sample](https://github.com/rive-app/rive-android/blob/aa2ba2051899ceb03ec25b7d27341913fe7eab28/app/src/main/res/raw/rating_animation_all.riv) (MIT; Copyright (c) 2020–2024 Rive). Its [ComposeActivity](https://github.com/rive-app/rive-android/blob/aa2ba2051899ceb03ec25b7d27341913fe7eab28/app/src/main/java/app/rive/runtime/example/ComposeActivity.kt) demonstrates a reactive rating slider. The example selects the `Simple` artboard, so it does not bundle the separate font used by the `With Number` artboard. The original [license notice](app/src/main/assets/rive_rating_sample_license.txt) is included in the app's packaged assets.
 
 SHA-256: `9328c5e94bb640f883220e79fc36f1d6d00defb84b37788a1be49f3eef21fc35`.
+
+The sample supplies explicit initial values to both views. During emulator testing with Rive Android 11.17.2, the unmodified native SDK also left this asset's authored zero-valued default invisible until a pointer event; this is not a generator-specific binding failure. The example uses two independent Compose states rather than relying on that initial native draw.
