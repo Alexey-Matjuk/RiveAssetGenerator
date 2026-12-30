@@ -1,0 +1,100 @@
+import XCTest
+
+final class BindingExampleUITests: XCTestCase {
+    @MainActor
+    func testTwoWayBindingInBothUIFrameworks() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+
+        // Some hosted simulator environments do not expose a Metal device.
+        // Skip only this explicit SDK error, never a binding or rendering failure.
+        if !app.staticTexts["swiftui.rating"].waitForExistence(timeout: 20),
+           app.descendants(matching: .any)["rive.worker.missingDevice"].firstMatch.exists {
+            throw XCTSkip("Rive SDK reported that this simulator has no Metal device")
+        }
+
+        exerciseBinding(in: app, prefix: "swiftui")
+        app.tabBars.buttons["UIKit"].tap()
+        exerciseBinding(in: app, prefix: "uikit")
+    }
+
+    @MainActor
+    private func exerciseBinding(in app: XCUIApplication, prefix: String) {
+        let label = app.staticTexts["\(prefix).rating"]
+        let slider = app.sliders["\(prefix).slider"]
+        let animation = app.descendants(matching: .any)
+            .matching(identifier: "\(prefix).rive").firstMatch
+
+        expectRating(2, label: label)
+        XCTAssertTrue(slider.waitForExistence(timeout: 10))
+        XCTAssertTrue(animation.waitForExistence(timeout: 10))
+
+        // The Simple 400x200 artboard's first star responds at (120, 100).
+        // The label change proves that an authored pointer action reaches
+        // external app state, not just an SDK value set from application code.
+        tapFirstStar(animation, label: label)
+        let oneStarImage = settledImage(of: animation)
+
+        // Native control updates the app model; the Rive graphic itself must
+        // also visibly change, not just the native label.
+        slider.adjust(toNormalizedSliderPosition: 1)
+        expectRating(5, label: label)
+        let fiveStarSliderValue = String(describing: slider.value)
+        let fiveStarImage = settledImage(of: animation)
+        XCTAssertNotEqual(oneStarImage, fiveStarImage, "Rive graphic must change after native slider edit")
+
+        tapFirstStar(animation, label: label)
+        XCTAssertNotEqual(String(describing: slider.value), fiveStarSliderValue,
+                          "Rive-originated edits must also update the native slider")
+    }
+
+    @MainActor
+    private func tapFirstStar(_ animation: XCUIElement, label: XCUIElement) {
+        // Loading is asynchronous. A bounded retry lets the first tap arrive
+        // before the native view is ready without masking a missing binding.
+        for _ in 0..<3 {
+            animation.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.50)).tap()
+            if waitForRating(1, label: label, timeout: 5) { return }
+        }
+        XCTFail("An authored Rive tap did not update the native rating")
+    }
+
+    @MainActor
+    private func expectRating(_ rating: Int, label: XCUIElement) {
+        XCTAssertTrue(label.waitForExistence(timeout: 20))
+        XCTAssertTrue(waitForRating(rating, label: label, timeout: 20),
+                      "Expected rating \(rating), got \(label.label)")
+    }
+
+    @MainActor
+    private func waitForRating(_ rating: Int, label: XCUIElement, timeout: TimeInterval) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Rating: \(rating) / 5"),
+            object: label
+        )
+        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+    }
+
+    /// Poll for consecutive matching graphic snapshots rather than taking a
+    /// screenshot during the one-shot rating transition.
+    @MainActor
+    private func settledImage(of element: XCUIElement) -> Data {
+        let deadline = Date().addingTimeInterval(10)
+        var previous = element.screenshot().pngRepresentation
+        var stableObservations = 0
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.25)
+            let current = element.screenshot().pngRepresentation
+            if current == previous {
+                stableObservations += 1
+                if stableObservations >= 3 { return current }
+            } else {
+                stableObservations = 0
+                previous = current
+            }
+        }
+        XCTFail("The rating graphic did not settle")
+        return previous
+    }
+}

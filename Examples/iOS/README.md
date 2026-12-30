@@ -1,0 +1,35 @@
+# iOS binding example
+
+A small Xcode application showing the same Rive artboard in a SwiftUI screen and a UIKit screen.
+
+## Run
+
+1. From a source checkout of this repository, initialize the pinned runtime: `git submodule update --init --depth 1`.
+2. Open `Examples/iOS/RiveBindingExample.xcodeproj` in Xcode with Swift 6.2 or later. Select the shared **RiveBindingExample** scheme and an iPhone simulator running iOS 17 or later.
+3. Allow the local SwiftPM build-tool plugin if Xcode asks, then run.
+
+This example builds the generator from the local repository and resolves the official Rive Apple SDK through SwiftPM. It does not need Maven, a separate Rive editor project, or any credentials. The example's iOS 17 minimum is for its Observation-based UIKit demonstration, not the generator's plain playback API.
+
+## Try the bindings
+
+- On either tab, the animation starts at a rating of 2, using the app's initial bound value.
+- Move the native slider to a different rating. The animation should change and the native value label should update.
+- Tap a star in the Rive animation. The native slider and value label should follow the animation's change.
+- Tap **Reset to 2** to update the same binding from application code.
+- Switch between the SwiftUI and UIKit tabs. Each has its own binding session while both reuse one Rive worker.
+
+This sample has a single unnamed default ViewModel instance; the generated `.viewModel(\.ratingAnimation)` selection uses that authored preset without an instance name. The external rating of 2 then takes precedence before the animation is shown.
+
+The SwiftUI screen binds directly to `@State` with `.bind(\.numberStar, to: $rating)`. The UIKit screen uses the same typed artboard/machine and ViewModel selection but binds to a property on an `@Observable` model via `.bind(\.numberStar, to: model, at: \.rating)`. No session, property-name strings, custom renderer or binding modifier appear in application code.
+
+The asset catalog is generated into a separate Swift package target, `BindingExampleAssets`, to demonstrate that Rive resources resolve in their owning package bundle. Its `RiveCatalog.json` enables extended metadata.
+
+## UI test
+
+The shared Xcode scheme includes a UI test covering both tabs: the native slider changes the animation and the value label, and a tap on the authored Rive star updates the app state, native slider, and label. Use **Product > Test** on a compatible iPhone simulator. The CI smoke builds the example from the current generator executable and the same checksum-verified SDK; it runs the UI test when a preinstalled iPhone simulator is available. An explicit SDK missing-Metal-device error skips the UI test; other binding and rendering failures still fail it.
+
+## Sample asset
+
+`rating_animation_all.riv` is unchanged from the official [Rive Android SDK example](https://github.com/rive-app/rive-android/blob/aa2ba2051899ceb03ec25b7d27341913fe7eab28/app/src/main/res/raw/rating_animation_all.riv) (tag 11.17.2, commit `aa2ba2051899ceb03ec25b7d27341913fe7eab28`). The upstream example uses the numeric `Number_Star` property of the `Rating Animation` ViewModel for two-way binding. This app selects the `Simple` artboard, avoiding the external font used by the number-text artboard. SHA-256: `9328c5e94bb640f883220e79fc36f1d6d00defb84b37788a1be49f3eef21fc35`.
+
+The asset is distributed with the upstream [MIT license](LICENSE.RiveExample).

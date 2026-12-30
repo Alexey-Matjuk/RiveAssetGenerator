@@ -160,6 +160,20 @@ jobs:
           fi
           RIVE_CI_SMOKE_EXECUTABLE="$bin_path/rive-catalog" \
             RIVE_APPLE_SDK_DOWNLOAD_DIR="$RUNNER_TEMP/rive-apple-sdk" ./Tests/Smoke/apple-bindings.sh
+      - name: Build and test the iOS binding example
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          build_root="$(cat "$RUNNER_TEMP/rive-debug-build-root")"
+          if [[ "$build_root" == "$RUNNER_TEMP/rive-native-debug" ]]; then
+            bin_path="$(swift build --build-system native --scratch-path "$build_root" --show-bin-path)"
+          else
+            bin_path="$(swift build --scratch-path "$build_root" --show-bin-path)"
+          fi
+          RIVE_CI_SMOKE_EXECUTABLE="$bin_path/rive-catalog" \
+            RIVE_APPLE_SDK="$RUNNER_TEMP/rive-apple-sdk/RiveRuntime.xcframework" \
+            RIVE_IOS_EXAMPLE_UI_TEST=1 ./Tests/Smoke/ios-example.sh
       - name: Verify source-backed SwiftPM plugin on full manual validation
         if: github.event_name == 'workflow_dispatch'
         run: ./Tests/Smoke/swiftpm-resources.sh
