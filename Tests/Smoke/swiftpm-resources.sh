@@ -132,10 +132,13 @@ swift build "$@"
 ! grep -F 'case `added`' "$source"
 echo "SwiftPM target resources: PASS"
 
-# The obsolete key must fail the real plugin build, not silently fall back.
-printf '{"includeMetadata":false}\n' >RiveCatalog.json
-if swift build "$@" >obsolete-config.log 2>&1; then
-    cat obsolete-config.log
-    echo "Expected removed includeMetadata key to fail" >&2; exit 1
+# Unknown configuration keys must fail a real plugin build.
+printf '{"unexpected":false}\n' >RiveCatalog.json
+if swift build "$@" >invalid-config.log 2>&1; then
+    cat invalid-config.log
+    echo "Expected invalid configuration to fail" >&2; exit 1
 fi
-grep -F 'includeMetadata was removed; remove it' obsolete-config.log
+if ! grep -Fq 'Unknown catalog configuration keys: unexpected' invalid-config.log; then
+    cat invalid-config.log; echo "Unexpected configuration rejection" >&2; exit 1
+fi
+echo "Expected configuration rejection: unknown key PASS"

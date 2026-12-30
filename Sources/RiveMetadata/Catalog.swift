@@ -32,9 +32,6 @@ public struct RiveCatalogConfiguration: Codable, Equatable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let keys = try decoder.container(keyedBy: AnyKey.self).allKeys.map(\.stringValue)
-        guard !keys.contains("includeMetadata") else {
-            throw RiveMetadataError("Catalog configuration key includeMetadata was removed; remove it. Metadata is always included.")
-        }
         let unknown = Set(keys).subtracting(CodingKeys.allCases.map(\.rawValue))
         guard unknown.isEmpty else {
             throw RiveMetadataError("Unknown catalog configuration keys: \(unknown.sorted().joined(separator: ", "))")

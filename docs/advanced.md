@@ -119,7 +119,7 @@ cli="$(swift build -c release --show-bin-path)/rive-catalog"
 "$cli" --format swift --output RiveAsset.generated.swift --config RiveCatalog.json one.riv
 ```
 
-The CLI reads only the explicit file arguments. JSON and Swift contain the same resource, artboard and machine inventory. Metadata inventories are always emitted; empty arrays mean no matching authored objects. Output is deterministic.
+The CLI reads only the explicit file arguments. JSON and Swift contain the same resource, artboard and machine inventory. Empty metadata arrays mean no matching authored objects. Output is deterministic.
 
 For manual Swift generation, `--swift-bundle module` targets a SwiftPM resource bundle; `--swift-resource-root <directory>` provides a relative bundle path base (repeatable for copied directories). It does not scan that directory. The build plugin sets these automatically.
 

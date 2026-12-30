@@ -38,7 +38,6 @@ public class KotlinCatalogTest {
         assertFalse(source.contains("RiveSelection"));
         assertFalse(source.contains("RivePhase"));
         assertFalse(source.contains("val selection:"));
-        assertFalse(source.contains("includesMetadata"));
         assertTrue(source.contains("RiveStateMachine(\"Launch\")"));
         assertTrue(source.contains("RiveProperty(\"target\", \"ViewModelPropertyNumber\")"));
         assertFalse(source.contains("RiveNumericRoute"));
@@ -100,7 +99,7 @@ public class KotlinCatalogTest {
         }
     }
 
-    @Test public void oldPayloadShapeAndMissingMetadataAreRejected() {
+    @Test public void invalidPayloadShapeAndMissingMetadataAreRejected() {
         var asset = coreAsset();
         asset.put("selection", Map.of("artboardIndex", 0));
         assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset)));
@@ -108,7 +107,7 @@ public class KotlinCatalogTest {
         var metadata = asset.remove("metadata");
         assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset)));
         asset.put("metadata", metadata);
-        asset.put("includesMetadata", true);
+        asset.put("unexpectedField", true);
         assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset)));
     }
 
