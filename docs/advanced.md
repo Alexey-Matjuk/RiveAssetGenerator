@@ -28,6 +28,8 @@ Rive(RiveAssets.OpeningPanel.Panel.MainControls, worker)
 
 These Android overloads require `androidCompose.set(true)` and a packaged resource; see [Android usage](android.md). A generated path scopes names to their owning file and artboard. Omitted selections use the authored defaults. Identical names within one owner remain in metadata but cannot be selected by an ambiguous name.
 
+Generic code can accept `RiveAssetSelection` for any Apple catalog path or `RiveAssetFileSelection` for a whole file. Use `RiveAssets.allCases` for all file selections, or qualify the generated catalog with its module name when two asset modules use the same symbols.
+
 ## Artboard size
 
 The generated path exposes the authored artboard size before loading the SDK. A file path uses its first (default) artboard, a board path uses that board, and a machine path uses its owning board.
@@ -119,7 +121,7 @@ cli="$(swift build -c release --show-bin-path)/rive-catalog"
 "$cli" --format swift --output RiveAsset.generated.swift --config RiveCatalog.json one.riv
 ```
 
-The CLI reads only the explicit file arguments. JSON and Swift contain the same resource, artboard and machine inventory. Metadata inventories are always emitted; empty arrays mean no matching authored objects. Output is deterministic.
+The CLI reads only the explicit file arguments. JSON and Swift contain the same resource, artboard and machine inventory. Empty metadata arrays mean no matching authored objects. Output is deterministic.
 
 For manual Swift generation, `--swift-bundle module` targets a SwiftPM resource bundle; `--swift-resource-root <directory>` provides a relative bundle path base (repeatable for copied directories). It does not scan that directory. The build plugin sets these automatically.
 

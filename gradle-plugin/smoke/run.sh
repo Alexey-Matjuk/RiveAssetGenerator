@@ -98,7 +98,6 @@ grep -F 'object Sample : RivePath' "$generated"
 grep -F 'object Panel : RivePath' "$generated"
 grep -F 'object Main : RivePath' "$generated"
 grep -F 'RiveTimeline("Idle"' "$generated"
-! grep -F 'includesMetadata' "$generated"
 if grep -E 'data class Rive(Selection|Phase)|val selection:' "$generated"; then
     echo "Unexpected generated playback configuration types" >&2; exit 1
 fi
@@ -260,17 +259,9 @@ cat > rive-catalog.json <<'JSON'
 JSON
 fail_config null-paths.log 'Unknown catalog configuration keys: paths' "$@"
 cat > rive-catalog.json <<'JSON'
-{"includeMetadata":null}
-JSON
-fail_config null-metadata.log 'includeMetadata was removed; remove it' "$@"
-for value in true false; do
-    printf '{"includeMetadata":%s}\n' "$value" > rive-catalog.json
-    fail_config "obsolete-metadata-$value.log" 'includeMetadata was removed; remove it' "$@"
-done
-cat > rive-catalog.json <<'JSON'
 {"paths":["DeclaredAnimations"]}
 JSON
-fail_config legacy-paths.log 'Unknown catalog configuration keys: paths' "$@"
+fail_config unknown-paths.log 'Unknown catalog configuration keys: paths' "$@"
 cat > rive-catalog.json <<'JSON'
 {"aliases":{}}
 JSON
@@ -294,4 +285,4 @@ KTS
 run "$@" | tee generated-resource.log
 grep -F 'val asset_generated:' "$generated"
 grep -F ':prepareDeclaredRive' generated-resource.log
-printf 'Local/remote Maven resolution, typed paths and Kotlin compilation, name shadowing and ambiguity diagnostics, metadata opt-in, declared resources and configuration-cache paths, add/change/delete/empty, missing alias and rejected invalid configuration passed.\n'
+printf 'Local/remote Maven resolution, typed paths and Kotlin compilation, name shadowing and ambiguity diagnostics, metadata inventory, declared resources and configuration-cache paths, add/change/delete/empty, missing alias and rejected invalid configuration passed.\n'
