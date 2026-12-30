@@ -22,6 +22,9 @@ private struct ExampleRootView: View {
                     SwiftUIExampleView(worker: worker)
                         .tabItem { Label("SwiftUI", systemImage: "swift") }
 
+                    SwiftUIObservationExampleView(worker: worker)
+                        .tabItem { Label("Observation", systemImage: "eye") }
+
                     UIKitExampleScreen(worker: worker)
                         .tabItem { Label("UIKit", systemImage: "rectangle.stack") }
                 }

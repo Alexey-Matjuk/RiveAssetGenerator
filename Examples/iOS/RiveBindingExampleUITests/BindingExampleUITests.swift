@@ -2,7 +2,7 @@ import XCTest
 
 final class BindingExampleUITests: XCTestCase {
     @MainActor
-    func testTwoWayBindingInBothUIFrameworks() throws {
+    func testTwoWayBindingAcrossAllThreeScreens() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
@@ -15,6 +15,8 @@ final class BindingExampleUITests: XCTestCase {
         }
 
         exerciseBinding(in: app, prefix: "swiftui")
+        app.tabBars.buttons["Observation"].tap()
+        exerciseBinding(in: app, prefix: "observation")
         app.tabBars.buttons["UIKit"].tap()
         exerciseBinding(in: app, prefix: "uikit")
     }
