@@ -11,6 +11,11 @@ sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 test -d "$sdk/platforms/android-36" || { echo "Android SDK 36 required" >&2; exit 1; }
 work="$(mktemp -d)"
 trap 'rc=$?; if [ "$rc" -eq 0 ]; then rm -rf "$work"; else echo "Android smoke logs: $work" >&2; fi' EXIT
+# AGP tracks the existence of its SDK metadata cache in the Gradle configuration
+# cache. Isolate and create it before the first configuration, not during build.
+export ANDROID_USER_HOME="$work/android-user-home"
+export XDG_CONFIG_HOME="$work/xdg-config"
+mkdir -p "$ANDROID_USER_HOME/cache" "$XDG_CONFIG_HOME/.android/cache"
 cd "$work"
 cat > settings.gradle.kts <<'KTS'
 pluginManagement {
