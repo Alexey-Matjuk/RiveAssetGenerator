@@ -11,14 +11,21 @@ public struct RiveSelection: Sendable {
 }
 
 public protocol RiveAssetSelection: Sendable {
-    associatedtype Models
     var selection: RiveSelection { get }
-    var viewModels: Models { get }
 }
 
 public extension RiveAssetSelection {
     var size: CGSize { selection.size }
+}
 
+/// Only selections with an unambiguous authored primary model support the
+/// typed binding API. A different explicit model remains native SDK territory.
+public protocol RiveAssetBindableSelection: RiveAssetSelection {
+    associatedtype Models
+    var viewModels: Models { get }
+}
+
+public extension RiveAssetBindableSelection {
     func viewModel<P, I>(
         _ model: KeyPath<Models, RiveModel<P, I>>,
         instance: KeyPath<I, RivePreset>? = nil

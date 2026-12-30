@@ -26,9 +26,25 @@ test -d "$sdk/macos-arm64_x86_64/RiveRuntime.framework"
 
 cd "$fixture"
 printf '{"includeMetadata":true}\n' > RiveCatalog.json
-python3 "$repo/gradle-plugin/smoke/fixture.py" chest.riv --bindings
+# Derive a test-only fixture where two artboards in one file have different
+# authored primary models. Keep the metadata fixture's original shape intact.
+python3 - "$repo/gradle-plugin/smoke/fixture.py" <<'PYTHON'
+import runpy, sys
+from pathlib import Path
+script = sys.argv[1]
+sys.argv = [script, "chest.riv", "--bindings"]
+functions = runpy.run_path(script)
+artboard = functions["artboard"]
+path = Path("chest.riv")
+data = path.read_bytes()
+old = artboard("Other", 640, 360)
+new = artboard("Other", 640, 360, model=1)
+assert data.count(old) == 1
+path.write_bytes(data.replace(old, new))
+PYTHON
 cp chest.riv second.riv
-"$cli" --format swift --config RiveCatalog.json --output Generated.swift chest.riv second.riv
+python3 "$repo/gradle-plugin/smoke/fixture.py" unbound.riv
+"$cli" --format swift --config RiveCatalog.json --output Generated.swift chest.riv second.riv unbound.riv
 
 # Compile the native SDK integration at its existing iOS 14 floor, then
 # compile a second application module using the public iOS 17 observation API.
@@ -65,6 +81,13 @@ struct Demo: View {
                     .bind(\.mode, to: Binding.constant(.dark)),
                 worker: worker
             )
+            RiveAssetView(
+                RiveAssets.chest.other.otherMachine
+                    .viewModel(\.details)
+                    .bind(\.label, to: Binding.constant("Other")),
+                worker: worker
+            )
+            RiveAssetView(RiveAssets.unbound.panel, worker: worker)
             Slider(value: $progress, in: 0...1)
         }
     }
@@ -95,6 +118,28 @@ if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-owner.log
     echo "Incorrect owner compiled"; exit 1
 fi
 grep -E 'cannot convert|conflicting arguments|requires the types' wrong-owner.log
+cat > Incorrect.swift <<'SWIFT'
+import SwiftUI
+import AssetTypes
+@MainActor func wrongBoardModel() {
+    _ = RiveAssets.chest.other.otherMachine.viewModel(\.chest)
+}
+SWIFT
+if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-board-model.log 2>&1; then
+    echo "Wrong same-file board/model pair compiled"; exit 1
+fi
+grep -E 'has no member|could not be inferred|cannot convert|requires the types' wrong-board-model.log
+cat > Incorrect.swift <<'SWIFT'
+import SwiftUI
+import AssetTypes
+@MainActor func noAuthoredModel() {
+    _ = RiveAssets.unbound.panel.viewModel(\.chest)
+}
+SWIFT
+if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > no-model.log 2>&1; then
+    echo "Unbound artboard falsely offered a typed model"; exit 1
+fi
+grep 'has no member' no-model.log
 cat > Incorrect.swift <<'SWIFT'
 import SwiftUI
 import AssetTypes

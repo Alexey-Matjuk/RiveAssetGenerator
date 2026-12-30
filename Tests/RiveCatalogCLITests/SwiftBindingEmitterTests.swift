@@ -10,7 +10,17 @@ struct SwiftBindingEmitterTests {
           "majorVersion": 7, "minorVersion": 0, "unknownObjectTypes": [],
           "artboards": [
             {"name": "Panel", "width": 320, "height": 240, "viewModelIndex": 0,
-             "timelines": [], "stateMachines": [{"name": "Main"}]}
+             "timelines": [], "stateMachines": [{"name": "Main"}]},
+            {"name": "Other", "width": 640, "height": 360, "viewModelIndex": 1,
+             "timelines": [], "stateMachines": [{"name": "Secondary"}]},
+            {"name": "Unbound", "width": 10, "height": 10,
+             "timelines": [], "stateMachines": []},
+            {"name": "Global", "width": 10, "height": 10, "viewModelIndex": 2,
+             "timelines": [], "stateMachines": []},
+            {"name": "Invalid", "width": 10, "height": 10, "viewModelIndex": 99,
+             "timelines": [], "stateMachines": []},
+            {"name": "Ambiguous", "width": 10, "height": 10, "viewModelIndex": 3,
+             "timelines": [], "stateMachines": []}
           ],
           "viewModels": [
             {"name": "Chest", "isGlobal": false,
@@ -27,7 +37,9 @@ struct SwiftBindingEmitterTests {
              ]},
             {"name":"Detail", "isGlobal":false, "instances":[],
              "properties":[{"name":"Value", "type":"ViewModelPropertyNumber"}]},
-            {"name":"Theme", "isGlobal":true, "instances":[], "properties":[]}
+            {"name":"Theme", "isGlobal":true, "instances":[], "properties":[]},
+            {"name":"Duplicate", "isGlobal":false, "instances":[], "properties":[]},
+            {"name":"Duplicate", "isGlobal":false, "instances":[], "properties":[]}
           ],
           "enums":[{"name":"Modes","cases":["Off","On"]}]
         }
@@ -38,10 +50,19 @@ struct SwiftBindingEmitterTests {
         }
         let source = SwiftEmitter.emit([entry("chest"), entry("other")], bundleMode: .module)
         #expect(source == SwiftEmitter.emit([entry("chest"), entry("other")], bundleMode: .module))
-        #expect(source.contains("public struct ChestAsset: RiveAssetSelection"))
-        #expect(source.contains("public struct OtherAsset: RiveAssetSelection"))
+        #expect(source.contains("public struct ChestAsset: RiveAssetBindableSelection"))
+        #expect(source.contains("public struct OtherAsset: RiveAssetBindableSelection"))
         #expect(source.contains("public var `panel`: Artboard0"))
         #expect(source.contains("public var `main`: Machine0"))
+        #expect(source.contains("public typealias Models = ModelSelection0"))
+        #expect(source.contains("public typealias Models = ModelSelection1"))
+        #expect(source.contains("public struct Artboard2: RiveAssetSelection"))
+        #expect(source.contains("public struct Artboard3: RiveAssetSelection"))
+        #expect(source.contains("public struct Artboard4: RiveAssetSelection"))
+        #expect(source.contains("public struct Artboard5: RiveAssetSelection"))
+        #expect(source.contains("public var `detail`: RiveModel<Model1Properties, Model1Instances>"))
+        #expect(!source.contains("public struct ModelSelection2"))
+        #expect(!source.contains("public struct ModelSelection3"))
         #expect(source.contains("public var `chest`: RiveModel<Model0Properties, Model0Instances>"))
         #expect(source.contains("public var `closed`: RivePreset"))
         #expect(source.contains("hasDefault: true"))

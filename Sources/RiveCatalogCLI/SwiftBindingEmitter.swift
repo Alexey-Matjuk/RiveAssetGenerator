@@ -55,47 +55,65 @@ enum SwiftBindingEmitter {
     private static func fileScope(_ entry: RiveCatalogEntry, type: String) -> [String] {
         let file = entry.metadata
         let resource = SwiftEmitter.literal(entry.resource)
-        var lines = ["", "    public struct \(type): RiveAssetSelection {",
+        let models = symbols(file.viewModels.map(\.name))
+        // An artboard declares one primary binding schema. Do not infer that
+        // any other file-local model is compatible with this artboard.
+        func modelScope(_ index: Int?) -> String? {
+            guard let index, file.viewModels.indices.contains(index),
+                  !file.viewModels[index].isGlobal,
+                  models.contains(where: { $0.index == index && $0.usable }) else { return nil }
+            return "ModelSelection\(index)"
+        }
+        func conformance(_ scope: String?) -> String {
+            scope == nil ? "RiveAssetSelection" : "RiveAssetBindableSelection"
+        }
+        func bindingMembers(_ scope: String?, indent: String) -> [String] {
+            guard let scope else { return [] }
+            return ["\(indent)public typealias Models = \(scope)",
+                    "\(indent)public var viewModels: Models { .init() }"]
+        }
+        let defaultScope = modelScope(file.artboards.first?.viewModelIndex)
+        var lines = ["", "    public struct \(type): \(conformance(defaultScope)) {",
                      "        fileprivate init() {}",
                      "        public var selection: RiveSelection {",
                      "            .init(identity: \(resource), artboard: nil, machine: nil, source: { try RiveRuntime.Source.local(.`\(entry.identifier)`) }, size: CGSize(width: \(file.artboards[0].width), height: \(file.artboards[0].height)))",
-                     "        }",
-                     "        public var viewModels: Models { .init() }"]
+                     "        }"]
+        lines += bindingMembers(defaultScope, indent: "        ")
 
         for board in symbols(file.artboards.map(\.name)) {
             let item = file.artboards[board.index]
             let scope = "Artboard\(board.index)"
+            let primary = modelScope(item.viewModelIndex)
             lines += unavailable(board, indent: "        ", kind: "artboard")
             lines += ["        public var `\(board.name)`: \(scope) { .init() }",
-                      "        public struct \(scope): RiveAssetSelection {", "            fileprivate init() {}",
+                      "        public struct \(scope): \(conformance(primary)) {", "            fileprivate init() {}",
                       "            public var selection: RiveSelection {",
                       "                .init(identity: \(resource), artboard: \(SwiftEmitter.literal(item.name)), machine: nil, source: { try RiveRuntime.Source.local(.`\(entry.identifier)`) }, size: CGSize(width: \(item.width), height: \(item.height)))",
-                      "            }",
-                      "            public var viewModels: Models { .init() }"]
+                      "            }"]
+            lines += bindingMembers(primary, indent: "            ")
             for machine in symbols(item.stateMachines.map(\.name)) {
                 let machineScope = "Machine\(machine.index)"
                 lines += unavailable(machine, indent: "            ", kind: "state machine")
                 lines += ["            public var `\(machine.name)`: \(machineScope) { .init() }",
-                          "            public struct \(machineScope): RiveAssetSelection {", "                fileprivate init() {}",
+                          "            public struct \(machineScope): \(conformance(primary)) {", "                fileprivate init() {}",
                           "                public var selection: RiveSelection {",
                           "                    .init(identity: \(resource), artboard: \(SwiftEmitter.literal(item.name)), machine: \(SwiftEmitter.literal(machine.raw)), source: { try RiveRuntime.Source.local(.`\(entry.identifier)`) }, size: CGSize(width: \(item.width), height: \(item.height)))",
-                          "                }",
-                          "                public var viewModels: Models { .init() }", "            }"]
+                          "                }"]
+                lines += bindingMembers(primary, indent: "                ")
+                lines.append("            }")
             }
             lines.append("        }")
         }
 
-        lines += ["", "        public struct Models {", "            fileprivate init() {}"]
-        for model in symbols(file.viewModels.map(\.name)) {
+        let associated = Set(file.artboards.compactMap(\.viewModelIndex))
+        for model in models where associated.contains(model.index) && modelScope(model.index) != nil {
             let item = file.viewModels[model.index]
-            guard !item.isGlobal else { continue }
             let i = model.index
-            lines += unavailable(model, indent: "            ", kind: "view model")
-            lines += ["            public var `\(model.name)`: RiveModel<Model\(i)Properties, Model\(i)Instances> {",
+            lines += ["", "        public struct ModelSelection\(i) {", "            fileprivate init() {}",
+                      "            public var `\(model.name)`: RiveModel<Model\(i)Properties, Model\(i)Instances> {",
                       "                .init(name: \(SwiftEmitter.literal(model.raw)), properties: .init(pathPrefix: \"\"), instances: .init(), hasDefault: \(item.instances.contains(where: \.isDefault)))",
-                      "            }"]
+                      "            }", "        }"]
         }
-        lines.append("        }")
 
         for (i, item) in file.viewModels.enumerated() {
             lines += ["", "        public struct Model\(i)Instances {", "            fileprivate init() {}"]
