@@ -34,3 +34,5 @@ Discovery applies Android's default AAPT basename ignore rules, the `ANDROID_AAP
 ## Gradle options
 
 `generateRiveCatalog` runs before Kotlin compilation and tracks the resource, configuration and CLI inputs. Set `riveAssets.configFile` to use an alternate JSON file or `riveAssets.packageName` to customize the generated Kotlin package. Enable `riveAssets.androidCompose` only when the target uses Compose playback. Resource paths always come from the target.
+
+For local development or other hosts, specify a CLI matching the plugin version using `riveAssets.executable`, the `riveCatalogExecutable` Gradle property, or the `RIVE_CATALOG_EXECUTABLE` environment variable.
