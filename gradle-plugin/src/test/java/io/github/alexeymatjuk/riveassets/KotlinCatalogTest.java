@@ -78,7 +78,7 @@ public class KotlinCatalogTest {
         var source = KotlinCatalog.render("test.assets", List.of(coreAsset()));
         assertTrue(source.contains("RiveArtboard(\"Panel\", 320.0, 540.0, null, emptyList(), listOf(RiveStateMachine(\"Main\")))"));
         assertTrue(source.contains("object Sample : RiveAsset"));
-        assertTrue(source.contains("object Main : RivePath"));
+        assertTrue(source.contains("object Main : RiveStateMachinePath"));
         assertFalse(source.contains("RiveTimeline(\""));
     }
 

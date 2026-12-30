@@ -40,5 +40,4 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.startup:startup-runtime:1.2.0")
-    implementation("app.rive:rive-android:11.17.2")
 }

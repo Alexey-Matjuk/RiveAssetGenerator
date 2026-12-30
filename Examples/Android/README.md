@@ -12,7 +12,7 @@ Once 0.2.0 is published, open this directory as an Android Studio Gradle project
 gradle -p Examples/Android :app:assembleDebug
 ```
 
-For development **before** publication, build the version-matched CLI from the source checkout (including the Runtime submodule), then use the local Gradle plugin:
+For development **before** publication, build the version-matched CLI from the source checkout (including the Runtime submodule), then use the local Gradle plugin and compiled core/runtime included builds:
 
 ```sh
 git submodule update --init --recursive
@@ -21,7 +21,7 @@ RIVE_CATALOG_EXECUTABLE="$PWD/.build/release/rive-catalog" \
     gradle -p Examples/Android -PriveExampleUseSource=true :app:assembleDebug
 ```
 
-Android Studio can also use source mode: set `riveExampleUseSource=true` and `riveCatalogExecutable=/absolute/path/to/rive-catalog` in your local Gradle user properties. The published path resolves the matching CLI automatically; no Swift build or custom player is needed.
+Android Studio can also use source mode: set `riveExampleUseSource=true` and `riveCatalogExecutable=/absolute/path/to/rive-catalog` in your local Gradle user properties. The published path resolves the matching CLI, core and Android runtime artifacts automatically; no Swift build or custom player is needed.
 
 ## Try it
 

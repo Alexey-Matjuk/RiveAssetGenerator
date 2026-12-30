@@ -58,13 +58,16 @@ python3 "$here/fixture.py" src/commonTest/resources/test_only.riv
 mkdir -p src/commonMain/kotlin
 cat > src/commonMain/kotlin/Consumer.kt <<'KTS'
 import rive.generated.RiveAssets
-import rive.generated.RivePath
+import io.github.alexeymatjuk.riveassets.core.RivePath
 fun panel(): RivePath = RiveAssets.Panel.Panel.Main
 KTS
 run() { "${GRADLE:-gradle}" --configuration-cache --console=plain "$@" jvmJar; }
 generated=build/generated/riveCatalog/kotlin/RiveAssets.kt
 run "$@" | tee first.log
 grep -F 'object Panel : RiveAsset' "$generated"
+"${GRADLE:-gradle}" --console=plain "$@" dependencies --configuration jvmCompileClasspath > core-dependencies.log
+grep -F 'rive-asset-core' core-dependencies.log
+if grep -E 'rive-asset-runtime|app\.rive:rive-android|androidx\.compose' core-dependencies.log; then exit 1; fi
 if grep -E 'object (NotPackaged|PlatformOnly|OldDefault|TestOnly)' "$generated"; then exit 1; fi
 jar tf "$(find build/libs -name '*.jar' | head -1)" > contents.log
 grep -x 'panel.riv' contents.log

@@ -35,6 +35,25 @@ riveAssets {
 }
 ```
 
+### Published libraries
+
+The plugin resolves libraries with exactly its own version. No handwritten
+runtime boilerplate or per-catalog generated implementation is needed:
+
+| Artifact (group `io.github.alexey-matjuk`) | Purpose |
+| --- | --- |
+| `rive-assets-gradle-plugin` | Build-time generation; existing plugin ID unchanged |
+| `rive-asset-core` (JVM variant `rive-asset-core-jvm`) | Common typed metadata, paths, keys and model descriptors; no Android or Rive SDK dependency |
+| `rive-asset-runtime` (Android AAR) | Optional shared runtime, `RiveAssetView`, bindings, triggers, and native presentation controls; exposes Rive Android SDK 11.17.2 |
+| `rive-catalog-cli` | Existing host executable artifacts |
+
+Only `RiveAssets` and the particular asset-specific objects and schema
+references are generated into your configured package. Import reusable API
+from `io.github.alexeymatjuk.riveassets.core` and, with Compose enabled,
+`io.github.alexeymatjuk.riveassets.runtime`. This is a 0.2 migration from the
+prior catalog-package-local runtime declarations. Independent catalogs can
+share the same runtime and core types without class duplication.
+
 ## Configuration
 
 Discovery follows the target's declared resources, rather than separate catalog folders:
@@ -42,7 +61,7 @@ Discovery follows the target's declared resources, rather than separate catalog 
 | Target | Discovered `.riv` files |
 | --- | --- |
 | Kotlin JVM | The `main` source set's resources, including its configured directories and file filters |
-| Kotlin Multiplatform | `commonMain.resources`, where the shared generated catalog is compiled |
+| Kotlin Multiplatform (JVM target) | `commonMain.resources`, where the shared generated catalog is compiled |
 | Kotlin Android | Declared `main` unqualified `res/raw/*.riv` and nested `assets/**/*.riv` |
 
 Use the ordinary target resource DSL to add or change resource directories. Test sources, arbitrary folders and target-specific KMP resources are not part of the shared catalog. Android uses native raw resources/assets only, not Java classpath resources; standard discovery is the same whether or not the Compose adapter is enabled. The source API is not an enumeration of the final merged/processed bundle.
@@ -79,26 +98,23 @@ Each is an immutable `RivePath` with `resource`, `artboardName` and `stateMachin
 
 ## Android Compose convenience
 
-Opt in only from an Android app or library already using the external Kotlin Android and Compose compiler plugins. Your module owns the Rive SDK dependency:
+Opt in only from an Android app or library already using the external Kotlin Android and Compose compiler plugins. The generator plugin adds the matching core and runtime libraries; the Android SDK dependency is exposed transitively:
 
 ```kotlin
 riveAssets {
     androidCompose.set(true)
 }
 
-dependencies {
-    implementation("app.rive:rive-android:11.17.2")
-}
 ```
 
-The generated `Rive` overloads use the stock SDK `rememberRiveFile`, `rememberArtboardResult`, `rememberStateMachineResult` and `Rive` composable. No extra player, cache, runtime dependency or resource-name lookup is installed. For the default generated package `rive.generated`:
+The compiled Android runtime `Rive` overloads use the stock SDK `rememberRiveFile`, `rememberArtboardResult`, `rememberStateMachineResult` and `Rive` composable. The plugin adds the matching-version `rive-asset-runtime` AAR when Compose is enabled. It does not replace the SDK renderer, add an extra player, or perform resource-name lookup. For the default generated catalog package `rive.generated`:
 
 ```kotlin
 import app.rive.Fit
 import app.rive.rememberRiveWorker
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import rive.generated.Rive
+import io.github.alexeymatjuk.riveassets.runtime.Rive
 import rive.generated.RiveAssets
 import com.example.app.R // your Android namespace
 
@@ -119,7 +135,7 @@ The raw-ID overload uses authored defaults. Generated paths keep their own packa
 The generated view is available with or without an explicit worker:
 
 ```kotlin
-import rive.generated.RiveAssetView
+import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
 import rive.generated.RiveAssets
 
 @Composable
@@ -135,8 +151,8 @@ fun OpeningPanelOnWorker(worker: app.rive.core.CommandQueue) {
 
 The same optional worker parameter applies to typed binding configurations.
 By default the view lazily leases one shared Rive worker for active
-`RiveAssetView` calls in the same Android lifecycle owner and generated
-catalog package. The last mounted view releases the shared worker's ownership
+`RiveAssetView` calls in the same Android lifecycle owner, including across
+independently generated catalog packages. The last mounted view releases the shared worker's ownership
 reference; SDK resources retain their own references until disposed. Reentering
 after all views have left creates a fresh worker. Audio follows the owner's
 resumed/paused lifecycle, without stopping audio owned by another SDK worker.
@@ -147,7 +163,7 @@ Passing an explicit worker borrows it without changing its lifecycle or
 ownership; keep that worker alive yourself (for example with the stock
 `rememberRiveWorker()`). The standalone `Rive(..., worker)` overloads continue
 to take an explicit worker. Sharing is not an unmanaged process-global worker
-and does not cross independent generated catalog packages.
+but can share across independent generated catalog packages in the same active lifecycle.
 
 ### Typed trigger listeners
 
@@ -166,12 +182,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.material3.Text
-import rive.generated.RiveAssetView
+import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
 import rive.generated.RiveAssets
 import rive.generated.RiveAssets.FontDbStationSign.BindingSchemas.StationSignViewModels
 import rive.generated.RiveAssets.FontDbStationSign.BindingSchemas.StationSignInstances
 import rive.generated.RiveAssets.FontDbStationSign.BindingSchemas.StationSignProperties
-import rive.generated.viewModel
+import io.github.alexeymatjuk.riveassets.runtime.viewModel
 
 @Composable
 fun StationSign() {
@@ -247,10 +263,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.rive.RiveFrameRate
-import rive.generated.LocalRiveFrameRate
-import rive.generated.LocalRivePaused
-import rive.generated.LocalRiveRespectReducedMotion
-import rive.generated.RiveAssetView
+import io.github.alexeymatjuk.riveassets.runtime.LocalRiveFrameRate
+import io.github.alexeymatjuk.riveassets.runtime.LocalRivePaused
+import io.github.alexeymatjuk.riveassets.runtime.LocalRiveRespectReducedMotion
+import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
 import rive.generated.RiveAssets
 
 @Composable
@@ -289,7 +305,7 @@ For known unqualified `raw/*.riv`, the generated path holds a direct namespace-q
 
 Discovery applies Android's default AAPT basename ignore rules, the `ANDROID_AAPT_IGNORE` environment setting, declared asset ignore patterns and standard Gradle excludes, conservatively ignoring hidden paths. Symbolic links inside declared packaging roots and conflicting production source-set or resource-qualifier overlays are rejected rather than silently selecting different animation bytes for one typed path. Variant-generated resources, qualifier-only resources, and variant-only resources are not enumerated. The check covers the declaring module's source sets, not downstream library overlays, shrinker decisions or final processed/merged bundle contents.
 
-JVM, KMP, and Android metadata-only modules keep the ordinary dependency-free catalog when `androidCompose` is off.
+JVM, KMP/JVM, and Android metadata-only modules automatically use `rive-asset-core` (portable metadata and typed descriptors, no Android, Rive SDK, or Compose dependencies). They do not get the Android runtime when `androidCompose` is off.
 
 See [advanced paths and metadata](advanced.md), [Rive Android](https://rive.app/docs/runtimes/android/android), and [Rive Android API](https://api-docs.rive.app/android/latest/).
 
@@ -305,6 +321,6 @@ For other hosts or local development, supply a CLI matching the plugin version u
 
 ## Compatibility
 
-Tested: Gradle 8.14.1 / Kotlin JVM 2.2.21, and AGP 8.13.2 / Kotlin Android and Compose 2.1.20 / Rive Android 11.17.2. Kotlin Multiplatform 2.2.21 commonMain discovery is verified with a JVM target; other KMP targets are unverified. The Compose adapter does not support KMP or AGP 9 built-in Kotlin.
+Tested: Gradle 8.14.1 / Kotlin JVM 2.2.21, and AGP 8.13.2 / Kotlin Android and Compose 2.1.20 / Rive Android 11.17.2. Kotlin Multiplatform 2.2.21 commonMain discovery and compilation is verified with a JVM target. The compiled core currently publishes KMP metadata and the JVM variant (also used by Android); other Native/JS/Wasm variants are not published. The previous source-only catalog could be consumed by additional unverified KMP targets; they now require a published core variant and are outside this release's tested scope. The Compose adapter does not support KMP or AGP 9 built-in Kotlin.
 
 [Development and release](development.md)

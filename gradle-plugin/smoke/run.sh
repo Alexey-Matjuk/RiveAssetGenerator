@@ -66,8 +66,8 @@ fun assetWidth() = RiveAssets.entries.firstOrNull()?.metadata?.artboards?.firstO
 KTS
 cat > src/main/kotlin/UsePath.kt <<'KTS'
 import example.generated.RiveAssets
-import example.generated.RivePath
-import example.generated.RiveSize
+import io.github.alexeymatjuk.riveassets.core.RivePath
+import io.github.alexeymatjuk.riveassets.core.RiveSize
 
 fun filePath(): RivePath = RiveAssets.Sample
 fun boardPath(): RivePath = RiveAssets.Sample.Panel
@@ -99,13 +99,18 @@ run "$@" | tee first.log
 "${GRADLE:-gradle}" --no-daemon --configuration-cache --console=plain "$@" verifyRiveSizes | tee sizes.log
 grep -F "Kotlin scoped size PASS" sizes.log
 grep -F "Unified catalog identity: PASS" sizes.log
+"${GRADLE:-gradle}" --no-daemon --console=plain "$@" dependencies --configuration compileClasspath > core-dependencies.log
+grep -F 'rive-asset-core' core-dependencies.log
+if grep -E 'rive-asset-runtime|app\.rive:rive-android|androidx\.compose' core-dependencies.log; then exit 1; fi
 if grep -F 'val asset_' "$generated"; then exit 1; fi
 grep -F 'object Sample : RiveAsset' "$generated"
+grep -F 'import io.github.alexeymatjuk.riveassets.core.*' "$generated"
 if grep -E 'object (NotDeclared|NotDeclaredRaw|TestOnly) : RiveAsset' "$generated"; then exit 1; fi
 grep -F '320.0' "$generated"
 grep -F 'object Sample : RiveAsset' "$generated"
-grep -F 'object Panel : RivePath' "$generated"
-grep -F 'object Main : RivePath' "$generated"
+grep -F 'import io.github.alexeymatjuk.riveassets.core.*' "$generated"
+grep -F 'object Panel : RiveArtboardPath' "$generated"
+grep -F 'object Main : RiveStateMachinePath' "$generated"
 grep -F 'RiveTimeline("Idle"' "$generated"
 ! grep -F 'includesMetadata' "$generated"
 if grep -E 'data class Rive(Selection|Phase)|val selection:' "$generated"; then
@@ -120,9 +125,9 @@ for asset in string rive-asset list size rive-size; do
     python3 "$here/fixture.py" "src/main/resources/$asset.riv" --shadowing
 done
 cat > src/main/kotlin/ShadowPaths.kt <<'KTS'
-import example.generated.RiveAsset
+import io.github.alexeymatjuk.riveassets.core.RiveAsset
 import example.generated.RiveAssets
-import example.generated.RivePath
+import io.github.alexeymatjuk.riveassets.core.RivePath
 
 fun shadowFiles(): List<RivePath> = listOf(RiveAssets.String_2, RiveAssets.RiveAsset_2, RiveAssets.List_2)
 fun shadowBoards(): List<RivePath> = listOf(RiveAssets.String_2.String_2, RiveAssets.RiveAsset_2.Deprecated_2,
@@ -141,7 +146,7 @@ KTS
 run "$@" | tee shadowing.log
 cat > src/main/kotlin/AmbiguousPaths.kt <<'KTS'
 import example.generated.RiveAssets
-import example.generated.RivePath
+import io.github.alexeymatjuk.riveassets.core.RivePath
 
 fun ambiguousBoard(): RivePath = RiveAssets.String_2.Duplicate
 fun ambiguousMachine(): RivePath = RiveAssets.String_2.String_2.Duplicate
@@ -169,7 +174,8 @@ rm src/main/kotlin/UsePath.kt
 rm src/main/resources/sample.riv
 run "$@" | tee empty.log
 grep -F 'val entries: List<RiveAsset> by lazy { emptyList() }' "$generated"
-if grep -F 'object Sample : RiveAsset' "$generated"; then exit 1; fi
+if grep -F 'object Sample : RiveAsset' "$generated"
+grep -F 'import io.github.alexeymatjuk.riveassets.core.*' "$generated"; then exit 1; fi
 python3 "$here/fixture.py" src/main/resources/restored.riv
 run "$@" | tee restored.log
 grep -F 'object Restored : RiveAsset' "$generated"
