@@ -57,8 +57,7 @@ final class BindingExampleUITests: XCTestCase {
 
         // Native control updates the app model; the Rive graphic itself must
         // also visibly change, not just the native label.
-        slider.adjust(toNormalizedSliderPosition: 1)
-        expectRating(5, label: label)
+        dragSliderFromOneToMaximum(slider, label: label, app: app)
         let fiveStarSliderValue = String(describing: slider.value)
         let fiveStarImage = settledImage(of: animation)
         XCTAssertNotEqual(oneStarImage, fiveStarImage, "Rive graphic must change after native slider edit")
@@ -78,6 +77,26 @@ final class BindingExampleUITests: XCTestCase {
                               "Programmatic model edits must refresh the native slider")
             XCTAssertNotEqual(settledImage(of: animation), oneStarAfterTap,
                               "Programmatic model edits must update the Rive graphic")
+        }
+    }
+
+    @MainActor
+    private func dragSliderFromOneToMaximum(
+        _ slider: XCUIElement, label: XCUIElement, app: XCUIApplication
+    ) {
+        // The known current rating is 1 of 5. Drag its thumb along the
+        // actual visible track; the accessibility adjust gesture can stop
+        // partway through a stepped SwiftUI Slider on a hosted simulator.
+        let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.5))
+        let maximum = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5))
+        thumb.press(forDuration: 0.15, thenDragTo: maximum)
+        guard waitForRating(5, label: label, timeout: 20) else {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = "Slider drag did not reach five"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            XCTFail("Expected rating 5 after dragging the native slider, got \(label.label); slider: \(String(describing: slider.value))")
+            return
         }
     }
 
