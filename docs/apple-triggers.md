@@ -17,11 +17,8 @@ a `RiveTriggerKey` for each supported, unambiguous Trigger property.
 
 See the official [Data Binding overview](https://rive.app/docs/editor/data-binding/overview),
 [State Machine overview](https://rive.app/docs/editor/state-machine/state-machine),
-[State/Transition Fire selector](https://rive.app/docs/editor/events/overview#transition--state),
-and [Apple migration guide](https://rive.app/docs/runtimes/apple/migrating-from-legacy).
-Use a ViewModel Trigger, not a legacy General Rive Event or an old State
-Machine input; the Apple Concurrency SDK does not provide the legacy event
-listener API.
+[State/Transition Fire selector](https://rive.app/docs/editor/events/overview#transition--state).
+Use a ViewModel Trigger rather than a General Rive Event or State Machine input; these are distinct Rive features.
 
 ## SwiftUI
 
