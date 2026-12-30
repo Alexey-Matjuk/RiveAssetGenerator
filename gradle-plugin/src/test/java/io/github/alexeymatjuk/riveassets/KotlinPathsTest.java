@@ -78,12 +78,12 @@ public class KotlinPathsTest {
         var assets = List.of(
             asset("string", "string", board("String", "String", "Deprecated", "DeprecationLevel", "Size", "RiveSize"),
                 board("Deprecated", "RiveAsset"), board("DeprecationLevel", "List"), board("Size", "Size"), board("RiveSize", "RiveSize")),
-            asset("rive-asset", "riveAsset", board("RiveMetadata", "RiveArtboard"), board("Metadata", "Asset", "Artboard", "Identifier", "IncludesMetadata")),
+            asset("rive-asset", "riveAsset", board("RiveMetadata", "RiveArtboard"), board("Metadata", "Asset", "Artboard", "Identifier")),
             asset("list", "list", board("List", "Map")),
             asset("case-collision", "String", board("String", "String")));
         String source = KotlinCatalog.render("sample.generated", assets);
         for (String reserved : List.of("String", "Deprecated", "DeprecationLevel", "RiveAsset",
-            "RiveMetadata", "RiveArtboard", "List", "Map", "RiveSize", "Size", "Metadata", "Asset", "Artboard", "Identifier", "IncludesMetadata")) {
+            "RiveMetadata", "RiveArtboard", "List", "Map", "RiveSize", "Size", "Metadata", "Asset", "Artboard", "Identifier")) {
             assertTrue(source, source.contains("object " + reserved + "_2 : RivePath") || source.contains("object " + reserved + "_2 : RiveAsset"));
             assertFalse(source, source.contains("object " + reserved + " : RivePath") || source.contains("object " + reserved + " : RiveAsset"));
         }

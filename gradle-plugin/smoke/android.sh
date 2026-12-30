@@ -410,7 +410,6 @@ rm src/main/kotlin/BoundConsumer.kt src/test/kotlin/BindingSyncTest.kt src/test/
 echo '{"aliases":{"asset_panel":"assetAlias"}}' > RiveCatalog.json
 run "$@" compileDebugKotlin | tee render-only.log
 grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"
-! grep -F 'includesMetadata' "$generated"
 # An empty opted-in module still has the raw-ID overload and no invented paths.
 mkdir -p saved
 mv custom-res/raw/opening_panel.riv custom-assets/characters/asset_panel.riv saved/
