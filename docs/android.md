@@ -35,21 +35,9 @@ riveAssets {
 }
 ```
 
-## Configuration
+See [catalog configuration](configuration.md) for aliases, Gradle options and resource discovery.
 
-Discovery follows the target's declared resources, rather than separate catalog folders:
-
-| Target | Discovered `.riv` files |
-| --- | --- |
-| Kotlin JVM | The `main` source set's resources, including its configured directories and file filters |
-| Kotlin Multiplatform | `commonMain.resources`, where the shared generated catalog is compiled |
-| Kotlin Android | Declared `main` unqualified `res/raw/*.riv` and nested `assets/**/*.riv` |
-
-Use the ordinary target resource DSL to add or change resource directories. Test sources, arbitrary folders and target-specific KMP resources are not part of the shared catalog. Android uses native raw resources/assets only, not Java classpath resources; standard discovery is the same whether or not the Compose adapter is enabled. The source API is not an enumeration of the final merged/processed bundle.
-
-An optional module-root `RiveCatalog.json` contains only `aliases`. Full metadata is always generated. The `generateRiveCatalog` task runs automatically before Kotlin compilation and tracks the resource, config and CLI inputs. You can select a different config file with `riveAssets.configFile`, but resource paths always come from the target.
-
-See [catalog configuration](configuration.md).
+## Inspect the catalog
 
 For `my-animation.riv`:
 
@@ -63,7 +51,7 @@ val resourceName = asset.resource
 val duration = board.timelines.first().duration
 ```
 
-Use `RiveAssets.entries` for all generated assets. Each entry is the same concrete file singleton used for typed playback; there is no separate metadata-only asset alias.
+Use `RiveAssets.entries` for all generated assets. Each entry is the same concrete file singleton used for typed playback.
 
 ## Scoped playback paths
 
@@ -222,8 +210,6 @@ overrides `playing = true`. Neither presentation controls nor resizing
 replace the loaded file, artboard, state machine, view-model instance or worker.
 
 For known unqualified `raw/*.riv`, the generated path holds a direct namespace-qualified `R.raw` reference, visible to Android resource tooling. Main `assets/**/*.riv` use their generated relative asset path with the Android `AssetManager` read on the IO dispatcher and SDK `RiveFileSource.Bytes`; Compose cancels the read when the source changes or leaves composition. No caller-supplied resource ID is paired with a generated path.
-
-Discovery applies Android's default AAPT basename ignore rules, the `ANDROID_AAPT_IGNORE` environment setting, declared asset ignore patterns and standard Gradle excludes, conservatively ignoring hidden paths. Symbolic links inside declared packaging roots and conflicting production source-set or resource-qualifier overlays are rejected rather than silently selecting different animation bytes for one typed path. Variant-generated resources, qualifier-only resources, and variant-only resources are not enumerated. The check covers the declaring module's source sets, not downstream library overlays, shrinker decisions or final processed/merged bundle contents.
 
 JVM, KMP, and Android metadata-only modules keep the ordinary dependency-free catalog when `androidCompose` is off.
 
