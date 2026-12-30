@@ -33,7 +33,8 @@ def machine(name):
 path = Path(sys.argv[1])
 path.parent.mkdir(parents=True, exist_ok=True)
 header = b"RIVE" + bytes([7, 4, 0, 0]) + row(23)
-if len(sys.argv) > 2 and sys.argv[2] == "--bindings":
+if len(sys.argv) > 2 and sys.argv[2] in ("--bindings", "--trigger-bindings"):
+    triggers = sys.argv[2] == "--trigger-bindings"
     # Synthetic inventory records using the pinned runtime's type/property
     # keys. Tests metadata creation, not rendering or state machine semantics.
     path.write_bytes(header
@@ -45,8 +46,10 @@ if len(sys.argv) > 2 and sys.argv[2] == "--bindings":
                      + row(431, [(557, string("Progress"))])
                      + row(436, [(557, string("Child")), (565, uint(1))])
                      + row(439, [(557, string("Mode")), (574, uint(1))])
+                     + (row(502, [(557, string("Completed"))]) if triggers else b"")
                      + row(435, [(557, string("Details"))])
                      + row(443, [(557, string("Label"))])
+                     + (row(502, [(557, string("Dismissed"))]) if triggers else b"")
                      + row(435, [(557, string("Theme")), (981, uint(2))])
                      + row(437, [(4, string("Closed")), (566, uint(0))])
                      + row(437, [(4, string("Dark theme")), (566, uint(2))])

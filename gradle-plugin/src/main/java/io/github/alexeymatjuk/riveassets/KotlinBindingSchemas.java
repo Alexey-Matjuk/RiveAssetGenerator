@@ -5,7 +5,7 @@ import static io.github.alexeymatjuk.riveassets.KotlinCatalog.*;
 
 /** Owner-scoped binding descriptors are emitted only for the opt-in Android Compose catalog. */
 final class KotlinBindingSchemas {
-    private static final Set<String> RESERVED = Set.of("class", "object", "interface", "when", "is", "in", "as", "fun", "val", "var", "return", "null", "this", "super", "true", "false", "package", "import", "typealias", "typeof", "break", "continue", "do", "else", "for", "if", "throw", "try", "while", "equals", "hashcode", "tostring", "clone", "finalize", "getclass", "notify", "notifyall", "wait", "entries", "values", "valueof", "name", "ordinal", "rivebindingkey", "rivemodel", "rivepreset", "string", "int", "float", "boolean");
+    private static final Set<String> RESERVED = Set.of("class", "object", "interface", "when", "is", "in", "as", "fun", "val", "var", "return", "null", "this", "super", "true", "false", "package", "import", "typealias", "typeof", "break", "continue", "do", "else", "for", "if", "throw", "try", "while", "equals", "hashcode", "tostring", "clone", "finalize", "getclass", "notify", "notifyall", "wait", "entries", "values", "valueof", "name", "ordinal", "rivebindingkey", "rivemodel", "rivepreset", "rivetriggerkey", "string", "int", "float", "boolean");
     private final String owner;
     private final List<?> models;
     private final List<?> enums;
@@ -54,7 +54,8 @@ final class KotlinBindingSchemas {
             int index = entry.getKey(); String stem = entry.getValue();
             var model = map(models.get(index)); var raw = string(model,"name");
             line(out, 3, "class " + stem + "Properties internal constructor() {");
-            emitProperties(out, index, "", "", new HashSet<>(), occupied());
+            var triggers = new ArrayList<String>();
+            emitProperties(out, index, "", "", new HashSet<>(), occupied(), triggers);
             line(out, 3, "}");
             line(out, 3, "class " + stem + "Instances internal constructor() {");
             var instances = model.get("instances") instanceof List<?> rows ? rows : List.of();
@@ -72,14 +73,15 @@ final class KotlinBindingSchemas {
             // companion avoids accessing the owning asset while its singleton initializes.
             line(out, 4, "companion object { internal val shared by lazy { " + stem + "ViewModels() } }");
             line(out, 4, "val " + unique(lower(pascal(raw)), occupied()) + " = RiveModel(" +
-                owner + ".metadata.viewModels[" + index + "], " + stem + "Properties(), " + stem + "Instances())");
+                owner + ".metadata.viewModels[" + index + "], " + stem + "Properties(), " + stem + "Instances(), { properties -> listOf(" +
+                String.join(", ", triggers.stream().map(name -> "properties." + name).toList()) + ") })");
             line(out, 3, "}");
         }
         line(out, 2, "}");
     }
 
     private void emitProperties(StringBuilder out, int modelIndex, String prefix, String symbolPrefix,
-                                Set<Integer> ancestors, Set<String> names) {
+                                Set<Integer> ancestors, Set<String> names, List<String> triggers) {
         // Nested references can contain cycles. Expose finite paths only; the native SDK remains
         // available for manually traversing recursive structures and for non-value properties.
         if (modelIndex < 0 || modelIndex >= models.size() || !ancestors.add(modelIndex)) return;
@@ -98,14 +100,20 @@ final class KotlinBindingSchemas {
                 default -> null;
             };
             String expression = factory == null ? null : "RiveBindingKey." + factory + "(" + quote(path) + ")";
-            if (type.equals("ViewModelPropertyViewModel")) {
-                emitProperties(out, index(property.get("viewModelIndex")), path + "/", symbol, ancestors, names);
+            if (type.equals("ViewModelPropertyTrigger")) {
+                expression = "RiveTriggerKey.trigger(" + quote(path) + ")";
+            } else if (type.equals("ViewModelPropertyViewModel")) {
+                emitProperties(out, index(property.get("viewModelIndex")), path + "/", symbol, ancestors, names, triggers);
             } else if (type.equals("ViewModelPropertyEnumCustom") || type.equals("ViewModelPropertyEnum")) {
                 String enumName = enumNames.get(index(property.get("enumIndex")));
                 if (enumName != null) expression = "RiveBindingKey.enumeration(" + quote(path) + ", { value -> " + enumName +
                     ".entries.first { it.riveValue == value } }, { it.riveValue })";
             }
-            if (expression != null) line(out, 4, "val " + unique(lower(symbol), names) + " = " + expression);
+            if (expression != null) {
+                String name = unique(lower(symbol), names);
+                line(out, 4, "val " + name + " = " + expression);
+                if (type.equals("ViewModelPropertyTrigger")) triggers.add(name);
+            }
         }
         ancestors.remove(modelIndex);
     }

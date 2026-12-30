@@ -146,9 +146,11 @@ public class KotlinPathsTest {
                 Map.of("name", "Open", "index", 1, "isDefault", false)),
             "properties", List.of(Map.of("name", "Progress", "type", "ViewModelPropertyNumber"),
                 Map.of("name", "Child", "type", "ViewModelPropertyViewModel", "viewModelIndex", 1),
-                Map.of("name", "Mode", "type", "ViewModelPropertyEnumCustom", "enumIndex", 0)));
+                Map.of("name", "Mode", "type", "ViewModelPropertyEnumCustom", "enumIndex", 0),
+                Map.of("name", "Completed", "type", "ViewModelPropertyTrigger")));
         var child = Map.of("name", "Details", "instances", List.of(), "properties", List.of(
             Map.of("name", "Visible", "type", "ViewModelPropertyBoolean"),
+            Map.of("name", "Dismissed", "type", "ViewModelPropertyTrigger"),
             Map.of("name", "Parent", "type", "ViewModelPropertyViewModel", "viewModelIndex", 0)));
         var metadata = Map.of("majorVersion", 7, "minorVersion", 4, "unknownObjectTypes", List.of(),
             "artboards", List.of(Map.of("name", "Panel", "width", 320, "height", 540, "viewModelIndex", 0,
@@ -163,14 +165,19 @@ public class KotlinPathsTest {
         assertTrue(source.contains("class ChestProperties internal constructor()"));
         assertTrue(source.contains("val progress = RiveBindingKey.number(\"Progress\")"));
         assertTrue(source.contains("val childVisible = RiveBindingKey.boolean(\"Child/Visible\")"));
+        assertTrue(source.contains("val completed = RiveTriggerKey.trigger(\"Completed\")"));
+        assertTrue(source.contains("val childDismissed = RiveTriggerKey.trigger(\"Child/Dismissed\")"));
+        assertFalse(source.contains("RiveBindingKey.trigger"));
+        assertFalse(source.contains("Child/Parent/Completed"));
         assertTrue(source.contains("val closed = RivePreset(RiveAssets.Chest.metadata.viewModels[0].instances[0])"));
-        assertTrue(source.contains("RiveModel(RiveAssets.Chest.metadata.viewModels[0], ChestProperties(), ChestInstances())"));
+        assertTrue(source.contains("RiveModel(RiveAssets.Chest.metadata.viewModels[0], ChestProperties(), ChestInstances(), { properties -> listOf(properties.childDismissed, properties.completed) })"));
         assertTrue(source.contains("get() = RiveAssets.Chest.BindingSchemas.ChestViewModels.shared"));
         assertTrue(source.contains("val mode = RiveBindingKey.enumeration(\"Mode\""));
         assertFalse(source.contains("Child/Parent/Progress"));
         var generic = KotlinCatalog.render("sample.generated", List.of(asset));
         assertFalse(generic.contains("RiveBindablePath"));
         assertFalse(generic.contains("BindingSchemas"));
+        assertFalse(generic.contains("RiveTriggerKey"));
     }
 
     @Test public void renderOnlyCatalogDoesNotReserveUnusedBindingNames() {
@@ -238,6 +245,26 @@ public class KotlinPathsTest {
         assertFalse(source.contains("key(presentation"));
         assertFalse(source.contains("LocalRiveWorker"));
         assertFalse(source.contains("LocalRiveFit"));
+    }
+
+    @Test public void triggerListenersUseNativeEventsAndDoNotReplaceLiveRenderer() {
+        var source = AndroidComposeCatalog.render("sample.generated");
+        assertTrue(source.contains("property: KProperty1<P, RiveTriggerKey>"));
+        assertTrue(source.contains("triggers.map { if (it.property.path == key.path) listener else it }"));
+        assertTrue(source.contains("triggerKeys, bindings + RiveBinding(key, to, initialSource), triggers"));
+        assertTrue(source.contains("collectRiveTriggerEvents(instance.getTriggerFlow(property.path))"));
+        assertTrue(source.contains("rememberUpdatedState(action)"));
+        assertTrue(source.contains("configuration.triggerKeys.map { property ->"));
+        assertTrue(source.contains("configuration.triggers.firstOrNull"));
+        assertTrue(source.contains("latest()?.invoke()"));
+        assertFalse(source.contains("configuration.triggers.map { trigger ->"));
+        assertTrue(source.contains("LaunchedEffect(instance, property.path)"));
+        assertTrue(source.contains("key(\"trigger\", property.path)"));
+        assertTrue(source.contains("!hasPresented && triggerStatuses.any"));
+        assertTrue(source.contains("if (!hasPresented) SideEffect { hasPresented = true }"));
+        assertTrue(source.contains("instance.getViewModelName()"));
+        assertFalse(source.contains("fireTrigger("));
+        assertFalse(source.contains("triggerPropertyFlow.conflate"));
     }
 
     @SafeVarargs

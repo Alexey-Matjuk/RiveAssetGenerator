@@ -149,6 +149,70 @@ ownership; keep that worker alive yourself (for example with the stock
 to take an explicit worker. Sharing is not an unmanaged process-global worker
 and does not cross independent generated catalog packages.
 
+### Typed trigger listeners
+
+A Rive ViewModel Trigger is a discrete event, not a Boolean or a stateful
+value. In Rive Editor, create a Trigger property in the artboard's ViewModel
+and configure a listener or state-machine action to fire that property (for
+example when the user taps an authored button). Declaring the property alone
+does not emit anything.
+
+For the official Rive SDK example asset `font_db_station_sign.riv`, the
+`StationSign` model has the named instance `Shibuya` and the authored Next
+and Previous buttons fire the `next` and `previous` Trigger properties:
+
+```kotlin
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.material3.Text
+import rive.generated.RiveAssetView
+import rive.generated.RiveAssets
+import rive.generated.RiveAssets.FontDbStationSign.BindingSchemas.StationSignViewModels
+import rive.generated.RiveAssets.FontDbStationSign.BindingSchemas.StationSignInstances
+import rive.generated.RiveAssets.FontDbStationSign.BindingSchemas.StationSignProperties
+import rive.generated.viewModel
+
+@Composable
+fun StationSign() {
+    val nextCount = remember { mutableIntStateOf(0) }
+
+    RiveAssetView(
+        RiveAssets.FontDbStationSign.StationSign.StateMachine1
+            .viewModel(StationSignViewModels::stationSign, instance = StationSignInstances::shibuya)
+            .onTrigger(StationSignProperties::next) { nextCount.intValue++ }
+            .onTrigger(StationSignProperties::previous) { nextCount.intValue-- }
+    )
+    Text("Station steps: ${nextCount.intValue}")
+}
+```
+
+For a nested model property such as `Child/Dismissed`, the same generated
+property-reference syntax uses a flattened symbol (for example
+`.onTrigger(ChestProperties::childDismissed) { ... }`). The native SDK still
+receives the exact slash-delimited path. A trigger-only configuration is valid;
+`.onTrigger(...)` also composes with normal `.bind(...)` value bindings in
+either order. Supplying another model's key or a non-trigger property to
+`onTrigger` is a compile-time error. There is no synthetic initial callback
+and repeated events are not deduplicated. The latest listener for the same
+property replaces the earlier one without a second native subscription.
+Every finite generated trigger path of the selected model is subscribed once
+before playback begins, even if a callback is not yet assigned. Keeping these
+subscriptions alive drains native events while their callbacks are absent;
+assigning or re-enabling a handler does not replay disabled events or restart
+native listening. This has a fixed subscription cost per authored exposed
+trigger. Changing or removing a listener does not reload the animation; the
+subscriptions are cancelled with their native ViewModel instance. The SDK's
+own finite event buffers still apply under very high burst rates; dispatch
+uses the current handler when an event is delivered, not a native firing
+timestamp (the SDK exposes `Unit`, without timestamps).
+`onTrigger` observes events fired in Rive; it does not fire the Trigger.
+
+The corresponding native SDK API is
+[`ViewModelInstance.getTriggerFlow`](https://github.com/rive-app/rive-android/blob/11.17.2/kotlin/src/main/kotlin/app/rive/ViewModelInstance.kt).
+See the official
+[station-sign example](https://github.com/rive-app/rive-android/blob/11.17.2/app/src/main/java/app/rive/runtime/example/ComposeFontBindingActivity.kt).
+
 ### Presentation and layout
 
 `RiveAssetView` uses the authored artboard width and height as its default
