@@ -217,6 +217,13 @@ fail() {
 generated=build/generated/riveCatalog/kotlin/RiveAssets.kt
 adapter=build/generated/riveCatalog/kotlin/RiveCompose.kt
 run "$@" compileDebugKotlin mergeDebugAssets testDebugUnitTest | tee first.log
+python3 - <<'PYTEST'
+from pathlib import Path
+from xml.etree import ElementTree
+result = ElementTree.parse(Path("build/test-results/testDebugUnitTest/TEST-sample.BindingSyncTest.xml")).getroot()
+assert result.get("tests") == "3" and result.get("failures") == "0" and result.get("errors") == "0" and result.get("skipped") == "0"
+print("Binding synchronization: 3/3 passed")
+PYTEST
 grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"
 grep -F 'AndroidRiveSource.Asset("characters/asset_panel.riv")' "$generated"
 grep -F 'object AssetAlias : AndroidRivePath' "$generated"
@@ -224,7 +231,7 @@ if grep -E 'object (NotDeclared|OldDefault|OldAssets|IgnoredAsset|IgnoredAsset2|
 grep -F 'rememberRiveFile(source, worker)' "$adapter"
 # This compiles the real SDK, while packaging confirms the nested asset survived.
 test "$(find build/intermediates -path '*/characters/asset_panel.riv' -type f | wc -l | tr -d ' ')" -gt 0
-run "$@" compileDebugKotlin mergeDebugAssets | tee repeat.log
+run "$@" compileDebugKotlin mergeDebugAssets testDebugUnitTest | tee repeat.log
 grep -F 'Reusing configuration cache.' repeat.log
 grep -F ':generateRiveCatalog UP-TO-DATE' repeat.log
 python3 "$here/fixture.py" custom-res/raw/extra.riv
@@ -244,13 +251,17 @@ import sample.feature.R
 @Composable fun invalid(worker: CommandQueue) {
     Rive(RiveAssets.NotDeclared, worker)
     Rive(R.raw.opening_panel, RiveAssets.OpeningPanel.Panel, worker)
-    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.ChestOther.BindingSchemas.ChestViewModels::chest)
-    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest)
-        .bind(RiveAssets.ChestOther.BindingSchemas.ChestProperties::progress,
-            androidx.compose.runtime.mutableFloatStateOf(0f))
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.ChestOther.BindingSchemas.ChestViewModels::chest) // wrong-model
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).bind(RiveAssets.ChestOther.BindingSchemas.ChestProperties::progress, androidx.compose.runtime.mutableFloatStateOf(0f)) // wrong-property
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest, instance = RiveAssets.ChestOther.BindingSchemas.ChestInstances::closed) // wrong-preset
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).bind(RiveAssets.Chest.BindingSchemas.ChestProperties::progress, androidx.compose.runtime.mutableStateOf(false)) // wrong-value-type
 }
 KTS
 fail invalid.log 'Invalid.kt:' "$@" compileDebugKotlin
+for marker in wrong-model wrong-property wrong-preset wrong-value-type; do
+    line="$(grep -n "// $marker" src/main/kotlin/Invalid.kt | cut -d: -f1)"
+    grep -F "Invalid.kt:$line:" invalid.log
+done
 rm src/main/kotlin/Invalid.kt
 # Reject different possible bytes under the exact same Android resource ID or
 # AssetManager path, before any typed path can silently select an overlay.

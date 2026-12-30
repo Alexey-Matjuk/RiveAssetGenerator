@@ -15,13 +15,21 @@ final class KotlinPaths {
         "string", "int", "double", "list", "map", "deprecated", "deprecationlevel",
         "companion", "resource", "artboardname", "statemachinename", "size", "entries",
         "lazy", "listof", "emptylist", "mapof", "emptymap", "buildlist", "addall", "to",
-        "androidrivepath", "androidrivesource", "androidresourceids", "androidsource",
+        "androidrivepath", "androidrivesource", "androidresourceids", "androidsource"
+    );
+    private static final Set<String> BINDING_RESERVED = Set.of(
         "bindingschemas", "rivebindablepath", "rivemodel", "rivepreset", "rivebindingkey", "viewmodels", "riveconfiguration"
     );
 
     static String render(List<?> assets, Map<String, AndroidSources.Source> androidSources) {
         var out = new StringBuilder();
         var names = occupied();
+        // Preserve every pre-existing render-only/JVM/KMP symbol unless a typed
+        // binding schema is actually emitted in the shared Kotlin namespace.
+        boolean hasBindingSchemas = assets.stream().map(KotlinCatalog::map).anyMatch(asset ->
+            new KotlinBindingSchemas("", map(asset.get("metadata")),
+                androidSources.containsKey(string(asset, "resource")) && Boolean.TRUE.equals(asset.get("includesMetadata"))).isEmitted());
+        if (hasBindingSchemas) names.addAll(BINDING_RESERVED);
         for (Object item : assets) {
             var asset = map(item);
             var identifier = string(asset, "identifier");
@@ -49,6 +57,7 @@ final class KotlinPaths {
 
     private static void emitBoards(StringBuilder out, String owner, String boardMetadata, List<?> boards, boolean android, KotlinBindingSchemas schemas) {
         var names = occupied();
+        if (schemas.isEmitted()) names.addAll(BINDING_RESERVED);
         for (var group : groupByName(boards).entrySet()) {
             String raw = group.getKey(), symbol = unique(name(raw), names);
             if (raw.isBlank() || group.getValue().size() != 1) {
@@ -70,6 +79,7 @@ final class KotlinPaths {
 
     private static void emitMachines(StringBuilder out, String owner, List<?> machines, boolean android, String selector) {
         var names = occupied();
+        if (selector != null) names.addAll(BINDING_RESERVED);
         for (var group : groupByName(machines).entrySet()) {
             String raw = group.getKey(), symbol = unique(name(raw), names);
             if (raw.isBlank() || group.getValue().size() != 1) {

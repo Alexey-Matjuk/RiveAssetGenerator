@@ -34,6 +34,8 @@ final class KotlinBindingSchemas {
         return model == null ? null : owner + ".BindingSchemas." + model + "ViewModels";
     }
 
+    boolean isEmitted() { return !modelNames.isEmpty(); }
+
     void emit(StringBuilder out) {
         if (modelNames.isEmpty()) return;
         line(out, 2, "object BindingSchemas {");
