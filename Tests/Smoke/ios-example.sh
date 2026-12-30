@@ -128,5 +128,8 @@ test -d "$app"
 test -f "$resource"
 cmp "$resource" "$repo/Examples/iOS/BindingExampleAssets/Sources/BindingExampleAssets/Resources/rating_animation_all.riv"
 test ! -f "$app/rating_animation_all.riv"
+notice="$(dirname "$resource")/LICENSE.RiveExample"
+test -f "$notice"
+cmp "$notice" "$repo/Examples/iOS/BindingExampleAssets/Sources/BindingExampleAssets/Resources/LICENSE.RiveExample"
 echo "iOS example app and isolated asset package: PASS"
 

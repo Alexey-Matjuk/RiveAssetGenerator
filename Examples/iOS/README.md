@@ -32,4 +32,4 @@ The shared Xcode scheme includes a UI test covering both tabs: the native slider
 
 `rating_animation_all.riv` is unchanged from the official [Rive Android SDK example](https://github.com/rive-app/rive-android/blob/aa2ba2051899ceb03ec25b7d27341913fe7eab28/app/src/main/res/raw/rating_animation_all.riv) (tag 11.17.2, commit `aa2ba2051899ceb03ec25b7d27341913fe7eab28`). The upstream example uses the numeric `Number_Star` property of the `Rating Animation` ViewModel for two-way binding. This app selects the `Simple` artboard, avoiding the external font used by the number-text artboard. SHA-256: `9328c5e94bb640f883220e79fc36f1d6d00defb84b37788a1be49f3eef21fc35`.
 
-The asset is distributed with the upstream [MIT license](LICENSE.RiveExample).
+The asset is distributed with the upstream [MIT license](BindingExampleAssets/Sources/BindingExampleAssets/Resources/LICENSE.RiveExample), included alongside the asset in the application's resource bundle.
