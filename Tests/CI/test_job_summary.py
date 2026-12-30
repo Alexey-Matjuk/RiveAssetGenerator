@@ -63,6 +63,21 @@ class JobSummaryTests(unittest.TestCase):
                 self.assertIn("FAILED", summary)
                 self.assertNotIn("PASSED", summary)
 
+    def test_early_android_preflight_and_verified_artifact_link(self):
+        url = "https://github.com/example/repo/actions/runs/42"
+        steps = {"android-sdk": item("failure", failure_kind="android_sdk_setup_failed"),
+                 "android-ui": item("skipped"),
+                 "android-artifact": item("success", **{"artifact-url": url + "/artifacts/123"})}
+        summary = render("linux-x86_64", "failure", steps, url)
+        self.assertIn("Prepare hosted Android SDK and emulator", summary)
+        self.assertIn("SDK setup failed before tests", summary)
+        self.assertIn("inspect SDK/emulator setup logs", summary)
+        self.assertIn("[android-ui-failure-linux-x86_64-1](" + url + "/artifacts/123)", summary)
+        steps["android-artifact"] = item("success", **{"artifact-url": "https://untrusted.invalid/secret"})
+        summary = render("linux-x86_64", "failure", steps, url)
+        self.assertNotIn("untrusted.invalid", summary)
+        self.assertIn("Artifacts section", summary)
+
     def test_optional_failures_unknown_and_cancelled(self):
         summary = render("macos-aarch64", "success", {"save-debug": item("failure", "success")})
         self.assertIn("Non-blocking warnings", summary)

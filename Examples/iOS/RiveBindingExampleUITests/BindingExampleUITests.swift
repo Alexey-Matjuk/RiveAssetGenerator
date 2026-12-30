@@ -164,25 +164,39 @@ final class BindingExampleUITests: XCTestCase {
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
-    /// Poll for consecutive matching graphic snapshots rather than taking a
-    /// screenshot during the one-shot rating transition.
+    /// Require consecutive matching graphic snapshots, not just a changed
+    /// intermediate frame. Screenshot RPCs can take tens of seconds on a
+    /// hosted simulator, so allow the minimum comparisons even on slow hosts.
     @MainActor
     private func settledImage(of element: XCUIElement) -> Data {
-        let deadline = Date().addingTimeInterval(10)
-        var previous = element.screenshot().pngRepresentation
+        var previous = element.screenshot()
+        var previousData = previous.pngRepresentation
+        let deadline = Date().addingTimeInterval(90)
         var stableObservations = 0
-        while Date() < deadline {
+        var comparisons = 0
+
+        // At least four genuine captures (the initial image and three
+        // comparisons) are necessary. Cap extra comparisons and elapsed time.
+        while comparisons < 12 {
+            if comparisons >= 3 && Date() >= deadline { break }
             Thread.sleep(forTimeInterval: 0.25)
-            let current = element.screenshot().pngRepresentation
-            if current == previous {
+            let current = element.screenshot()
+            let currentData = current.pngRepresentation
+            comparisons += 1
+            if currentData == previousData {
                 stableObservations += 1
-                if stableObservations >= 3 { return current }
+                if stableObservations >= 3 { return currentData }
             } else {
                 stableObservations = 0
-                previous = current
             }
+            previous = current
+            previousData = currentData
         }
-        XCTFail("The rating graphic did not settle")
-        return previous
+        let attachment = XCTAttachment(screenshot: previous)
+        attachment.name = "Rating graphic did not settle"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        XCTFail("The rating graphic did not settle after \(comparisons + 1) screenshots")
+        return previousData
     }
 }

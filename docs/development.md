@@ -120,10 +120,11 @@ rebuilding. A failure retains the XCTest result bundle (including
 diagnostic screenshots when available) as a CI artifact for seven days.
 Only the SDK's explicit missing-Metal-device condition may skip a
 render-dependent iOS test; deterministic layout checks do not need Metal.
-The Android UI check provisions any missing official SDK/emulator tools, boots
-a disposable KVM emulator on the hosted Linux runner, installs the example and
-its instrumentation test APK, and retains
-failure diagnostics for seven days. Neither UI suite requires a personal Mac
+The Android UI check discovers the hosted runner's SDK tools (even if they
+are not on PATH), provisions missing official tools and an API 36 image, and
+verifies KVM before expensive native compilation. It later boots a disposable
+emulator on that same runner, installs the example and its instrumentation
+test APK, and retains failure diagnostics for seven days. Neither UI suite requires a personal Mac
 or phone; emulator/simulator results are not physical-device claims.
 
 ## Release

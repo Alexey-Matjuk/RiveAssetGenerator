@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 
 # Keep human-readable stage labels independent of arbitrary log/step output.
@@ -32,6 +33,7 @@ STAGES = {
     "restore-release": ("Restore release compiler cache", "optional infrastructure"),
     "release-host": ("Build and exercise release host executable", "build / integration / test"),
     "java-setup": ("Set up pinned Java", "toolchain setup (cause unclassified)"),
+    "android-sdk": ("Prepare hosted Android SDK and emulator", "Android SDK / emulator setup (cause unclassified)"),
     "gradle-setup": ("Set up Gradle", "toolchain setup (cause unclassified)"),
     "kotlin-consumer": ("Compile Kotlin consumer and test libraries", "build / integration / test"),
     "android-consumer": ("Compile Android Compose consumer and test bindings", "build / integration / test"),
@@ -93,7 +95,7 @@ def render(host, status, steps, run_url=None, attempt="1"):
         if state.get("outcome") == "failure":
             if name == "swift-retry" and output(steps, name, "transfer_interruption") == "true":
                 category = "verified Swift download interruption; bounded retry exhausted"
-            if name == "android-ui":
+            if name in {"android-sdk", "android-ui"}:
                 category = {
                     "emulator_acceleration_unavailable": "emulator infrastructure; KVM acceleration unavailable",
                     "emulator_boot_failed": "emulator provisioning/boot failed before tests",
@@ -119,14 +121,24 @@ def render(host, status, steps, run_url=None, attempt="1"):
         lines += ["Selected checks completed successfully.", ""]
     elif status in {"unknown", "skipped"}:
         lines += ["No completed validation is claimed.", ""]
+    def artifact_reference(step_id, filename):
+        # Only an exact artifact URL for this trusted workflow run may be
+        # included. Raw/unrelated step outputs are never emitted.
+        url = output(steps, step_id, "artifact-url")
+        if (run_url and outcome(steps, step_id) == "success" and isinstance(url, str)
+                and re.fullmatch(re.escape(run_url) + r"/artifacts/[1-9][0-9]*", url)):
+            return f"[{filename}]({url})"
+        return f"**{filename}** from the run’s Artifacts section if upload succeeded"
+
     if outcome(steps, "ios-ui") == "failure":
-        result = f"ios-ui-failure-{host}-{attempt}"
-        lines += [f"iOS diagnostic: download **{result}** from the run’s Artifacts section "
-                  "if upload succeeded; open the XCTest result bundle to see assertions and screenshots.", ""]
-    if outcome(steps, "android-ui") == "failure":
-        result = f"android-ui-failure-{host}-{attempt}"
-        lines += [f"Android diagnostic: download **{result}** from the run’s Artifacts section "
-                  "if upload succeeded; inspect instrumentation results, screenshot and emulator logs.", ""]
+        result = artifact_reference("ios-artifact", f"ios-ui-failure-{host}-{attempt}")
+        lines += [f"iOS diagnostic: download {result}; open the XCTest result bundle "
+                  "to see assertions and screenshots.", ""]
+    if any(outcome(steps, name) == "failure" for name in ("android-sdk", "android-ui")):
+        result = artifact_reference("android-artifact", f"android-ui-failure-{host}-{attempt}")
+        detail = ("inspect SDK/emulator setup logs." if outcome(steps, "android-sdk") == "failure"
+                  else "inspect instrumentation results, screenshots and emulator logs if produced.")
+        lines += [f"Android diagnostic: download {result}; {detail}", ""]
     if run_url:
         lines += [f"[Open this workflow run: select the {HOSTS[host]} job and expand the named step]({run_url}).", ""]
     return "\n".join(lines)
