@@ -42,33 +42,20 @@ runtime boilerplate or per-catalog generated implementation is needed:
 
 | Artifact (group `io.github.alexey-matjuk`) | Purpose |
 | --- | --- |
-| `rive-assets-gradle-plugin` | Build-time generation; existing plugin ID unchanged |
+| `rive-assets-gradle-plugin` | Build-time generation |
 | `rive-asset-core` (JVM variant `rive-asset-core-jvm`) | Common typed metadata, paths, keys and model descriptors; no Android or Rive SDK dependency |
 | `rive-asset-runtime` (Android AAR) | Optional shared runtime, `RiveAssetView`, bindings, triggers, and native presentation controls; exposes Rive Android SDK 11.17.2 |
-| `rive-catalog-cli` | Existing host executable artifacts |
+| `rive-catalog-cli` | Host executable artifacts |
 
 Only `RiveAssets` and the particular asset-specific objects and schema
 references are generated into your configured package. Import reusable API
 from `io.github.alexeymatjuk.riveassets.core` and, with Compose enabled,
-`io.github.alexeymatjuk.riveassets.runtime`. This is a 0.2 migration from the
-prior catalog-package-local runtime declarations. Independent catalogs can
+`io.github.alexeymatjuk.riveassets.runtime`. Independent catalogs can
 share the same runtime and core types without class duplication.
 
-## Configuration
+See [catalog configuration](configuration.md) for aliases, Gradle options and resource discovery.
 
-Discovery follows the target's declared resources, rather than separate catalog folders:
-
-| Target | Discovered `.riv` files |
-| --- | --- |
-| Kotlin JVM | The `main` source set's resources, including its configured directories and file filters |
-| Kotlin Multiplatform (JVM target) | `commonMain.resources`, where the shared generated catalog is compiled |
-| Kotlin Android | Declared `main` unqualified `res/raw/*.riv` and nested `assets/**/*.riv` |
-
-Use the ordinary target resource DSL to add or change resource directories. Test sources, arbitrary folders and target-specific KMP resources are not part of the shared catalog. Android uses native raw resources/assets only, not Java classpath resources; standard discovery is the same whether or not the Compose adapter is enabled. The source API is not an enumeration of the final merged/processed bundle.
-
-An optional module-root `RiveCatalog.json` contains only `aliases`. Full metadata is always generated. The `generateRiveCatalog` task runs automatically before Kotlin compilation and tracks the resource, config and CLI inputs. You can select a different config file with `riveAssets.configFile`, but resource paths always come from the target.
-
-See [catalog configuration](configuration.md).
+## Inspect the catalog
 
 For `my-animation.riv`:
 
@@ -82,7 +69,7 @@ val resourceName = asset.resource
 val duration = board.timelines.first().duration
 ```
 
-Use `RiveAssets.entries` for all generated assets. Each entry is the same concrete file singleton used for typed playback; there is no separate metadata-only asset alias.
+Use `RiveAssets.entries` for all generated assets. Each entry is the same concrete file singleton used for typed playback.
 
 ## Scoped playback paths
 
@@ -303,8 +290,6 @@ replace the loaded file, artboard, state machine, view-model instance or worker.
 
 For known unqualified `raw/*.riv`, the generated path holds a direct namespace-qualified `R.raw` reference, visible to Android resource tooling. Main `assets/**/*.riv` use their generated relative asset path with the Android `AssetManager` read on the IO dispatcher and SDK `RiveFileSource.Bytes`; Compose cancels the read when the source changes or leaves composition. No caller-supplied resource ID is paired with a generated path.
 
-Discovery applies Android's default AAPT basename ignore rules, the `ANDROID_AAPT_IGNORE` environment setting, declared asset ignore patterns and standard Gradle excludes, conservatively ignoring hidden paths. Symbolic links inside declared packaging roots and conflicting production source-set or resource-qualifier overlays are rejected rather than silently selecting different animation bytes for one typed path. Variant-generated resources, qualifier-only resources, and variant-only resources are not enumerated. The check covers the declaring module's source sets, not downstream library overlays, shrinker decisions or final processed/merged bundle contents.
-
 JVM, KMP/JVM, and Android metadata-only modules automatically use `rive-asset-core` (portable metadata and typed descriptors, no Android, Rive SDK, or Compose dependencies). They do not get the Android runtime when `androidCompose` is off.
 
 See [advanced paths and metadata](advanced.md), [Rive Android](https://rive.app/docs/runtimes/android/android), and [Rive Android API](https://api-docs.rive.app/android/latest/).
@@ -321,6 +306,6 @@ For other hosts or local development, supply a CLI matching the plugin version u
 
 ## Compatibility
 
-Tested: Gradle 8.14.1 / Kotlin JVM 2.2.21, and AGP 8.13.2 / Kotlin Android and Compose 2.1.20 / Rive Android 11.17.2. Kotlin Multiplatform 2.2.21 commonMain discovery and compilation is verified with a JVM target. The compiled core currently publishes KMP metadata and the JVM variant (also used by Android); other Native/JS/Wasm variants are not published. The previous source-only catalog could be consumed by additional unverified KMP targets; they now require a published core variant and are outside this release's tested scope. The Compose adapter does not support KMP or AGP 9 built-in Kotlin.
+Tested: Gradle 8.14.1 / Kotlin JVM 2.2.21, and AGP 8.13.2 / Kotlin Android and Compose 2.1.20 / Rive Android 11.17.2. Kotlin Multiplatform 2.2.21 commonMain discovery and compilation is verified with a JVM target. The compiled core currently publishes KMP metadata and the JVM variant (also used by Android); other Native/JS/Wasm variants are not published. The Compose adapter does not support KMP or AGP 9 built-in Kotlin.
 
 [Development and release](development.md)
