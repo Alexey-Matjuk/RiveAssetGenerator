@@ -74,6 +74,7 @@ dependencies {
     implementation("androidx.compose.runtime:runtime")
     implementation("androidx.compose.ui:ui")
     implementation("app.rive:rive-android:11.17.2")
+    testImplementation("junit:junit:4.13.2")
 }
 KTS
 printf 'sdk.dir=%s\n' "$sdk" > local.properties
@@ -85,6 +86,8 @@ cat > RiveCatalog.json <<'JSON'
 JSON
 python3 "$here/fixture.py" custom-res/raw/opening_panel.riv
 python3 "$here/fixture.py" custom-assets/characters/asset_panel.riv
+python3 "$here/fixture.py" custom-res/raw/chest.riv --bindings
+python3 "$here/fixture.py" custom-assets/characters/chest_other.riv --bindings
 python3 "$here/fixture.py" catalog-only/not_declared.riv
 python3 "$here/fixture.py" src/main/res/raw/old_default.riv
 python3 "$here/fixture.py" src/main/assets/old_assets.riv
@@ -114,6 +117,95 @@ import sample.feature.R
 }
 fun fullMetadata() = RiveAssets.asset_openingPanel.metadata.artboards.first().timelines.first().duration
 KTS
+cat > src/main/kotlin/BoundConsumer.kt <<'KTS'
+package sample
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import app.rive.rememberRiveWorker
+import rive.generated.RiveAssetView
+import rive.generated.RiveAssets
+import rive.generated.RiveAssets.Chest.BindingSchemas.ChestViewModels
+import rive.generated.RiveAssets.Chest.BindingSchemas.ChestInstances
+import rive.generated.RiveAssets.Chest.BindingSchemas.ChestProperties
+import rive.generated.RiveBindingInitialSource
+import rive.generated.viewModel
+@Composable fun BoundPaths() {
+    val worker = rememberRiveWorker()
+    val progress = remember { mutableFloatStateOf(0.5f) }
+    RiveAssetView(RiveAssets.Chest, worker)
+    RiveAssetView(RiveAssets.Chest.Panel.Main.viewModel(ChestViewModels::chest,
+        instance = ChestInstances::closed).bind(ChestProperties::progress, to = progress), worker)
+    RiveAssetView(RiveAssets.Chest.Panel.viewModel(ChestViewModels::chest)
+        .bind(ChestProperties::progress, to = progress, initialSource = RiveBindingInitialSource.Rive), worker)
+}
+KTS
+mkdir -p src/test/kotlin
+cat > src/test/kotlin/BindingSyncTest.kt <<'KTS'
+package sample
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.MutableState
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Test
+import org.junit.Assert.assertEquals
+import rive.generated.RiveBindingInitialSource
+import rive.generated.RiveValueSynchronizer
+
+class BindingSyncTest {
+    @Test fun initialBindingWinsAndNativeInvalidationReadsCurrentRatherThanReplayingEcho() = runBlocking {
+        val state = mutableFloatStateOf(0.5f)
+        var native = 0f
+        val sync = RiveValueSynchronizer({ state }, { native = it }, { native })
+        sync.reconcile(RiveBindingInitialSource.Binding)
+        assertEquals(0.5f, native, 0f)
+        state.floatValue = 0.2f
+        sync.reconcile()
+        state.floatValue = 0.8f
+        sync.reconcile()
+        sync.reconcile() // delayed notification for 0.2 reads the current value, not the old payload
+        assertEquals(0.8f, state.floatValue, 0f)
+        native = 0.9f
+        sync.reconcile()
+        assertEquals(0.9f, state.floatValue, 0f)
+    }
+    @Test fun targetReplacementWhileReadingNeverWritesOldDestination() = runBlocking {
+        val old = mutableFloatStateOf(0f)
+        val new = mutableFloatStateOf(0f)
+        var target: MutableState<Float> = old
+        var native = 0.25f
+        var first = true
+        val sync = RiveValueSynchronizer({ target }, { native = it }, {
+            if (first) { first = false; target = new }
+            native
+        })
+        sync.reconcile(RiveBindingInitialSource.Rive)
+        assertEquals(0f, old.floatValue, 0f)
+        assertEquals(0.25f, new.floatValue, 0f)
+    }
+    @Test fun sliderEditDuringReadAndCancellationAreRespected() = runBlocking {
+        val state = mutableFloatStateOf(0.5f)
+        var native = 0f
+        var first = true
+        val sync = RiveValueSynchronizer({ state }, { native = it }, {
+            if (first) { first = false; state.floatValue = 0.75f }
+            native
+        })
+        sync.reconcile(RiveBindingInitialSource.Binding)
+        assertEquals(0.75f, native, 0f)
+        val blocked = CompletableDeferred<Unit>()
+        val cancelled = RiveValueSynchronizer({ state }, { native = it }, { blocked.await(); 1f })
+        val job = launch { cancelled.reconcile(RiveBindingInitialSource.Rive) }
+        yield()
+        job.cancel()
+        blocked.complete(Unit)
+        job.join()
+        assertEquals(0.75f, state.floatValue, 0f)
+    }
+}
+KTS
 run() { "${GRADLE:-gradle}" --configuration-cache --console=plain "$@"; }
 fail() {
     logfile="$1"; reason="$2"; shift 2
@@ -124,7 +216,7 @@ fail() {
 }
 generated=build/generated/riveCatalog/kotlin/RiveAssets.kt
 adapter=build/generated/riveCatalog/kotlin/RiveCompose.kt
-run "$@" compileDebugKotlin mergeDebugAssets | tee first.log
+run "$@" compileDebugKotlin mergeDebugAssets testDebugUnitTest | tee first.log
 grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"
 grep -F 'AndroidRiveSource.Asset("characters/asset_panel.riv")' "$generated"
 grep -F 'object AssetAlias : AndroidRivePath' "$generated"
@@ -147,10 +239,15 @@ import app.rive.core.CommandQueue
 import androidx.compose.runtime.Composable
 import rive.generated.Rive
 import rive.generated.RiveAssets
+import rive.generated.viewModel
 import sample.feature.R
 @Composable fun invalid(worker: CommandQueue) {
     Rive(RiveAssets.NotDeclared, worker)
     Rive(R.raw.opening_panel, RiveAssets.OpeningPanel.Panel, worker)
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.ChestOther.BindingSchemas.ChestViewModels::chest)
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest)
+        .bind(RiveAssets.ChestOther.BindingSchemas.ChestProperties::progress,
+            androidx.compose.runtime.mutableFloatStateOf(0f))
 }
 KTS
 fail invalid.log 'Invalid.kt:' "$@" compileDebugKotlin
@@ -170,6 +267,7 @@ ln -s "$work/custom-res/raw/opening_panel.riv" src/debug/res/raw/opening_panel.r
 fail symlink.log 'Android Rive catalog cannot prove packaged resource ownership through a symbolic link' "$@" generateRiveCatalog
 rm src/debug/res/raw/opening_panel.riv
 # Core mode leaves typed paths unchanged.
+rm src/main/kotlin/BoundConsumer.kt src/test/kotlin/BindingSyncTest.kt custom-res/raw/chest.riv custom-assets/characters/chest_other.riv
 echo '{"aliases":{"asset_panel":"assetAlias"}}' > RiveCatalog.json
 run "$@" compileDebugKotlin | tee core.log
 grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"

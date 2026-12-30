@@ -258,6 +258,15 @@ jobs:
           gradle -p gradle-plugin --no-daemon -PreleaseVersion="$version" -PcliArtifactsDir="$PWD/host-stage" -PcliHosts=linux-x86_64 \
             test validatePlugins publishAllPublicationsToLocalTestRepository
           ./gradle-plugin/smoke/run.sh "file://$PWD/gradle-plugin/build/test-repository" "$version"
+      - name: Compile Android Compose consumer and test binding synchronization
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ ! -d "$sdk/platforms/android-36" ]]; then
+            sdkmanager "platforms;android-36"
+          fi
+          ./gradle-plugin/smoke/android.sh "file://$PWD/gradle-plugin/build/test-repository" 0.0.0-pr-local
 
       # Only trusted main pushes may seed the default-branch cache. Owner
       # PRs from this repository can save in their isolated pull-request merge
