@@ -10,7 +10,7 @@ Create an optional `RiveCatalog.json` in the Xcode/SwiftPM project or package ro
 }
 ```
 
-- **`aliases`** maps a filename stem to a generated symbol without renaming the file. The example generates `RiveAsset.welcomePanel` and `RiveAssets.WelcomePanel`. Missing stems, duplicate resource filenames and duplicate explicit aliases fail the build; automatic identifier collisions get deterministic suffixes.
+- **`aliases`** maps a filename stem to a generated symbol without renaming the file. The example generates `RiveAssets.welcomePanel` and `RiveAssets.WelcomePanel`. Missing stems, duplicate resource filenames and duplicate explicit aliases fail the build; automatic identifier collisions get deterministic suffixes.
 
 The alias map is optional. Unknown keys and invalid values fail the build.
 

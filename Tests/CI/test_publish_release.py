@@ -15,7 +15,7 @@ from urllib.parse import unquote
 from unittest.mock import Mock, patch
 from zipfile import ZipFile, ZipInfo
 
-from test_swiftpm_distribution import binary, git, PLUGIN, REPO
+from test_swiftpm_distribution import binary, git, PLUGIN, REPO, LIBRARY_SOURCES
 
 sys.path.insert(0, str(REPO / "tools"))
 import central_bundle as central
@@ -486,7 +486,7 @@ class CompleteKitTests(unittest.TestCase):
             (runtime / "fixture").write_text("Runtime fixture")
             git(runtime, "add", "."); git(runtime, "commit", "-qm", "Runtime")
             git(repo, "-c", "protocol.file.allow=always", "submodule", "add", str(runtime), "Sources/RiveRuntimeC/Runtime")
-            for rel in (PLUGIN, "LICENSE", "LICENSE.Rive", "LICENSE.StaticSDK", "tools/swiftpm_distribution.py", "tools/central_bundle.py", "tools/verify_release_kit.py"):
+            for rel in (PLUGIN, *LIBRARY_SOURCES, "LICENSE", "LICENSE.Rive", "LICENSE.StaticSDK", "tools/swiftpm_distribution.py", "tools/central_bundle.py", "tools/verify_release_kit.py"):
                 (repo / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(REPO / rel, repo / rel)
             (repo / ".gitignore").write_text("__pycache__/\n")
@@ -534,7 +534,13 @@ class CompleteKitTests(unittest.TestCase):
                         zipped.write(path, path.relative_to(kit).as_posix())
             args = ("--kit", archive, "--outer-sha256", hashlib.sha256(archive.read_bytes()).hexdigest(),
                     "--checkout", repo, "--source", source, "--version", VERSION)
-            self.assertIn("8 release assets, 7 thin package files, 10 Maven artifacts", run("verify_release_kit.py", *args).stdout)
+            self.assertIn(f"8 release assets, {7 + len(LIBRARY_SOURCES)} thin package files, 10 Maven artifacts", run("verify_release_kit.py", *args).stdout)
+            library = kit / "package" / LIBRARY_SOURCES[0]
+            original_library = library.read_bytes()
+            library.write_bytes(original_library + b"\n// tampered source")
+            self.assertIn("App library source mismatch", run("verify_release_kit.py", "--kit", kit, "--checkout", repo,
+                          "--source", source, "--version", VERSION, success=False).stderr)
+            library.write_bytes(original_library)
             (kit / "package/Package.swift").write_text("tampered manifest")
             self.assertIn("manifest differs", run("verify_release_kit.py", "--kit", kit, "--checkout", repo,
                           "--source", source, "--version", VERSION, success=False).stderr)
@@ -547,3 +553,4 @@ class CompleteKitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

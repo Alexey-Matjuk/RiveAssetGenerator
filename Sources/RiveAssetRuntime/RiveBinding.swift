@@ -1,22 +1,9 @@
-/// Shared source emitted into the consumer's asset target. No app-side binary or
-/// additional SwiftPM dependency is needed; the consumer already owns RiveRuntime.
-enum SwiftBindingSupport {
-    static let source = #"""
-public struct RiveSelection: Sendable {
-    let identity: String
-    let artboard: String?
-    let machine: String?
-    let source: @Sendable () throws -> RiveRuntime.Source
-    public let size: CGSize
-}
+import Foundation
+import Observation
+@_exported import RiveAssetCore
+@_exported import RiveRuntime
 
-public protocol RiveAssetSelection: Sendable {
-    var selection: RiveSelection { get }
-}
-
-public extension RiveAssetSelection {
-    var size: CGSize { selection.size }
-}
+public typealias RiveColor = RiveRuntime.Color
 
 /// Only selections with an unambiguous authored primary model support the
 /// typed binding API. A different explicit model remains native SDK territory.
@@ -42,6 +29,7 @@ public extension RiveAssetBindableSelection {
 
 public struct RivePreset {
     let name: String
+    public init(name: String) { self.name = name }
 }
 
 public struct RiveModel<Properties, Instances> {
@@ -49,6 +37,9 @@ public struct RiveModel<Properties, Instances> {
     let properties: Properties
     let instances: Instances
     let hasDefault: Bool
+    public init(name: String, properties: Properties, instances: Instances, hasDefault: Bool) {
+        self.name = name; self.properties = properties; self.instances = instances; self.hasDefault = hasDefault
+    }
 }
 
 public enum RiveInitialValueSource: Hashable {
@@ -70,7 +61,7 @@ public struct RivePropertyKey<Value: Equatable & Sendable> {
 }
 
 extension RivePropertyKey where Value == Float {
-    static func number(_ path: String) -> Self {
+    public static func number(_ path: String) -> Self {
         let property = RiveRuntime.NumberProperty(path: path)
         return .init(path: path, read: { try await $0.value(of: property) },
                      write: { $0.setValue(of: property, to: $1) }, stream: { $0.valueStream(of: property) })
@@ -78,7 +69,7 @@ extension RivePropertyKey where Value == Float {
 }
 
 extension RivePropertyKey where Value == String {
-    static func string(_ path: String) -> Self {
+    public static func string(_ path: String) -> Self {
         let property = RiveRuntime.StringProperty(path: path)
         return .init(path: path, read: { try await $0.value(of: property) },
                      write: { $0.setValue(of: property, to: $1) }, stream: { $0.valueStream(of: property) })
@@ -86,7 +77,7 @@ extension RivePropertyKey where Value == String {
 }
 
 extension RivePropertyKey where Value == Bool {
-    static func boolean(_ path: String) -> Self {
+    public static func boolean(_ path: String) -> Self {
         let property = RiveRuntime.BoolProperty(path: path)
         return .init(path: path, read: { try await $0.value(of: property) },
                      write: { $0.setValue(of: property, to: $1) }, stream: { $0.valueStream(of: property) })
@@ -94,7 +85,7 @@ extension RivePropertyKey where Value == Bool {
 }
 
 extension RivePropertyKey where Value == RiveRuntime.Color {
-    static func color(_ path: String) -> Self {
+    public static func color(_ path: String) -> Self {
         let property = RiveRuntime.ColorProperty(path: path)
         return .init(path: path, read: { try await $0.value(of: property) },
                      write: { $0.setValue(of: property, to: $1) }, stream: { $0.valueStream(of: property) })
@@ -102,7 +93,7 @@ extension RivePropertyKey where Value == RiveRuntime.Color {
 }
 
 extension RivePropertyKey where Value: RawRepresentable, Value.RawValue == String {
-    static func enumeration(_ path: String) -> Self {
+    public static func enumeration(_ path: String) -> Self {
         let property = RiveRuntime.EnumProperty(path: path)
         return .init(path: path, read: { instance in
             let raw = try await instance.value(of: property)
@@ -383,8 +374,7 @@ final class RiveValueChannel<Value: Equatable & Sendable>: RiveBindingChannel {
 }
 
 struct RiveAssetMountID: Hashable {
-    let worker: ObjectIdentifier
-    let asset: String
+    let asset: RiveSelection.Identity
     let board: String?
     let machine: String?
     let model: String?
@@ -394,8 +384,8 @@ struct RiveAssetMountID: Hashable {
 
 extension RiveBindingPlan {
     @MainActor
-    func mountID(worker: RiveRuntime.Worker) -> RiveAssetMountID {
-        .init(worker: ObjectIdentifier(worker), asset: selection.identity,
+    func mountID() -> RiveAssetMountID {
+        .init(asset: selection.identity,
               board: selection.artboard, machine: selection.machine,
               model: model, preset: preset, bindings: bindings.map(\.identity))
     }
@@ -436,7 +426,7 @@ final class RiveAssetSession {
                 fit: RiveRuntime.Fit, backgroundColor: RiveRuntime.Color,
                 onRive: @escaping @MainActor (RiveRuntime.Rive?) -> Void,
                 onError: @escaping @MainActor (Error) -> Void) {
-        let identity = plan.mountID(worker: worker)
+        let identity = plan.mountID()
         self.fit = fit; self.backgroundColor = backgroundColor
         self.onRive = onRive; self.onError = onError
         if identity == gate.identity {
@@ -535,6 +525,4 @@ final class RiveAssetSession {
     }
 
     deinit { loading?.cancel() }
-}
-"""#
 }

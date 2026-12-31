@@ -1,6 +1,6 @@
 import BindingExampleAssets
 import Observation
-import RiveRuntime
+import RiveAssetRuntime
 import SwiftUI
 
 struct SwiftUIExampleView: View {
@@ -23,7 +23,7 @@ struct SwiftUIExampleView: View {
                     RiveAssets.ratingAnimationAll.simple.stateMachine1
                         .viewModel(\.ratingAnimation)
                         .bind(\.numberStar, to: $rating),
-                    worker: worker,
+                    worker: .custom(worker),
                     onError: { error = $0.localizedDescription }
                 )
                 .aspectRatio(RiveAssets.ratingAnimationAll.simple.size, contentMode: .fit)
@@ -80,7 +80,7 @@ struct SwiftUIObservationExampleView: View {
                     RiveAssets.ratingAnimationAll.simple.stateMachine1
                         .viewModel(\.ratingAnimation)
                         .bind(\.numberStar, to: model, at: \.rating),
-                    worker: worker,
+                    worker: .custom(worker),
                     onError: { error = $0.localizedDescription }
                 )
                 .aspectRatio(RiveAssets.ratingAnimationAll.simple.size, contentMode: .fit)
@@ -109,3 +109,4 @@ struct SwiftUIObservationExampleView: View {
         }
     }
 }
+

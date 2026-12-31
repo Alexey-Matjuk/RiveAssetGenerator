@@ -20,19 +20,21 @@ AsyncRiveUIViewRepresentable {
 
 A generated path scopes names to their owning file and artboard. Omitted selections use authored defaults; ambiguous names remain in metadata but cannot be selected by an ambiguous name.
 
+Generic code can accept `RiveAssetSelection` for any Apple catalog path or `RiveAssetFileSelection` for a whole file. Use `RiveAssets.allCases` for all file selections, or qualify the catalog with its module name when two asset modules use the same symbols.
+
 ## Artboard size
 
 The authored size is available before loading the SDK. A file path uses its first/default artboard, and a machine path uses its owning board.
 
 ```swift
-let size = RiveAsset.openingPanel.size // CGSize
-let panelSize = RiveArtboardReference.openingPanel.panel.size
-let machineSize = RiveStateMachineReference.openingPanel.panel.mainControls.size
+let size = RiveAssets.openingPanel.size // CGSize
+let panelSize = RiveAssets.openingPanel.panel.size
+let machineSize = RiveAssets.openingPanel.panel.mainControls.size
 ```
 
 ## Native SDK file loading
 
-For explicit file creation, data binding or other SDK operations, use the generated local source with the stock Swift SDK:
+For explicit file creation, data binding or other SDK operations, import `RiveAssetRuntime` and use the generated local source with the stock Swift SDK:
 
 ```swift
 let file = try await RiveRuntime.File(source: .local(.openingPanel), worker: worker)
@@ -51,10 +53,10 @@ The shared loader uses the native SDK. See [Rive Apple](https://rive.app/docs/ru
 
 ## Inspect metadata
 
-Inspect runtime-decoded metadata without starting playback.
+Link and import `RiveAssetCore` for catalog metadata without the Rive SDK, or use the same selection with `RiveAssetRuntime` for playback.
 
 ```swift
-let metadata = RiveAsset.openingPanel.metadata
+let metadata = RiveAssets.openingPanel.metadata
 for timeline in metadata.artboards[0].timelines {
     print(timeline.name, timeline.duration)
 }

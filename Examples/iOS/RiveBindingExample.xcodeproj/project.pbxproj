@@ -10,7 +10,7 @@
         A10000000000000000000002 /* SwiftUIExampleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* SwiftUIExampleView.swift */; };
         A10000000000000000000003 /* UIKitExampleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* UIKitExampleView.swift */; };
         A10000000000000000000004 /* BindingExampleAssets in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000001 /* BindingExampleAssets */; };
-        A10000000000000000000005 /* RiveRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000002 /* RiveRuntime */; };
+        A10000000000000000000005 /* RiveAssetRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000002 /* RiveAssetRuntime */; };
         A10000000000000000000006 /* BindingExampleUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005; };
 /* End PBXBuildFile section */
 
@@ -120,7 +120,7 @@
             mainGroup = A40000000000000000000001;
             packageReferences = (
                 A80000000000000000000001 /* XCLocalSwiftPackageReference "BindingExampleAssets" */,
-                A80000000000000000000002 /* XCRemoteSwiftPackageReference "rive-ios" */
+                A80000000000000000000002 /* XCLocalSwiftPackageReference "RiveAssetGenerator" */
             );
             productRefGroup = A40000000000000000000003;
             projectDirPath = "";
@@ -295,15 +295,11 @@
             isa = XCLocalSwiftPackageReference;
             relativePath = BindingExampleAssets;
         };
-/* End XCLocalSwiftPackageReference section */
-
-/* Begin XCRemoteSwiftPackageReference section */
-        A80000000000000000000002 /* XCRemoteSwiftPackageReference "rive-ios" */ = {
-            isa = XCRemoteSwiftPackageReference;
-            repositoryURL = "https://github.com/rive-app/rive-ios.git";
-            requirement = { kind = exactVersion; version = 6.32.1; };
+        A80000000000000000000002 /* XCLocalSwiftPackageReference "RiveAssetGenerator" */ = {
+            isa = XCLocalSwiftPackageReference;
+            relativePath = "../..";
         };
-/* End XCRemoteSwiftPackageReference section */
+/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
         A90000000000000000000001 /* BindingExampleAssets */ = {
@@ -311,12 +307,13 @@
             package = A80000000000000000000001;
             productName = BindingExampleAssets;
         };
-        A90000000000000000000002 /* RiveRuntime */ = {
+        A90000000000000000000002 /* RiveAssetRuntime */ = {
             isa = XCSwiftPackageProductDependency;
             package = A80000000000000000000002;
-            productName = RiveRuntime;
+            productName = RiveAssetRuntime;
         };
 /* End XCSwiftPackageProductDependency section */
     };
     rootObject = A60000000000000000000001 /* Project object */;
 }
+

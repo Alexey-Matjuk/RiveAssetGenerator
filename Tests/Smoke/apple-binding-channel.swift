@@ -1,5 +1,6 @@
-// Compiled in the generated asset module with the real Rive Apple SDK.
+// Compiled with the shared runtime implementation with the real Rive Apple SDK.
 import Foundation
+import RiveAssetCore
 import SwiftUI
 import Observation
 import RiveRuntime
@@ -64,12 +65,56 @@ private func eventual(_ description: String, _ test: () -> Bool) async {
 enum BindingChannelTest {
     @MainActor
     static func main() async throws {
+        // Two independent waiters share one lazy async initialization; canceling
+        // one waiter does not cancel that initialization.
+        let shared = RiveAsyncValue<Int>()
+        var starts = 0
+        var pending: CheckedContinuation<Int, Never>?
+        let one = Task { @MainActor in
+            try await shared.resolve {
+                starts += 1
+                return await withCheckedContinuation { pending = $0 }
+            }
+        }
+        await eventual("shared initialization did not start") { pending != nil }
+        let two = Task { @MainActor in
+            try await shared.resolve { fatalError("duplicate worker factory") }
+        }
+        one.cancel()
+        pending?.resume(returning: 7); pending = nil
+        let sharedValue = try await two.value
+        _ = try await one.value
+        precondition(sharedValue == 7 && starts == 1 && shared.value == 7)
+        let cached = try await shared.resolve { fatalError("worker recreated") }
+        precondition(cached == 7)
+
+        enum TestError: Error { case failed }
+        let retry = RiveAsyncValue<Int>()
+        do { _ = try await retry.resolve { throw TestError.failed }; fatalError("expected failure") }
+        catch TestError.failed {}
+        let recovered = try await retry.resolve { 9 }
+        precondition(recovered == 9)
+
+        // The view's original custom source is captured once. Retrying a
+        // failed initialization must not substitute a closure from a later
+        // SwiftUI value update, even if that update selects another asset.
+        let resolver = RiveWorkerResolver()
+        var attempts = 0
+        resolver.capture(.custom { attempts += 1; throw TestError.failed })
+        resolver.capture(.custom { fatalError("worker source replaced") })
+        for _ in 0..<2 {
+            do { _ = try await resolver.resolve(); fatalError("expected failure") }
+            catch TestError.failed {}
+        }
+        precondition(attempts == 2 && resolver.ready == nil)
+        print("Shared/custom worker lifecycle: PASS")
+
         let first = Storage(0.75)
         let native = Port()
         // ABA replacement must invalidate old asynchronous load results even
         // when the final asset/worker/configuration equal the original.
         func mount(_ label: String) -> RiveAssetMountID {
-            .init(worker: ObjectIdentifier(native), asset: label, board: nil, machine: nil,
+            .init(asset: .init(bundleURL: URL(fileURLWithPath: "/fixture"), resourceName: label), board: nil, machine: nil,
                   model: nil, preset: nil, bindings: [])
         }
         var gate = RiveMountGate()

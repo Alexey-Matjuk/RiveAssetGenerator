@@ -20,7 +20,7 @@ artboard and state-machine paths at build time instead of passing strings.
 )
 ```
 
-Attach `RiveCatalogPlugin` to your target in Xcode under **Run Build Tool Plug-ins**, or in SwiftPM:
+Add the `RiveAssetRuntime` product (or `RiveAssetCore` for metadata-only) and attach `RiveCatalogPlugin` to your target in Xcode under **Run Build Tool Plug-ins**, or in SwiftPM:
 
 ```swift
 .plugin(name: "RiveCatalogPlugin", package: "RiveAssetGenerator")
@@ -62,7 +62,7 @@ Add `opening_panel.riv` to your consuming target’s resources.
 **Swift**
 
 ```swift
-import RiveRuntime
+import RiveAssetRuntime
 
 let worker = try await Worker() // Create once and reuse.
 

@@ -35,11 +35,12 @@ assert binary.is_file() and binary.stat().st_size > 0
     "rive-catalog": {"type": "executable", "version": "0.0.0",
                      "variants": [{"path": f"{host}/bin/rive-catalog", "supportedTriples": HOSTS[host]}]}}}))
 shutil.copytree(repo / "Plugins/RiveCatalogPlugin", package / "Plugins/RiveCatalogPlugin")
+shutil.copytree(repo / "Sources/RiveAssetCore", package / "Sources/RiveAssetCore")
 (package / "Package.swift").write_text("""// swift-tools-version: 6.2
 import PackageDescription
 let package = Package(name: "LocalGenerator", platforms: [.macOS("13.1")],
-    products: [.plugin(name: "RiveCatalogPlugin", targets: ["RiveCatalogPlugin"])],
-    targets: [.binaryTarget(name: "RiveCatalogBinary", path: "RiveCatalog.artifactbundle"),
+    products: [.library(name: "RiveAssetCore", targets: ["RiveAssetCore"]), .plugin(name: "RiveCatalogPlugin", targets: ["RiveCatalogPlugin"])],
+    targets: [.target(name: "RiveAssetCore"), .binaryTarget(name: "RiveCatalogBinary", path: "RiveCatalog.artifactbundle"),
               .plugin(name: "RiveCatalogPlugin", capability: .buildTool(), dependencies: ["RiveCatalogBinary"])])
 """)
 PYTHON
@@ -58,24 +59,27 @@ cat >Package.swift <<SWIFT
 import PackageDescription
 let package = Package(name: "ResourceProbe", platforms: [.macOS("13.1")],
     dependencies: [.package(path: "$dependency")], targets: [
-    .executableTarget(name: "Probe", exclude: ["Excluded"], resources: [.copy("Copied"), .process("Processed")$asset_catalog],
+    .executableTarget(name: "Probe", dependencies: [.product(name: "RiveAssetCore", package: "$(basename "$dependency")")], exclude: ["Excluded"], resources: [.copy("Copied"), .process("Processed")$asset_catalog],
         plugins: [.plugin(name: "RiveCatalogPlugin", package: "$(basename "$dependency")")]),
-    .target(name: "OtherTarget", resources: [.copy("other.riv")],
+    .target(name: "OtherTarget", dependencies: [.product(name: "RiveAssetCore", package: "$(basename "$dependency")")], resources: [.copy("other.riv")],
         plugins: [.plugin(name: "RiveCatalogPlugin", package: "$(basename "$dependency")")]),
     .target(name: "Empty", plugins: [.plugin(name: "RiveCatalogPlugin", package: "$(basename "$dependency")")])
 ])
 SWIFT
 cat >Sources/Probe/main.swift <<'SWIFT'
 import Foundation
-let names = RiveAsset.allCases.map(\.rawValue).sorted()
+import RiveAssetCore
+let names = RiveAssets.allCases.map(\.resourceName).sorted()
 precondition(names == ["copied", "processed"])
-let defaultSize: CGSize = RiveAsset.copied.size
-let otherSize: CGSize = RiveArtboardReference.copied.other.size
-let otherMachineSize: CGSize = RiveStateMachineReference.copied.other.otherMachine.size
+let defaultSize: CGSize = RiveAssets.copied.size
+let otherSize: CGSize = RiveAssets.copied.other.size
+let otherMachineSize: CGSize = RiveAssets.copied.other.otherMachine.size
+func width<S: RiveAssetSelection>(_ path: S) -> Double { path.size.width }
+precondition(width(.copied.other.otherMachine) == 640)
 precondition(defaultSize.width == 320 && defaultSize.height == 540)
 precondition(otherSize.width == 640 && otherSize.height == 360)
 precondition(otherMachineSize.width == otherSize.width && otherMachineSize.height == otherSize.height)
-let metadata = RiveAsset.copied.metadata
+let metadata = RiveAssets.copied.metadata
 precondition(metadata.artboards[0].viewModelIndex == 0)
 precondition(metadata.viewModels.map(\.name) == ["Chest", "Details", "Theme"])
 let model = metadata.viewModels[0]
@@ -114,22 +118,22 @@ source="$(find .build -path '*/Probe/destination/*/RiveAsset.generated.swift' -p
 other="$(find .build -path '*/OtherTarget/destination/*/RiveAsset.generated.swift' -print -quit)"
 empty="$(find .build -path '*/Empty/destination/*/RiveAsset.generated.swift' -print -quit)"
 test -n "$source"; test -n "$other"; test -n "$empty"
-grep -F 'case `other` = "other"' "$other"
+grep -F 'public static let `other` = OtherAsset()' "$other"
 grep -F 'No Rive resources.' "$empty"
-! grep -E 'unhandled|excluded|compiled|case `other`' "$source"
+! grep -E 'unhandled|excluded|compiled|public static let `other`' "$source"
 ln -s "$fixture/Outside" Sources/Probe/Copied/escaped-directory
 ln -s "$fixture/Outside/escape.riv" Sources/Probe/Copied/escaped.riv
 make_rive Sources/Probe/Copied/nested/added.riv 401
 swift build "$@"
-grep -F 'case `added` = "added"' "$source"
-grep -F 'case `copied` = "copied"' "$source"
-! grep -F 'case `escaped`' "$source"
+grep -F 'public static let `added` = AddedAsset()' "$source"
+grep -F 'public static let `copied` = CopiedAsset()' "$source"
+! grep -F 'public static let `escaped`' "$source"
 make_rive Sources/Probe/Copied/nested/added.riv 402
 swift build "$@"
 grep -F 'width: 402.0' "$source"
 rm Sources/Probe/Copied/nested/added.riv
 swift build "$@"
-! grep -F 'case `added`' "$source"
+! grep -F 'public static let `added`' "$source"
 echo "SwiftPM target resources: PASS"
 
 # Unknown configuration keys must fail a real plugin build.

@@ -18,7 +18,7 @@ verify_host() {
     # Check the reviewed manifest before evaluating its host selection. Local
     # smoke then substitutes only the selected URL with the verified archive.
     python3 - "$1" "$2" "${3:-}" "${args[@]}" <<'PYTHON'
-import hashlib, json, platform, shutil, subprocess, sys
+import hashlib, json, os, platform, shutil, subprocess, sys
 from pathlib import Path
 package = Path(sys.argv[1]); version, assets_dir = sys.argv[2:4]
 record_bytes = (package / "RELEASE.json").read_bytes()
@@ -29,6 +29,8 @@ manifest = package / "Package.swift"
 original = manifest.read_bytes()
 assert hashlib.sha256(original).hexdigest() == record["packageManifestSHA256"]
 assert hashlib.sha256((package / "Plugins/RiveCatalogPlugin/plugin.swift").read_bytes()).hexdigest() == record["pluginSHA256"]
+for name, checksum in record["librarySourceSHA256"].items():
+    assert hashlib.sha256((package / name).read_bytes()).hexdigest() == checksum
 host = {("Darwin", "arm64"): "macos-aarch64",
         ("Darwin", "x86_64"): "macos-x86_64",
         ("Linux", "x86_64"): "linux-x86_64"}[(platform.system(), platform.machine())]
@@ -51,7 +53,27 @@ if assets_dir:
     shutil.copyfile(archive, package / archive_name)
     remote = f'url: "{url}", checksum: "{checksum}"'.encode()
     assert original.count(remote) == 1
-    manifest.write_bytes(original.replace(remote, f'path: "{archive_name}"'.encode(), 1))
+    local_manifest = original.replace(remote, f'path: "{archive_name}"'.encode(), 1)
+    # An explicitly supplied checksum-verified SDK fixture avoids downloading
+    # the same large Apple XCFramework twice in local/CI smoke. Evaluate and
+    # verify the reviewed manifest first; make the substitution only in scratch.
+    sdk = os.environ.get("RIVE_APPLE_SDK")
+    if sdk and platform.system() == "Darwin":
+        sdk_path = Path(sdk).resolve()
+        assert (sdk_path / "macos-arm64_x86_64/RiveRuntime.framework").is_dir()
+        local_sdk = package.parent / "rive-ios"
+        local_sdk.mkdir()
+        (local_sdk / "RiveRuntime.xcframework").symlink_to(sdk_path)
+        (local_sdk / "Package.swift").write_text('''// swift-tools-version: 6.2
+import PackageDescription
+let package = Package(name: "RiveRuntime", platforms: [.iOS(.v14), .macOS("13.1"), .tvOS(.v16), .visionOS(.v1), .macCatalyst(.v14)],
+    products: [.library(name: "RiveRuntime", targets: ["RiveRuntime"])],
+    targets: [.binaryTarget(name: "RiveRuntime", path: "RiveRuntime.xcframework")])
+''')
+        remote_sdk = b'.package(url: "https://github.com/rive-app/rive-ios.git", exact: "6.32.1")'
+        assert local_manifest.count(remote_sdk) == 1
+        local_manifest = local_manifest.replace(remote_sdk, f'.package(path: {json.dumps(str(local_sdk))})'.encode())
+    manifest.write_bytes(local_manifest)
 print("Verified SwiftPM host:", host, "source:", record["sourceCommit"])
 PYTHON
 }
@@ -66,21 +88,32 @@ case "$ref" in
     dependency='.package(path: "../RiveAssetGenerator")'
     ;;
 esac
+product=RiveAssetCore
+if [[ "$(uname -s)" == Darwin ]]; then product=RiveAssetRuntime; fi
 cat >"$fixture/Consumer/Package.swift" <<SWIFT
 // swift-tools-version: 6.2
 import PackageDescription
 let package = Package(name: "BinaryProbe", platforms: [.macOS("$consumer_macos")], dependencies: [
     $dependency
 ], targets: [
-    .executableTarget(name: "Probe", resources: [.process("Resources")], plugins: [.plugin(name: "RiveCatalogPlugin", package: "RiveAssetGenerator")])
+    .executableTarget(name: "Probe", dependencies: [.product(name: "$product", package: "RiveAssetGenerator")], resources: [.process("Resources")], plugins: [.plugin(name: "RiveCatalogPlugin", package: "RiveAssetGenerator")])
 ])
 SWIFT
 cat >"$fixture/Consumer/Sources/Probe/main.swift" <<'SWIFT'
 import Foundation
-precondition(RiveAsset.allCases.map(\.rawValue) == ["sample"])
-let defaultSize: CGSize = RiveAsset.sample.size
-let selectedSize: CGSize = RiveArtboardReference.sample.other.size
-let machineSize: CGSize = RiveStateMachineReference.sample.other.otherMachine.size
+import RiveAssetCore
+#if canImport(RiveAssetRuntime)
+import RiveAssetRuntime
+@MainActor func native(worker: Worker) async throws {
+    _ = try await Rive(.sample.other.otherMachine, worker: worker)
+    _ = try await File(source: .local(.sample), worker: worker)
+    _ = RiveAssetView(.sample.other, worker: .custom(worker))
+}
+#endif
+precondition(RiveAssets.allCases.map(\.resourceName) == ["sample"])
+let defaultSize: CGSize = RiveAssets.sample.size
+let selectedSize: CGSize = RiveAssets.sample.other.size
+let machineSize: CGSize = RiveAssets.sample.other.otherMachine.size
 precondition(defaultSize.width == 320 && defaultSize.height == 540)
 precondition(selectedSize.width == 640 && selectedSize.height == 360)
 precondition(machineSize.width == selectedSize.width && machineSize.height == selectedSize.height)
@@ -91,7 +124,9 @@ swift run "${args[@]}" Probe
 if [[ "$ref" == https://* ]]; then
     checkout="$(find .build/checkouts -mindepth 1 -maxdepth 1 -type d -iname 'RiveAssetGenerator*' -print -quit)"
     test -n "$checkout"
-    test ! -e "$checkout/Sources"
+    test ! -e "$checkout/Sources/RiveRuntimeC"
+    test ! -e "$checkout/Sources/RiveCatalogCLI"
+    test -d "$checkout/Sources/RiveAssetCore"
     test ! -e "$checkout/.gitmodules"
     verify_host "$checkout" "$version"
 fi

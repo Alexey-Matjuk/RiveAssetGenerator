@@ -1,4 +1,4 @@
-import RiveRuntime
+import RiveAssetRuntime
 import SwiftUI
 
 @main
@@ -52,3 +52,4 @@ private struct ExampleRootView: View {
         }
     }
 }
+

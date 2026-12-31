@@ -12,17 +12,21 @@ runtime. The following deployment targets match the
 | visionOS | 1.0 | 1.0 | `RiveAssetView`, `RiveAssetUIView` |
 | Mac Catalyst | 14.0 | 17.0 | `RiveAssetView`, `RiveAssetUIView` |
 
-`RiveAssetUIView` is emitted when UIKit is available. On native macOS,
-the SwiftUI adapter wraps the SDK's native AppKit renderer. The generated
-views preserve a shared worker and the official rendering surface.
+The `RiveAssetRuntime` product provides `RiveAssetUIView` when UIKit is available. On native macOS,
+the SwiftUI adapter wraps the SDK's native AppKit renderer. Both shared runtime views use the official rendering surface and a lazily
+resolved process-wide worker by default. Pass `worker: .custom(worker)` to
+reuse an app-owned worker, or `worker: .custom { try await Worker() }` for a
+dedicated lazy worker.
 Continuous model binding on UIKit uses the Swift Observation convenience;
 a SwiftUI `Binding` passed into UIKit needs an explicit configuration
 refresh instead, because UIKit does not observe that SwiftUI storage.
 
 The newer Observation overload is availability-gated; it does not raise the
 minimum deployment target for plain playback or SwiftUI's `Binding`.
-The generator can emit resource metadata without
-linking the renderer.
+Link `RiveAssetCore` for generated resources and metadata without the renderer;
+link `RiveAssetRuntime` for playback and data binding. Generated targets contain
+asset-specific declarations only; common source is compiled in the two library
+modules.
 
 ## Build host versus app deployment
 
@@ -49,3 +53,4 @@ CI tests the runner architecture for universal slices; the full manual CI
 also tests Intel. These are compilation, API-availability and
 resource-bundle checks, not evidence of on-device rendering or simulator
 UI behavior for each OS.
+
