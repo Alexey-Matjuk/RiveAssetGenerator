@@ -147,16 +147,26 @@ cat > src/main/kotlin/AmbiguousPaths.kt <<'KTS'
 import example.generated.RiveAssets
 import io.github.alexeymatjuk.riveassets.core.RivePath
 
-fun ambiguousBoard(): RivePath = RiveAssets.String_2.Duplicate
-fun ambiguousMachine(): RivePath = RiveAssets.String_2.String_2.Duplicate
+fun rejectAmbiguousArtboardNameWithinOwner(): RivePath = RiveAssets.String_2.Duplicate
+fun rejectAmbiguousStateMachineNameWithinOwner(): RivePath = RiveAssets.String_2.String_2.Duplicate
 KTS
 if run "$@" > ambiguous.log 2>&1; then
     cat ambiguous.log
     echo "Expected ambiguous named paths to fail compilation" >&2
     exit 1
 fi
-grep -F 'Artboard name "Duplicate" is ambiguous in its owner' ambiguous.log
-grep -F 'State machine name "Duplicate" is ambiguous in its owner' ambiguous.log
+if ! grep -F 'Artboard name "Duplicate" is ambiguous in its owner' ambiguous.log; then
+    cat ambiguous.log
+    echo "Expected compiler rejection missing: ambiguous artboard name within its owning file" >&2
+    exit 1
+fi
+echo "Expected compiler rejection: ambiguous artboard name within its owning file PASS"
+if ! grep -F 'State machine name "Duplicate" is ambiguous in its owner' ambiguous.log; then
+    cat ambiguous.log
+    echo "Expected compiler rejection missing: ambiguous state machine name within its owning artboard" >&2
+    exit 1
+fi
+echo "Expected compiler rejection: ambiguous state machine name within its owning artboard PASS"
 rm src/main/kotlin/ShadowPaths.kt src/main/kotlin/AmbiguousPaths.kt
 rm src/main/resources/string.riv src/main/resources/rive-asset.riv src/main/resources/list.riv src/main/resources/size.riv src/main/resources/rive-size.riv
 python3 "$here/fixture.py" src/main/resources/sample.riv 480

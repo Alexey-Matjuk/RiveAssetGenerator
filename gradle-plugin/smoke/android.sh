@@ -252,17 +252,21 @@ class CatalogIdentityTest {
     }
 }
 KTS
-run() { "${GRADLE:-gradle}" --configuration-cache --console=plain "$@"; }
+# Retain the nested AGP worker exception for packaging/compilation failures,
+# while preserving the configuration-cache checks and original exit status.
+run() { "${GRADLE:-gradle}" --configuration-cache --console=plain --stacktrace "$@"; }
 fail() {
     logfile="$1"; reason="$2"; shift 2
     if run "$@" > "$logfile" 2>&1; then
         cat "$logfile"; echo "Expected build failure: $reason" >&2; exit 1
     fi
-    grep -F "$reason" "$logfile"
+    if ! grep -F "$reason" "$logfile"; then
+        cat "$logfile"; echo "Expected diagnostic missing: $reason" >&2; exit 1
+    fi
 }
 generated=build/generated/riveCatalog/kotlin/RiveAssets.kt
 adapter=build/generated/riveCatalog/kotlin/RiveCompose.kt
-run "$@" compileDebugKotlin mergeDebugAssets testDebugUnitTest assembleDebug | tee first.log
+run "$@" compileDebugKotlin mergeDebugAssets testDebugUnitTest assembleDebug 2>&1 | tee first.log
 python3 - <<'PYTEST'
 from pathlib import Path
 from xml.etree import ElementTree
@@ -291,7 +295,7 @@ with ZipFile(apk) as archive:
     assert any(name.endswith("/librive-android.so") for name in names), "Native Rive SDK missing"
 print("Two independent catalogs packaged against the same published runtime")
 PYAPK
-run "$@" compileDebugKotlin mergeDebugAssets testDebugUnitTest assembleDebug | tee repeat.log
+run "$@" compileDebugKotlin mergeDebugAssets testDebugUnitTest assembleDebug 2>&1 | tee repeat.log
 grep -F 'Reusing configuration cache.' repeat.log
 grep -F ':generateRiveCatalog UP-TO-DATE' repeat.log
 python3 "$here/fixture.py" custom-res/raw/extra.riv
@@ -308,22 +312,29 @@ import io.github.alexeymatjuk.riveassets.runtime.Rive
 import rive.generated.RiveAssets
 import io.github.alexeymatjuk.riveassets.runtime.viewModel
 import sample.feature.R
-@Composable fun invalid(worker: CommandQueue) {
-    Rive(RiveAssets.NotDeclared, worker)
-    Rive(R.raw.opening_panel, RiveAssets.OpeningPanel.Panel, worker)
-    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.ChestOther.BindingSchemas.ChestViewModels::chest) // wrong-model
-    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).bind(RiveAssets.ChestOther.BindingSchemas.ChestProperties::progress, androidx.compose.runtime.mutableFloatStateOf(0f)) // wrong-property
-    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest, instance = RiveAssets.ChestOther.BindingSchemas.ChestInstances::closed) // wrong-preset
-    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).bind(RiveAssets.Chest.BindingSchemas.ChestProperties::progress, androidx.compose.runtime.mutableStateOf(false)) // wrong-value-type
-    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).onTrigger(RiveAssets.Chest.BindingSchemas.ChestProperties::progress) {} // wrong-trigger-kind
-    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).onTrigger(RiveAssets.ChestOther.BindingSchemas.ChestProperties::completed) {} // wrong-trigger-owner
-    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).bind(RiveAssets.Chest.BindingSchemas.ChestProperties::completed, androidx.compose.runtime.mutableStateOf(false)) // trigger-not-scalar
+@Composable fun rejectInvalidAssetAndBindingCombinations(worker: CommandQueue) {
+    Rive(RiveAssets.NotDeclared, worker) // An undeclared asset must not have a generated symbol.
+    Rive(R.raw.opening_panel, RiveAssets.OpeningPanel.Panel, worker) // A raw resource ID cannot be paired with a separate typed path.
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.ChestOther.BindingSchemas.ChestViewModels::chest) // wrong-model: Reject a ViewModel owned by another asset.
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).bind(RiveAssets.ChestOther.BindingSchemas.ChestProperties::progress, androidx.compose.runtime.mutableFloatStateOf(0f)) // wrong-property: Reject a property key owned by another asset.
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest, instance = RiveAssets.ChestOther.BindingSchemas.ChestInstances::closed) // wrong-preset: Reject a preset owned by another asset.
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).bind(RiveAssets.Chest.BindingSchemas.ChestProperties::progress, androidx.compose.runtime.mutableStateOf(false)) // wrong-value-type: Reject a Boolean state for a numeric Rive property.
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).onTrigger(RiveAssets.Chest.BindingSchemas.ChestProperties::progress) {} // wrong-trigger-kind: Reject a numeric property as a Trigger callback.
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).onTrigger(RiveAssets.ChestOther.BindingSchemas.ChestProperties::completed) {} // wrong-trigger-owner: Reject a Trigger key owned by another asset.
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).bind(RiveAssets.Chest.BindingSchemas.ChestProperties::completed, androidx.compose.runtime.mutableStateOf(false)) // trigger-not-scalar: Reject a Trigger key as a persistent Boolean binding.
 }
 KTS
 fail invalid.log 'Invalid.kt:' "$@" compileDebugKotlin
 for marker in wrong-model wrong-property wrong-preset wrong-value-type wrong-trigger-kind wrong-trigger-owner trigger-not-scalar; do
-    line="$(grep -n "// $marker" src/main/kotlin/Invalid.kt | cut -d: -f1)"
-    grep -F "Invalid.kt:$line:" invalid.log
+    contract="$(grep -nF "// $marker: " src/main/kotlin/Invalid.kt)"
+    line="${contract%%:*}"
+    description="${contract#*// $marker: }"
+    if ! grep -F "Invalid.kt:$line:" invalid.log; then
+        cat invalid.log
+        echo "Expected compiler rejection missing: $description ($marker)" >&2
+        exit 1
+    fi
+    echo "Expected compiler rejection: $description PASS"
 done
 rm src/main/kotlin/Invalid.kt
 # Reject different possible bytes under the exact same Android resource ID or

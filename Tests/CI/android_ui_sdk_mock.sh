@@ -17,8 +17,8 @@ set -eu
 sdk=${1#--sdk_root=}
 test "$sdk" = "$ANDROID_HOME"
 if [[ "$2" == --list_installed ]]; then
-    [[ -f "$sdk/system-images/android-36/google_apis/x86_64/system.img" ]] &&
-        printf '%s\n' 'system-images;android-36;google_apis;x86_64 | 1'
+    [[ -f "$sdk/system-images/android-36/default/x86_64/system.img" ]] &&
+        printf '%s\n' 'system-images;android-36;default;x86_64 | 1'
     exit 0
 fi
 test "$2" = --install
@@ -29,7 +29,7 @@ for pkg in "$@"; do
         emulator) mkdir -p "$sdk/emulator"; printf '#!/bin/sh\nexit 0\n' > "$sdk/emulator/emulator"; chmod +x "$sdk/emulator/emulator";;
         platform-tools) mkdir -p "$sdk/platform-tools"; printf '#!/bin/sh\nexit 0\n' > "$sdk/platform-tools/adb"; chmod +x "$sdk/platform-tools/adb";;
         platforms\;android-36) mkdir -p "$sdk/platforms/android-36"; touch "$sdk/platforms/android-36/android.jar";;
-        system-images\;android-36\;google_apis\;x86_64) mkdir -p "$sdk/system-images/android-36/google_apis/x86_64"; touch "$sdk/system-images/android-36/google_apis/x86_64/system.img";;
+        system-images\;android-36\;default\;x86_64) mkdir -p "$sdk/system-images/android-36/default/x86_64"; touch "$sdk/system-images/android-36/default/x86_64/system.img";;
         *) exit 3;;
     esac
 done
@@ -42,11 +42,15 @@ export ANDROID_HOME="$work/installed sdk" ANDROID_SDK_ROOT="$work/installed sdk"
 artifacts="$work/first"
 make_managers "$ANDROID_HOME/cmdline-tools/latest/bin"
 prepare_android_sdk
+# A preinstalled Google APIs image must not substitute for the selected
+# AOSP image. The helper requires the exact official package.
+mkdir -p "$sdk/system-images/android-36/google_apis/x86_64"
+touch "$sdk/system-images/android-36/google_apis/x86_64/system.img"
 prepare_android_image
 test "$sdkmanager" = "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 test "$(wc -l < "$sdk/install-log")" = 2
 grep -Fx 'emulator platform-tools platforms;android-36' "$sdk/install-log"
-grep -Fx 'system-images;android-36;google_apis;x86_64' "$sdk/install-log"
+grep -Fx 'system-images;android-36;default;x86_64' "$sdk/install-log"
 grep -Fx "ANDROID_HOME=$sdk" "$GITHUB_ENV"
 grep -Fx "$(dirname "$sdkmanager")" "$GITHUB_PATH"
 artifacts="$work/repeat"

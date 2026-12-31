@@ -64,7 +64,8 @@ If the runner can finish its reporting step, UI failures include instructions
 for finding the seven-day diagnostic artifact and the precise job log.
 For a runner that disappears before reporting, the final gate still reports
 incomplete/cancelled validation and links to the run. No raw step output or
-credentials are copied into the summary.
+credentials are copied into the summary. Android consumer builds include
+Gradle stack traces in the job log for underlying packaging and compiler errors.
 
 Release artifact preparation remains an independent comprehensive two-host
 build and consumer/package validation, with no classifier or compiler cache.
@@ -134,11 +135,13 @@ render-dependent iOS test; deterministic layout checks do not need Metal.
 The Android UI check discovers the hosted runner's SDK tools (even if they
 are not on PATH), provisions missing official tools and an API 36 image, and
 verifies KVM before expensive native compilation. It later boots a disposable
-API 36 x86_64 emulator on that same runner using Google's supported
+API 36 x86_64 AOSP emulator on that same runner using Google's supported
 [`swangle` graphics mode](https://developer.android.com/studio/run/emulator-acceleration)
 (SwiftShader with ANGLE), installs the example and its instrumentation test APK,
 and retains per-test screenshots, sampled pixel diagnostics and logs for seven
-days. This mode was selected by actual hosted rendering comparisons; direct and
+days. The AOSP image omits unused Google Play services and passed all three
+unchanged tests in a same-APK comparison at the same API and viewport.
+This graphics mode was selected by actual hosted rendering comparisons; direct and
 deprecated indirect SwiftShader both produced blank Rive scenes in the stock
 SDK and generated adapter on the tested runner. Neither UI suite requires a
 personal Mac or phone; emulator/simulator results are not physical-device claims.
