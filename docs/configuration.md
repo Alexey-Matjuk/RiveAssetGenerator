@@ -6,13 +6,16 @@ Create an optional `RiveCatalog.json` in the Xcode/SwiftPM project or package ro
 
 ```json
 {
-  "aliases": { "opening_panel": "welcomePanel" }
+  "aliases": { "opening_panel": "welcomePanel" },
+  "configurationWarningsAsErrors": false
 }
 ```
 
 - **`aliases`** maps a filename stem to a generated symbol without renaming the file. The example generates `RiveAssets.welcomePanel` and `RiveAssets.WelcomePanel`. Missing stems, duplicate resource filenames and duplicate explicit aliases fail the build; automatic identifier collisions get deterministic suffixes.
 
-The alias map is optional. Unknown keys and invalid values fail the build.
+- **`configurationWarningsAsErrors`** (optional boolean, default `false`) reports unknown configuration keys as warnings without stopping generation. Set it to `true` to reject unknown keys. It applies only to generator configuration diagnostics, not Swift or Kotlin compiler warnings or Gradle warning settings.
+
+Both keys are optional. Invalid JSON, incorrect types or null values for known keys, invalid aliases and resource conflicts always fail the build.
 
 ## Resource discovery
 

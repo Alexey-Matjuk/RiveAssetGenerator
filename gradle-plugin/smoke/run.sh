@@ -304,31 +304,62 @@ fail_config() {
 # The CLI still validates explicit configs in an otherwise empty module.
 fail_config missing-alias.log 'Configured resources missing: restored' "$@"
 rm src/main/kotlin/AliasPath.kt
-cat > rive-catalog.json <<'JSON'
-{"resourceDirectories":["/not-a-resource-directory"]}
-JSON
-fail_config unknown-directory-key.log 'Unknown catalog configuration keys: resourceDirectories' "$@"
-cat > rive-catalog.json <<'JSON'
-{"assets":{"restored":{}}}
-JSON
-fail_config unknown-asset-key.log 'Unknown catalog configuration keys: assets' "$@"
-cat > rive-catalog.json <<'JSON'
-{"unexpected":true}
-JSON
-fail_config unknown-key.log 'Unknown catalog configuration keys: unexpected' "$@"
-cat > rive-catalog.json <<'JSON'
-{"paths":null}
-JSON
-fail_config null-paths.log 'Unknown catalog configuration keys: paths' "$@"
-cat > rive-catalog.json <<'JSON'
-{"paths":["DeclaredAnimations"]}
-JSON
-fail_config unknown-paths.log 'Unknown catalog configuration keys: paths' "$@"
+# A genuinely configured empty module still reports unknown keys. Warnings
+# are visible on a successful Gradle invocation and do not alter the catalog.
 cat > rive-catalog.json <<'JSON'
 {"aliases":{}}
 JSON
 run "$@" | tee configured-empty.log
 grep -F 'val entries: List<RiveAsset> by lazy { emptyList() }' "$generated"
+cp "$generated" before-configuration.kt
+cat > rive-catalog.json <<'JSON'
+{"unexpected":true,"includeMetadata":false}
+JSON
+run "$@" >default-warning.log 2>&1 || { cat default-warning.log; exit 1; }
+grep -F 'warning: Unknown catalog configuration keys: "includeMetadata", "unexpected"' default-warning.log
+cmp before-configuration.kt "$generated"
+cat > rive-catalog.json <<'JSON'
+{"configurationWarningsAsErrors":false,"paths":null}
+JSON
+run "$@" >explicit-warning.log 2>&1 || { cat explicit-warning.log; exit 1; }
+grep -F 'warning: Unknown catalog configuration keys: "paths"' explicit-warning.log
+cmp before-configuration.kt "$generated"
+cat > rive-catalog.json <<'JSON'
+{"configurationWarningsAsErrors":true}
+JSON
+run "$@" | tee strict-valid.log
+cmp before-configuration.kt "$generated"
+cat > rive-catalog.json <<'JSON'
+{"configurationWarningsAsErrors":true,"resourceDirectories":["/not-a-resource-directory"]}
+JSON
+fail_config unknown-directory-key.log 'error: Unknown catalog configuration keys: "resourceDirectories"' "$@"
+cat > rive-catalog.json <<'JSON'
+{"configurationWarningsAsErrors":true,"assets":{"restored":{}}}
+JSON
+fail_config unknown-asset-key.log 'error: Unknown catalog configuration keys: "assets"' "$@"
+cat > rive-catalog.json <<'JSON'
+{"unexpected":true,"configurationWarningsAsErrors":true}
+JSON
+fail_config unknown-key.log 'error: Unknown catalog configuration keys: "unexpected"' "$@"
+cat > rive-catalog.json <<'JSON'
+{"configurationWarningsAsErrors":true,"paths":null}
+JSON
+fail_config null-paths.log 'error: Unknown catalog configuration keys: "paths"' "$@"
+cat > rive-catalog.json <<'JSON'
+{"configurationWarningsAsErrors":true,"paths":["DeclaredAnimations"]}
+JSON
+fail_config unknown-paths.log 'error: Unknown catalog configuration keys: "paths"' "$@"
+cat > rive-catalog.json <<'JSON'
+{"aliases":null}
+JSON
+fail_config invalid-aliases.log 'at "aliases":' "$@"
+cat > rive-catalog.json <<'JSON'
+{"configurationWarningsAsErrors":"true"}
+JSON
+fail_config invalid-policy.log 'at "configurationWarningsAsErrors":' "$@"
+printf '{' >rive-catalog.json
+fail_config invalid-json.log 'error: Invalid catalog configuration' "$@"
+cmp before-configuration.kt "$generated"
 # Even a declared resource directory built by another task needs the host CLI.
 rm rive-catalog.json
 python3 - <<'PYBUILD'
@@ -347,4 +378,4 @@ KTS
 run "$@" | tee generated-resource.log
 grep -F 'object Generated : RiveAsset' "$generated"
 grep -F ':prepareDeclaredRive' generated-resource.log
-printf 'Local/remote Maven resolution, typed paths and Kotlin compilation, name shadowing and ambiguity diagnostics, mandatory metadata, declared resources and configuration-cache paths, add/change/delete/empty, missing alias and rejected invalid configuration passed.\n'
+printf 'Local/remote Maven resolution, typed paths and Kotlin compilation, name shadowing and ambiguity diagnostics, mandatory metadata, declared resources and configuration-cache paths, add/change/delete/empty, missing alias, configuration warnings and rejected invalid configuration passed.\n'
