@@ -83,6 +83,10 @@ PYTHON
 
 # Build once, including the UI test bundle, against the simulator SDK.
 # Do not start a simulator or run tests in this phase.
+xcode_settings=(ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO)
+if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
+    xcode_settings+=(SWIFT_TREAT_WARNINGS_AS_ERRORS=YES)
+fi
 xcodebuild \
     -project "$fixture/Examples/iOS/RiveBindingExample.xcodeproj" \
     -scheme RiveBindingExample \
@@ -91,7 +95,7 @@ xcodebuild \
     -derivedDataPath "$fixture/DerivedData" \
     -clonedSourcePackagesDirPath "$fixture/SourcePackages" \
     -skipPackagePluginValidation \
-    ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+    "${xcode_settings[@]}" \
     -parallel-testing-enabled NO build-for-testing
 
 app="$fixture/DerivedData/Build/Products/Debug-iphonesimulator/RiveBindingExample.app"

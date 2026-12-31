@@ -127,6 +127,15 @@ make_rive() { python3 "$repo/gradle-plugin/smoke/fixture.py" "$@"; }
 make_rive Sources/Probe/Copied/nested/copied.riv --bindings
 make_rive Sources/Probe/Processed/nested/processed.riv
 make_rive Sources/OtherTarget/other.riv
+# In CI the source targets are ours. The staged dependency also contains only
+# our manifests/plugin, so compile build-time Swift (including the actual
+# plugin) strictly there, without affecting a remote SDK manifest.
+if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
+    set -- -Xswiftc -warnings-as-errors "$@"
+    if [[ -n "${RIVE_CI_SMOKE_EXECUTABLE:-}" ]]; then
+        set -- -Xbuild-tools-swiftc -warnings-as-errors "$@"
+    fi
+fi
 # No configuration file is needed for the complete metadata inventory.
 swift build "$@"
 swift run "$@" --skip-build Probe

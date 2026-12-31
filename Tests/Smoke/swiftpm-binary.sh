@@ -132,6 +132,11 @@ func binaryCatalog() {
 }
 SWIFT
 cd "$fixture/Consumer"
+# Only the CI-created release kit is a known, reviewed source graph. A
+# historical or external remote consumer remains an ordinary user build.
+if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 && "$ref" != https://* ]]; then
+    args+=(-Xswiftc -warnings-as-errors)
+fi
 swift run "${args[@]}" Probe
 swift test "${args[@]}" --disable-xctest --xunit-output "$fixture/binary-tests.xml"
 python3 "$repo/tools/check_swift_test_results.py" "$fixture/binary-tests.xml" binaryCatalog

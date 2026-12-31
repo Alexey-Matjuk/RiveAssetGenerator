@@ -126,6 +126,9 @@ probe() {
     test -d "$sdk/$slice/RiveRuntime.framework"
     local args=(xcrun swiftc -disable-sandbox -swift-version 6 -target "$target" -sdk "$sdk_path"
                 -F "$sdk/$slice" -module-cache-path "$work/modulecache")
+    if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
+        args+=(-warnings-as-errors)
+    fi
     if [[ "$uikit" == yes ]]; then
         args+=(-D RIVE_EXPECT_UIKIT)
     fi
