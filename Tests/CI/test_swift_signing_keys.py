@@ -159,12 +159,19 @@ class SwiftSigningKeysTests(unittest.TestCase):
         self.assertFalse(self.github_env.exists())
 
     def test_both_workflows_use_same_bootstrap_before_pinned_setup_swift(self):
+        pin = "364295d9c23900ce04d4e5cc708387921b4e50f9"
         for name in ("native-metadata", "release-artifacts"):
             workflow = (REPO / f".github/workflows/{name}.yml").read_text()
             self.assertEqual(workflow.count("run: ./tools/import_swift_signing_keys.sh"), 1)
-            self.assertLess(workflow.index("run: ./tools/import_swift_signing_keys.sh"),
-                            workflow.index("uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9"))
+            target = ("python3 tools/ci_swift_setup.py --version" if name == "native-metadata"
+                      else f"uses: swift-actions/setup-swift@{pin}")
+            self.assertLess(workflow.index("run: ./tools/import_swift_signing_keys.sh"), workflow.index(target))
             self.assertNotIn("--skip-signature", workflow)
+        wrapper = (REPO / "tools/ci_swift_setup.py").read_text()
+        self.assertIn(f'ACTION_COMMIT = "{pin}"', wrapper)
+        self.assertIn('ACTION_SHA256 = "58b0ff386ff216122528e110d56d0f500fb5cf6f11944e7fe7293ac357b51a52"', wrapper)
+        self.assertIn('env["INPUT_SKIP-VERIFY-SIGNATURE"] = "false"', wrapper)
+        self.assertNotIn('env["INPUT_SKIP-VERIFY-SIGNATURE"] = "true"', wrapper)
 
 
 if __name__ == "__main__":

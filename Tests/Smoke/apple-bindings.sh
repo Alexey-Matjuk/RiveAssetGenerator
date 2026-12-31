@@ -185,7 +185,10 @@ SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-owner.log 2>&1; then
     echo "Incorrect owner compiled"; exit 1
 fi
-grep -E 'cannot convert|conflicting arguments|requires the types' wrong-owner.log
+if ! grep -q -E 'cannot convert|conflicting arguments|requires the types' wrong-owner.log; then
+    cat wrong-owner.log; echo "Unexpected compiler rejection: wrong-owner.log" >&2; exit 1
+fi
+echo "Expected compiler rejection: wrong-owner PASS"
 cat > Incorrect.swift <<'SWIFT'
 import SwiftUI
 import AssetTypes
@@ -197,7 +200,10 @@ SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-board-model.log 2>&1; then
     echo "Wrong same-file board/model pair compiled"; exit 1
 fi
-grep -E 'has no member|could not be inferred|cannot convert|requires the types' wrong-board-model.log
+if ! grep -q -E 'has no member|could not be inferred|cannot convert|requires the types' wrong-board-model.log; then
+    cat wrong-board-model.log; echo "Unexpected compiler rejection: wrong-board-model.log" >&2; exit 1
+fi
+echo "Expected compiler rejection: wrong-board-model PASS"
 cat > Incorrect.swift <<'SWIFT'
 import SwiftUI
 import AssetTypes
@@ -209,7 +215,10 @@ SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > no-model.log 2>&1; then
     echo "Unbound artboard falsely offered a typed model"; exit 1
 fi
-grep 'has no member' no-model.log
+if ! grep -q 'has no member' no-model.log; then
+    cat no-model.log; echo "Unexpected compiler rejection: no-model.log" >&2; exit 1
+fi
+echo "Expected compiler rejection: no-model PASS"
 cat > Incorrect.swift <<'SWIFT'
 import SwiftUI
 import AssetTypes
@@ -221,7 +230,10 @@ SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-value.log 2>&1; then
     echo "Incorrect binding value type compiled"; exit 1
 fi
-grep -E 'cannot convert|conflicting arguments|requires the types|no exact matches' wrong-value.log
+if ! grep -q -E 'cannot convert|conflicting arguments|requires the types|no exact matches' wrong-value.log; then
+    cat wrong-value.log; echo "Unexpected compiler rejection: wrong-value.log" >&2; exit 1
+fi
+echo "Expected compiler rejection: wrong-value PASS"
 
 # A selected machine must belong to that exact board, and explicit file
 # loading accepts only file paths, not artboards or machines.
@@ -236,7 +248,10 @@ SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-machine.log 2>&1; then
     echo "Incorrect machine owner compiled"; exit 1
 fi
-grep -E 'no member|cannot infer|could not be inferred|no exact matches' wrong-machine.log
+if ! grep -q -E 'no member|cannot infer|could not be inferred|no exact matches' wrong-machine.log; then
+    cat wrong-machine.log; echo "Unexpected compiler rejection: wrong-machine.log" >&2; exit 1
+fi
+echo "Expected compiler rejection: wrong-machine PASS"
 cat > Incorrect.swift <<'SWIFT'
 import RiveRuntime
 import AssetTypes
@@ -248,7 +263,10 @@ SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-file.log 2>&1; then
     echo "Non-file source selection compiled"; exit 1
 fi
-grep -E 'requires that|conform|cannot infer|could not be inferred|no exact matches' wrong-file.log
+if ! grep -q -E 'requires that|conform|cannot infer|could not be inferred|no exact matches' wrong-file.log; then
+    cat wrong-file.log; echo "Unexpected compiler rejection: wrong-file.log" >&2; exit 1
+fi
+echo "Expected compiler rejection: wrong-file PASS"
 
 cat > Incorrect.swift <<'SWIFT'
 import RiveAssetRuntime
@@ -260,7 +278,10 @@ SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-trigger.log 2>&1; then
     echo "Value property accepted as Trigger"; exit 1
 fi
-grep -E 'cannot convert|no exact matches|cannot infer' wrong-trigger.log
+if ! grep -q -E 'cannot convert|no exact matches|cannot infer' wrong-trigger.log; then
+    cat wrong-trigger.log; echo "Unexpected compiler rejection: wrong-trigger.log" >&2; exit 1
+fi
+echo "Expected compiler rejection: wrong-trigger PASS"
 cat > Incorrect.swift <<'SWIFT'
 import RiveAssetRuntime
 import AssetTypes
@@ -272,7 +293,10 @@ SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > trigger-binding.log 2>&1; then
     echo "Trigger accepted as a persistent binding"; exit 1
 fi
-grep -E 'cannot convert|no exact matches|cannot infer' trigger-binding.log
+if ! grep -q -E 'cannot convert|no exact matches|cannot infer' trigger-binding.log; then
+    cat trigger-binding.log; echo "Unexpected compiler rejection: trigger-binding.log" >&2; exit 1
+fi
+echo "Expected compiler rejection: trigger-binding PASS"
 cat > Incorrect.swift <<'SWIFT'
 import RiveAssetRuntime
 import AssetTypes
@@ -284,7 +308,10 @@ SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > trigger-owner.log 2>&1; then
     echo "Trigger from another asset accepted"; exit 1
 fi
-grep -E 'cannot convert|no exact matches|cannot infer' trigger-owner.log
+if ! grep -q -E 'cannot convert|no exact matches|cannot infer' trigger-owner.log; then
+    cat trigger-owner.log; echo "Unexpected compiler rejection: trigger-owner.log" >&2; exit 1
+fi
+echo "Expected compiler rejection: trigger-owner PASS"
 
 # Run deterministic fake-port synchronization tests using the emitted
 # implementation linked with the real SDK. They need no actual GPU.
