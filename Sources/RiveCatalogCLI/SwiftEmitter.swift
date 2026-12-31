@@ -26,9 +26,9 @@ enum SwiftEmitter {
                   "            self.name = name; self.type = type; self.viewModelIndex = viewModelIndex; self.enumIndex = enumIndex", "        }", "    }", "",
                   "    struct EnumDefinition: Sendable {", "        let name: String", "        let cases: [String]", "    }", "",
                   "    struct Metadata: Sendable {", "        let artboards: [Artboard]",
-                  "        let includesMetadata: Bool", "        let viewModels: [ViewModel]", "        let enums: [EnumDefinition]",
-                  "        init(artboards: [Artboard], includesMetadata: Bool, viewModels: [ViewModel], enums: [EnumDefinition] = []) {",
-                  "            self.artboards = artboards; self.includesMetadata = includesMetadata; self.viewModels = viewModels; self.enums = enums", "        }", "    }", "",
+                  "        let viewModels: [ViewModel]", "        let enums: [EnumDefinition]",
+                  "        init(artboards: [Artboard], viewModels: [ViewModel], enums: [EnumDefinition] = []) {",
+                  "            self.artboards = artboards; self.viewModels = viewModels; self.enums = enums", "        }", "    }", "",
                   "    var metadata: Metadata {", "        switch self {"]
         lines += entries.enumerated().map { "        case .`\($0.element.identifier)`: Self.__riveMetadata_\($0.offset)" }
         lines += ["        }", "    }", "", "    var size: CGSize { metadata.artboards[0].size }", ""]
@@ -43,7 +43,7 @@ enum SwiftEmitter {
                 lines += board.stateMachines.map { "                .init(name: \(literal($0.name)))," }
                 lines.append("            ]),")
             }
-            lines.append("        ], includesMetadata: \(entry.includesMetadata), viewModels: [")
+            lines.append("        ], viewModels: [")
             for model in entry.metadata.viewModels {
                 lines.append("            .init(name: \(literal(model.name)), properties: [")
                 lines += model.properties.map { property in

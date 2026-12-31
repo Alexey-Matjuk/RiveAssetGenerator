@@ -8,7 +8,6 @@
 
 Use Rive animations like typed resources. Generate Swift and Kotlin file,
 artboard and state-machine paths at build time instead of passing strings.
-Optional metadata exposes timeline and ViewModel details.
 
 ## Setup
 
@@ -87,20 +86,11 @@ Rive(RiveAssets.OpeningPanel, worker)
 // Or: Rive(R.raw.opening_panel, worker)
 ```
 
-See [advanced usage](docs/advanced.md) to select a specific artboard or state machine, inspect metadata, and use native SDK sources.
+See [Apple Advanced](docs/apple-advanced.md) or [Android Advanced](docs/android-advanced.md) for scoped playback and metadata.
 
 ## Configuration
 
-The build tools discover Rive files from the target’s declared resources. An optional `RiveCatalog.json` controls aliases and extended metadata:
-
-```json
-{
-  "aliases": { "opening_panel": "welcomePanel" },
-  "includeMetadata": true
-}
-```
-
-See [configuration](docs/configuration.md) for defaults and resource discovery.
+See [catalog configuration](docs/configuration.md) for aliases and resource discovery.
 
 ## Development & releases
 

@@ -21,8 +21,7 @@ refresh instead, because UIKit does not observe that SwiftUI storage.
 
 The newer Observation overload is availability-gated; it does not raise the
 minimum deployment target for plain playback or SwiftUI's `Binding`.
-watchOS is not listed because the official Rive XCFramework does not provide
-a watchOS runtime slice. The generator can emit resource metadata without
+The generator can emit resource metadata without
 linking the renderer.
 
 ## Build host versus app deployment

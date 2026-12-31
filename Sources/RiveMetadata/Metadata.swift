@@ -11,15 +11,6 @@ public struct RiveFileMetadata: Codable, Equatable, Sendable {
     public var enums: [EnumDefinition] = []
 
 
-    /// Keep the shape and scoped names needed for native loading; omit
-    /// optional inspection details from generated catalogs, not the reader.
-    func coreOnly() -> Self {
-        .init(majorVersion: majorVersion, minorVersion: minorVersion, artboards: artboards.map { board in
-            .init(name: board.name, width: board.width, height: board.height,
-                  stateMachines: board.stateMachines.map { .init(name: $0.name) })
-        }, unknownObjectTypes: unknownObjectTypes, viewModels: [])
-    }
-
     public struct Artboard: Codable, Equatable, Sendable {
         public var name: String
         public var width: Double

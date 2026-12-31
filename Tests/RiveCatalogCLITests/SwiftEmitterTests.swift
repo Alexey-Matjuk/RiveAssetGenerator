@@ -32,7 +32,7 @@ struct SwiftEmitterTests {
                 .init(name: "self", width: 50, height: 60),
                 .init(name: "class", width: 70, height: 80),
                 .init(name: "Size", width: 90, height: 100),
-            ], unknownObjectTypes: [], viewModels: []), includesMetadata: true)
+            ], unknownObjectTypes: [], viewModels: []))
         }
         let entries = [entry("opening_panel", "openingPanel"), entry("other_panel", "otherPanel")]
         let source = SwiftEmitter.emit(entries)
@@ -63,7 +63,7 @@ struct SwiftEmitterTests {
             .init(name: "Panel", width: 10, height: 20, stateMachines: [.init(name: "Main"), .init(name: "Main")]),
             .init(name: "Other", width: 30, height: 40),
             .init(name: "Other", width: 50, height: 60),
-        ], unknownObjectTypes: [], viewModels: []), includesMetadata: true)
+        ], unknownObjectTypes: [], viewModels: []))
         let source = SwiftEmitter.emit([entry])
         #expect(source.components(separatedBy: ".init(name: \"Main\"),").count == 3)
         #expect(source.contains("CGSize(width: 30.0, height: 40.0)"))
@@ -81,7 +81,7 @@ struct SwiftEmitterTests {
                     stateMachines: [.init(name: "Main")])
             ], unknownObjectTypes: [], viewModels: [
                 .init(name: "Controls", properties: [.init(name: "level", type: "ViewModelPropertyNumber")])
-            ]), includesMetadata: true)
+            ]))
         let source = SwiftEmitter.emit([entry])
         #expect(source.contains(".init(name: \"Main\"),"))
         #expect(source.contains(".init(name: \"level\", type: \"ViewModelPropertyNumber\")"))
@@ -102,7 +102,7 @@ struct SwiftEmitterTests {
                     .init(name: "Mode", type: "ViewModelPropertyEnumCustom", enumIndex: 0)
                 ], instances: [.init(name: "Closed", index: 0, isDefault: true)]),
                 .init(name: "Details", isGlobal: true)
-            ], enums: [.init(name: "Mode", cases: ["Light", "Dark \"mode\""])]), includesMetadata: true)
+            ], enums: [.init(name: "Mode", cases: ["Light", "Dark \"mode\""])]))
         let source = SwiftEmitter.emit([entry])
         #expect(source.contains(#".init(name: "Child", type: "ViewModelPropertyViewModel", viewModelIndex: 1)"#))
         #expect(source.contains(#".init(name: "Mode", type: "ViewModelPropertyEnumCustom", enumIndex: 0)"#))
@@ -115,7 +115,7 @@ struct SwiftEmitterTests {
         let entry = RiveCatalogEntry(resource: "opening_panel", identifier: "openingPanel",
             metadata: .init(majorVersion: 7, minorVersion: 4, artboards: [
                 .init(name: "Panel", width: 100, height: 200, viewModelIndex: nil)
-            ], unknownObjectTypes: [], viewModels: []), includesMetadata: true)
+            ], unknownObjectTypes: [], viewModels: []))
         let module = SwiftEmitter.emit([entry], bundleMode: .module, resourceCandidates: ["opening_panel": ["Resources/opening_panel"]])
         let target = SwiftEmitter.emit([entry])
         #expect(module.contains("#if canImport(RiveRuntime)"))

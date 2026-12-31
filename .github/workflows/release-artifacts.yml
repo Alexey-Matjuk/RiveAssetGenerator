@@ -177,7 +177,7 @@ jobs:
           # Remove the build directory from its original path before exercising the copy.
           mv .build "$RUNNER_TEMP/build-before-smoke"
           python3 gradle-plugin/smoke/fixture.py "$stage"/sample.riv
-          printf '{"includeMetadata":true}\n' > "$stage"/RiveCatalog.json
+          printf '{}\n' > "$stage"/RiveCatalog.json
           if [ "$HOST" = linux-x86_64 ]; then
             docker run --rm --network none -v "$stage:/smoke" ubuntu:24.04 \
               /smoke/rive-catalog --format json --config /smoke/RiveCatalog.json --output /smoke/catalog.json /smoke/sample.riv
@@ -190,7 +190,7 @@ jobs:
           import os
 
           output = json.loads(Path(os.environ["RUNNER_TEMP"], "host-stage", "catalog.json").read_text())
-          assert len(output) == 1 and output[0]["resource"] == "sample" and output[0]["includesMetadata"]
+          assert len(output) == 1 and output[0]["resource"] == "sample" and set(output[0]) == {"resource", "identifier", "metadata"}
           boards = output[0]["metadata"]["artboards"]
           assert len(boards) == 2 and boards[0]["width"] == 320
           assert boards[0]["timelines"][0]["duration"] == 2

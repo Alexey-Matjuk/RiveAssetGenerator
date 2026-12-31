@@ -15,8 +15,7 @@ final class KotlinCatalog {
 
     private static final String TYPES = """
         data class RiveAsset(
-            val resource: String, val identifier: String, val metadata: RiveMetadata,
-            val includesMetadata: Boolean
+            val resource: String, val identifier: String, val metadata: RiveMetadata
         )
         data class RiveMetadata(
             val majorVersion: Int, val minorVersion: Int, val artboards: List<RiveArtboard>,
@@ -81,8 +80,8 @@ final class KotlinCatalog {
         List<String> symbols = new ArrayList<>();
         for (Object item : assets) {
             var asset = map(item);
-            if (!asset.keySet().equals(Set.of("resource", "identifier", "metadata", "includesMetadata"))) {
-                throw new GradleException("Invalid CLI JSON: expected resource, identifier, metadata and includesMetadata");
+            if (!asset.keySet().equals(Set.of("resource", "identifier", "metadata"))) {
+                throw new GradleException("Invalid CLI JSON: expected resource, identifier and metadata (use a version-matched rive-catalog)");
             }
             String id = string(asset, "identifier");
             if (!validIdentifier(id) || !ids.add(id)) {
@@ -103,7 +102,7 @@ final class KotlinCatalog {
 
     private String asset(Map<?,?> value) {
         return call("RiveAsset", quote(string(value,"resource")), quote(string(value,"identifier")),
-            metadata(map(value.get("metadata"))), bool(value.get("includesMetadata")));
+            metadata(map(value.get("metadata"))));
     }
 
     private String metadata(Map<?,?> value) {

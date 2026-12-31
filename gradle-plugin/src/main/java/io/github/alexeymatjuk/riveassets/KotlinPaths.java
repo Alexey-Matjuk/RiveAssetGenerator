@@ -28,7 +28,7 @@ final class KotlinPaths {
         // binding schema is actually emitted in the shared Kotlin namespace.
         boolean hasBindingSchemas = assets.stream().map(KotlinCatalog::map).anyMatch(asset ->
             new KotlinBindingSchemas("", map(asset.get("metadata")),
-                androidSources.containsKey(string(asset, "resource")) && Boolean.TRUE.equals(asset.get("includesMetadata"))).isEmitted());
+                androidSources.containsKey(string(asset, "resource"))).isEmitted());
         if (hasBindingSchemas) names.addAll(BINDING_RESERVED);
         for (Object item : assets) {
             var asset = map(item);
@@ -39,7 +39,7 @@ final class KotlinPaths {
             var source = androidSources.get(string(asset, "resource"));
             var metadata = map(asset.get("metadata"));
             var boards = list(metadata.get("artboards"));
-            var schemas = new KotlinBindingSchemas(owner, metadata, source != null && Boolean.TRUE.equals(asset.get("includesMetadata")));
+            var schemas = new KotlinBindingSchemas(owner, metadata, source != null);
             String selector = schemas.selector(map(boards.get(0)));
             open(out, 1, file, source != null, selector);
             property(out, 2, "resource", "String", quote(string(asset, "resource")));

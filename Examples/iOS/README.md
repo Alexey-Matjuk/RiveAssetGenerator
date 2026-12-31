@@ -40,7 +40,7 @@ RiveAssets.ratingAnimationAll.simple.stateMachine1
 
 Both APIs have the same typed selection and two-way behavior. No session, property-name strings, custom renderer or binding modifier appear in application code.
 
-The asset catalog is generated into a separate Swift package target, `BindingExampleAssets`, to demonstrate that Rive resources resolve in their owning package bundle. Its `RiveCatalog.json` enables extended metadata.
+The asset catalog is generated into a separate Swift package target, `BindingExampleAssets`, to demonstrate that Rive resources resolve in their owning package bundle. Full catalog metadata is generated automatically.
 
 ## UI test
 

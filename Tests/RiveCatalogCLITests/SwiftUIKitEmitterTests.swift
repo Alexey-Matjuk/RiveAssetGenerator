@@ -9,8 +9,7 @@ struct SwiftUIKitEmitterTests {
             .init(resource: name, identifier: name, metadata: .init(
                 majorVersion: 7, minorVersion: 4,
                 artboards: [.init(name: "Panel", width: 320, height: 540)],
-                unknownObjectTypes: [], viewModels: []),
-                includesMetadata: false)
+                unknownObjectTypes: [], viewModels: []))
         }
 
         let source = SwiftEmitter.emit([entry("rating"), entry("other")], bundleMode: .module)

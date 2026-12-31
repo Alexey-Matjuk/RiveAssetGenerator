@@ -151,7 +151,7 @@ public class KotlinPathsTest {
             "artboards", List.of(Map.of("name", "Panel", "width", 320, "height", 540, "viewModelIndex", 0,
                 "timelines", List.of(), "stateMachines", List.of(Map.of("name", "Main"))), board("Other", "Other")),
             "viewModels", List.of(model, child), "enums", List.of(Map.of("name", "Mode", "cases", List.of("Off", "On"))));
-        var asset = Map.of("resource", "chest", "identifier", "chest", "includesMetadata", true, "metadata", metadata);
+        var asset = Map.of("resource", "chest", "identifier", "chest", "metadata", metadata);
         var source = KotlinCatalog.render("sample.generated", List.of(asset), "sample.feature",
             Map.of("chest", new AndroidSources.Source(true, "chest")));
         assertTrue(source.contains("object Panel : RiveBindablePath<RiveAssets.Chest.BindingSchemas.ChestViewModels>"));
@@ -196,7 +196,7 @@ public class KotlinPathsTest {
 
     @SafeVarargs
     private static Map<String,Object> asset(String resource, String id, Map<String,Object>... boards) {
-        return Map.of("resource", resource, "identifier", id, "includesMetadata", false, "metadata",
+        return Map.of("resource", resource, "identifier", id, "metadata",
             Map.of("majorVersion", 7, "minorVersion", 4, "artboards", List.of(boards),
                 "unknownObjectTypes", List.of(), "viewModels", List.of()));
     }

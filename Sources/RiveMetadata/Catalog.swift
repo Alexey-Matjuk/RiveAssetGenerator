@@ -4,24 +4,21 @@ public struct RiveCatalogEntry: Codable, Equatable, Sendable {
     public let resource: String
     public let identifier: String
     public let metadata: RiveFileMetadata
-    public let includesMetadata: Bool
 
-    public init(resource: String, identifier: String, metadata: RiveFileMetadata, includesMetadata: Bool) {
+    public init(resource: String, identifier: String, metadata: RiveFileMetadata) {
         self.resource = resource; self.identifier = identifier; self.metadata = metadata
-        self.includesMetadata = includesMetadata
     }
 }
 
 public struct RiveCatalogConfiguration: Codable, Equatable, Sendable {
     public var aliases: [String: String]
-    public var includeMetadata: Bool
 
-    public init(aliases: [String: String] = [:], includeMetadata: Bool = false) {
-        self.aliases = aliases; self.includeMetadata = includeMetadata
+    public init(aliases: [String: String] = [:]) {
+        self.aliases = aliases
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case aliases, includeMetadata
+        case aliases
     }
 
     // A dynamic key container sees typos and unsupported keys instead of
@@ -41,7 +38,6 @@ public struct RiveCatalogConfiguration: Codable, Equatable, Sendable {
         }
         let values = try decoder.container(keyedBy: CodingKeys.self)
         aliases = values.contains(.aliases) ? try values.decode([String: String].self, forKey: .aliases) : [:]
-        includeMetadata = values.contains(.includeMetadata) ? try values.decode(Bool.self, forKey: .includeMetadata) : false
     }
 }
 
@@ -77,9 +73,7 @@ public struct RiveCatalogBuilder: Sendable {
             }
             do {
                 let metadata = try reader.read(Data(contentsOf: file))
-                let include = configuration.includeMetadata
-                entries.append(.init(resource: resource, identifier: identifier,
-                    metadata: include ? metadata : metadata.coreOnly(), includesMetadata: include))
+                entries.append(.init(resource: resource, identifier: identifier, metadata: metadata))
             } catch {
                 throw RiveMetadataError("\(file.lastPathComponent): \(error.localizedDescription)")
             }
