@@ -25,7 +25,7 @@ load the chosen instance and its values, bind data and control playback.
 
 ## CLI
 
-Build the standalone CLI from a [source checkout](development.md) with the Rive Runtime submodule initialized (the binary release tag contains the plugin only).
+Build the standalone CLI from a [source checkout](development.md) with the Rive Runtime submodule initialized (the consumer-facing binary release tag contains the plugin and shared Swift library sources, not the C++ compiler input).
 
 ```sh
 swift build -c release --product rive-catalog

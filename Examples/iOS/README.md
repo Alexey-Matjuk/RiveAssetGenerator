@@ -40,11 +40,11 @@ RiveAssets.ratingAnimationAll.simple.stateMachine1
 
 Both APIs have the same typed selection and two-way behavior. No session, property-name strings, custom renderer or binding modifier appear in application code.
 
-The asset catalog is generated into a separate Swift package target, `BindingExampleAssets`, to demonstrate that Rive resources resolve in their owning package bundle. Its `RiveCatalog.json` enables extended metadata.
+The asset catalog is generated into a separate Swift package target, `BindingExampleAssets`, to demonstrate that Rive resources resolve in their owning package bundle. Complete metadata is generated automatically; no configuration file is required. The target links the shared `RiveAssetRuntime` product.
 
-## UI test
+## UI tests
 
-The shared Xcode scheme includes a UI test covering all three tabs: the native slider changes the animation and the value label, and a tap on the authored Rive star updates the app state, native slider, and label. The SwiftUI Observation screen also tests a direct programmatic model edit via Reset. Use **Product > Test** on a compatible iPhone simulator. The CI smoke builds the example from the current generator executable and the same checksum-verified SDK; it runs the UI test when a preinstalled iPhone simulator is available. An explicit SDK missing-Metal-device error skips the UI test; other binding and rendering failures still fail it.
+The shared Xcode scheme includes separate UI test cases covering all three tabs: the native slider changes the animation and the value label, and a tap on the authored Rive star updates the app state, native slider, and label. The SwiftUI Observation screen also tests a direct programmatic model edit via Reset. Use **Product > Test** on a compatible iPhone simulator. The CI smoke builds the example and tests once using the current generator executable and the same checksum-verified SDK, then runs the cases without rebuilding when a preinstalled iPhone simulator is available. Only an explicit SDK missing-Metal-device error skips a render-dependent test; binding or rendering failures still fail, and the independent sizing test does not require Metal. A failed CI test retains its XCTest result bundle for seven days.
 
 ## Sample asset
 

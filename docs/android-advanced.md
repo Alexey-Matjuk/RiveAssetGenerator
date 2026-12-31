@@ -78,7 +78,7 @@ The raw-ID overload uses authored defaults. Generated paths keep their own packa
 
 ### Default shared Worker
 
-The generated view is available with or without an explicit worker:
+The shared runtime view is available with or without an explicit worker:
 
 ```kotlin
 import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
@@ -251,4 +251,4 @@ For known unqualified `raw/*.riv`, the generated path holds a direct namespace-q
 
 JVM, KMP/JVM, and Android metadata-only modules automatically use `rive-asset-core` (portable metadata and typed descriptors, no Android, Rive SDK, or Compose dependencies). They do not get the Android runtime when `androidCompose` is off.
 
-See [catalog metadata](catalog.md), [Rive Android](https://rive.app/docs/runtimes/android/android), and [Rive Android API](https://api-docs.rive.app/android/latest/).
+See [typed binding comparison](android-bindings.md), [catalog metadata](catalog.md), [Rive Android](https://rive.app/docs/runtimes/android/android), and [Rive Android API](https://api-docs.rive.app/android/latest/).
