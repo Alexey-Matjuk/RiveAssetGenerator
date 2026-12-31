@@ -46,7 +46,11 @@ class CompilerCacheTests(unittest.TestCase):
         def capture(*args):
             return objects[0] if args[0] == "git" else " ".join(args).encode()
 
-        with patch.object(cache, "capture", side_effect=capture), patch.object(cache.platform, "system", return_value="Linux"):
+        with patch.object(cache, "capture", side_effect=capture), \
+             patch.object(cache.platform, "system", return_value="Linux"), \
+             patch.object(cache.platform, "machine", return_value="x86_64"), \
+             patch.object(cache.platform, "freedesktop_os_release", return_value={"ID": "ubuntu", "VERSION_ID": "24.04"}), \
+             patch.object(cache.platform, "libc_ver", return_value=("glibc", "2.39")):
             key = cache.cache_key("linux-x86_64", "debug", "", "", Path("/clang"))
             self.assertEqual(key, cache.cache_key("linux-x86_64", "debug", "", "", Path("/clang")))
             self.assertNotEqual(key, cache.cache_key("linux-x86_64", "release", "", "", Path("/clang")))
@@ -60,12 +64,45 @@ class CompilerCacheTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cache.cache_key("linux-x86_64", "debug", "", "", Path("/clang"))
 
+    def test_linux_cache_key_is_shared_between_cloud_kernel_versions_only_when_abi_matches(self):
+        gitlink = b"160000 commit " + b"a" * 40 + b"\tSources/RiveRuntimeC/Runtime\n"
+
+        def capture(*args):
+            return gitlink if args[0] == "git" else " ".join(args).encode()
+
+        with patch.object(cache, "capture", side_effect=capture), \
+             patch.object(cache.platform, "system", return_value="Linux"), \
+             patch.object(cache.platform, "machine", return_value="x86_64"), \
+             patch.object(cache.platform, "freedesktop_os_release", return_value={"ID": "ubuntu", "VERSION_ID": "24.04"}) as distro, \
+             patch.object(cache.platform, "libc_ver", return_value=("glibc", "2.39")) as libc, \
+             patch.object(cache.platform, "platform", return_value="Linux-azure-kernel-a") as machine_string, \
+             patch.dict(os.environ, {"ImageOS": "ubuntu24", "ImageVersion": "20261129.29.1"}):
+            key = lambda: cache.cache_key("linux-x86_64", "debug", "", "", Path("/clang"))
+            with patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main", "GITHUB_HEAD_REF": ""}):
+                azure = key()
+            machine_string.return_value = "Linux-aws-kernel-b"
+            with patch.dict(os.environ, {"GITHUB_REF": "refs/pull/39/merge", "GITHUB_HEAD_REF": "feature/shared-cache"}):
+                self.assertEqual(key(), azure)
+            with patch.dict(os.environ, {"GITHUB_REF": "refs/heads/release/0.2.0"}):
+                self.assertEqual(key(), azure)
+            machine_string.assert_not_called()
+            with patch.dict(os.environ, {"ImageVersion": "20261130.1"}):
+                self.assertNotEqual(key(), azure)
+            libc.return_value = ("glibc", "2.40")
+            self.assertNotEqual(key(), azure)
+            libc.return_value = ("glibc", "2.39")
+            distro.return_value = {"ID": "ubuntu", "VERSION_ID": "26.04"}
+            self.assertNotEqual(key(), azure)
+            distro.return_value = {"ID": "ubuntu"}
+            with self.assertRaises(ValueError):
+                key()
+
     def test_probe_failure_disables_optional_cache(self):
         args = argparse.Namespace(host="macos-aarch64", config="debug", sdk="", sdk_checksum="", cache=self.cache)
-        with patch.object(cache, "toolchain_clang", return_value=Path("/clang")), patch.object(cache, "cache_key", return_value="key"), patch.object(cache, "probe", return_value=False), patch.object(cache, "output") as output:
+        with patch.object(cache, "toolchain_clang", return_value=Path("/clang")), patch.object(cache, "cache_key", return_value="key"), patch.object(cache, "platform_identity", return_value="test-abi"), patch.object(cache, "probe", return_value=False), patch.object(cache, "output") as output:
             cache.prepare(args)
             output.assert_called_once_with(enabled="false", key="")
-        with patch.object(cache, "toolchain_clang", return_value=Path("/clang")), patch.object(cache, "cache_key", return_value="key"), patch.object(cache, "probe", return_value=True), patch.object(cache, "output") as output:
+        with patch.object(cache, "toolchain_clang", return_value=Path("/clang")), patch.object(cache, "cache_key", return_value="key"), patch.object(cache, "platform_identity", return_value="test-abi"), patch.object(cache, "probe", return_value=True), patch.object(cache, "output") as output:
             cache.prepare(args)
             output.assert_called_once_with(enabled="true", key="key")
 

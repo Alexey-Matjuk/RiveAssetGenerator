@@ -119,3 +119,10 @@ class JobSummaryTests(unittest.TestCase):
         self.assertIn("Apple · macOS arm64 · debug: FAILED", first)
         self.assertLess(first.index("Checkout repository"), first.index("Run native Swift tests"))
         self.assertLess(first.index("Run native Swift tests"), first.index("Test iOS example UI"))
+
+    def test_cache_only_workflow_is_not_a_full_ci_pass(self):
+        summary = render("macos-aarch64", "success", {"native-debug": item("skipped")},
+                         lane="debug", warm_only=True)
+        self.assertIn("cache warming only", summary)
+        self.assertIn("not the required CI gate", summary)
+        self.assertNotIn("Selected checks completed successfully", summary)

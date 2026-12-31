@@ -11,6 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github/workflows/native-metadata.yml").read_text()
 NATIVE = (ROOT / ".github/workflows/native-validation.yml").read_text()
+WARM = (ROOT / ".github/workflows/warm-compiler-cache.yml").read_text()
 
 
 def lane_results(hosts):
@@ -148,7 +149,7 @@ class WorkflowSelectionTests(unittest.TestCase):
             expected = "runner.os == 'macOS' && inputs.scope == 'full'"
             condition = (f"inputs.lane == 'release' && (runner.os == 'Linux' || ({expected}))"
                          if step_id != "macos-gradle-host" else f"inputs.lane == 'release' && {expected}")
-            self.assertIn(f"        if: {condition}\n", step)
+            self.assertIn(f"        if: ${{{{ !inputs.warm_only && {condition} }}}}\n", step)
         smoke = NATIVE.split("        id: macos-gradle-host\n", 1)[1].split("      - ", 1)[0]
         self.assertIn(":rive-asset-core:publishAllPublicationsToLocalTestRepository", smoke)
         self.assertIn("-PcliHosts=macos-aarch64", smoke)
@@ -166,6 +167,7 @@ class WorkflowSelectionTests(unittest.TestCase):
             self.assertIn("    needs: classify\n", block)
             self.assertIn(f"    if: needs.classify.outputs.scope == 'full' || needs.classify.outputs.scope == '{scope}'\n", block)
             self.assertIn("    uses: ./.github/workflows/native-validation.yml\n", block)
+            self.assertNotIn("warm_only", block)
             self.assertIn(f"      host: {host}\n      runner: {runner}\n      lane: {lane}\n", block)
             self.assertIn(f'"{key}":"${{{{ needs.{key}.result }}}}"', WORKFLOW)
         self.assertIn("    needs: [classify, apple_debug, apple_release, linux_debug, linux_release]", WORKFLOW)
@@ -178,15 +180,15 @@ class WorkflowSelectionTests(unittest.TestCase):
 
     def test_all_required_test_steps_have_the_correct_lane_and_dependencies(self):
         conditions = {
-            "native-debug": "inputs.lane == 'debug'",
-            "swiftpm-resources": "inputs.lane == 'debug'",
-            "apple-bindings": "inputs.lane == 'debug' && runner.os == 'macOS'",
-            "ios-build": "inputs.lane == 'debug' && runner.os == 'macOS'",
-            "source-plugin": "inputs.lane == 'debug' && github.event_name == 'workflow_dispatch'",
-            "ios-ui": "${{ !cancelled() && inputs.lane == 'debug' && runner.os == 'macOS' && steps.ios-build.outcome == 'success' }}",
-            "release-host": "inputs.lane == 'release'",
+            "native-debug": "inputs.lane == 'debug' && (!inputs.warm_only || (steps.debug-cache.outputs.enabled == 'true' && steps.restore-debug.outputs.cache-hit != 'true'))",
+            "swiftpm-resources": "${{ !inputs.warm_only && inputs.lane == 'debug' }}",
+            "apple-bindings": "${{ !inputs.warm_only && inputs.lane == 'debug' && runner.os == 'macOS' }}",
+            "ios-build": "${{ !inputs.warm_only && inputs.lane == 'debug' && runner.os == 'macOS' }}",
+            "source-plugin": "${{ !inputs.warm_only && inputs.lane == 'debug' && github.event_name == 'workflow_dispatch' }}",
+            "ios-ui": "${{ !cancelled() && !inputs.warm_only && inputs.lane == 'debug' && runner.os == 'macOS' && steps.ios-build.outcome == 'success' }}",
+            "release-host": "inputs.lane == 'release' && (!inputs.warm_only || (steps.release-cache.outputs.enabled == 'true' && steps.restore-release.outputs.cache-hit != 'true'))",
             "static-sdk": "inputs.lane == 'release' && runner.os == 'Linux'",
-            **{step: "inputs.lane == 'release' && runner.os == 'Linux'"
+            **{step: "${{ !inputs.warm_only && inputs.lane == 'release' && runner.os == 'Linux' }}"
                for step in ("android-sdk", "kotlin-consumer", "android-consumer", "android-example", "android-ui")},
         }
         for step_id, condition in conditions.items():
@@ -203,6 +205,90 @@ class WorkflowSelectionTests(unittest.TestCase):
         self.assertIn("RIVE_IOS_EXAMPLE_PHASE: test", NATIVE)
         self.assertIn("steps.ios-ui.outcome == 'failure'", NATIVE)
         self.assertIn("steps.android-ui.outcome == 'failure'", NATIVE)
+
+    def test_warm_cache_preflight_rejects_prs_forks_and_untrusted_refs(self):
+        block = NATIVE.split("        id: lane\n", 1)[1].split("      - ", 1)[0]
+        script = "\n".join(line[10:] for line in block.split("        run: |\n", 1)[1].splitlines())
+        uname_stub = 'uname() { case "$1" in -s) echo Linux;; -m) echo x86_64;; esac; }\n'
+        env = {**os.environ, "HOST": "linux-x86_64", "LANE": "debug", "SCOPE": "full",
+               "WARM_ONLY": "true", "EVENT": "push", "SOURCE_REF": "refs/heads/release/0.2.0",
+               "REPOSITORY": "Alexey-Matjuk/RiveAssetGenerator",
+               "PR_HEAD_REPOSITORY": "", "PR_OWNER": ""}
+        ordinary_pr = {"EVENT": "pull_request", "WARM_ONLY": "false", "SOURCE_REF": "refs/pull/39/merge"}
+        owner_pr = {**ordinary_pr, "PR_HEAD_REPOSITORY": env["REPOSITORY"], "PR_OWNER": "Alexey-Matjuk"}
+        for edits, expected, may_save in (
+            ({}, True, True),
+            ({"SOURCE_REF": "refs/heads/main", "EVENT": "workflow_dispatch"}, True, True),
+            ({"EVENT": "workflow_dispatch"}, True, True),
+            (ordinary_pr, True, False),
+            (owner_pr, True, True),
+            ({**owner_pr, "PR_HEAD_REPOSITORY": "fork/RiveAssetGenerator"}, True, False),
+            ({**owner_pr, "PR_OWNER": "another"}, True, False),
+            ({**owner_pr, "SOURCE_REF": "refs/heads/main"}, True, False),
+            ({"WARM_ONLY": "false", "SOURCE_REF": "refs/heads/main"}, True, True),
+            ({"WARM_ONLY": "false"}, True, False),
+            ({"WARM_ONLY": "false", "EVENT": "workflow_dispatch", "SOURCE_REF": "refs/heads/main"}, True, False),
+            ({"EVENT": "pull_request"}, False, False),
+            ({"EVENT": "pull_request_target"}, False, False),
+            ({"SOURCE_REF": "refs/pull/39/merge"}, False, False),
+            ({"SOURCE_REF": "refs/heads/feature/arbitrary"}, False, False),
+            ({"SOURCE_REF": "refs/tags/release/0.2.0"}, False, False),
+            ({"REPOSITORY": "fork/RiveAssetGenerator"}, False, False),
+            ({"SCOPE": "android"}, False, False),
+            ({"WARM_ONLY": ""}, False, False),
+        ):
+            with self.subTest(edits=edits):
+                result_file = self.runner_temp / "may_save"
+                result_file.write_text("")
+                result = subprocess.run(["bash", "-c", uname_stub + script], capture_output=True, text=True,
+                                        env={**env, **edits, "GITHUB_OUTPUT": str(result_file)})
+                self.assertEqual(result.returncode == 0, expected, result.stdout + result.stderr)
+                expected_output = f"cache_write_allowed={str(may_save).lower()}\n" if expected else ""
+                self.assertEqual(result_file.read_text(), expected_output)
+
+    def test_warm_workflow_is_separate_trusted_and_only_skips_on_exact_cache_restore(self):
+        self.assertIn("      - 'release/**'\n  workflow_dispatch:", WARM)
+        self.assertNotIn("pull_request:", WARM)
+        self.assertNotIn("pull_request_target:", WARM)
+        self.assertIn("contents: read", WARM)
+        for key, host, runner, cfg in (("apple_debug", "macos-aarch64", "xcode-27", "debug"),
+                                       ("apple_release", "macos-aarch64", "xcode-27", "release"),
+                                       ("linux_debug", "linux-x86_64", "ubuntu-24.04", "debug"),
+                                       ("linux_release", "linux-x86_64", "ubuntu-24.04", "release")):
+            block = re.search(rf"^  {key}:\n((?:    .+\n)+)", WARM, re.M)[1]
+            self.assertIn("github.repository == 'Alexey-Matjuk/RiveAssetGenerator'", block)
+            self.assertIn("github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')", block)
+            self.assertIn("uses: ./.github/workflows/native-validation.yml", block)
+            self.assertIn(f"      host: {host}\n      runner: {runner}\n      lane: {cfg}\n      scope: full\n      warm_only: true", block)
+        self.assertIn("        type: boolean\n        default: false", NATIVE)
+        for cfg in ("debug", "release"):
+            restore = NATIVE.split(f"        id: restore-{cfg}\n", 1)[1].split("      - ", 1)[0]
+            save = NATIVE.split(f"        id: save-{cfg}\n", 1)[1].split("      - ", 1)[0]
+            self.assertNotIn("restore-keys:", restore)
+            self.assertIn(f"steps.{cfg}-cache.outputs.key", restore)
+            self.assertIn(f"steps.{cfg}-cache.outputs.key", save)
+            self.assertIn("steps.lane.outputs.cache_write_allowed == 'true'", save)
+            self.assertIn("steps.cache-size.outputs.save == 'true'", save)
+        self.assertNotIn("warm_only: true", WORKFLOW)
+        self.assertIn("    needs: [apple_debug, apple_release, linux_debug, linux_release]", WARM)
+
+    def test_warm_report_is_ordered_and_says_when_cache_is_not_seeded(self):
+        shell = WARM.split("      - name: Report cache outcomes in fixed order\n", 1)[1].split("        run: |\n", 1)[1]
+        script = "\n".join(line[10:] for line in shell.splitlines())
+        expected = ["| Apple Debug | success | restored |",
+                    "| Apple Release | success | save-completed |",
+                    "| Linux Debug | success | not-seeded |",
+                    "| Linux Release | failure | unknown |"]
+        summary = self.runner_temp / "warm.md"
+        env = {**os.environ, "GITHUB_STEP_SUMMARY": str(summary),
+               "APPLE_DEBUG_RESULT": "success", "APPLE_DEBUG_CACHE": "restored",
+               "APPLE_RELEASE_RESULT": "success", "APPLE_RELEASE_CACHE": "save-completed",
+               "LINUX_DEBUG_RESULT": "success", "LINUX_DEBUG_CACHE": "not-seeded",
+               "LINUX_RELEASE_RESULT": "failure", "LINUX_RELEASE_CACHE": "unverified"}
+        output = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(output.stdout, summary.read_text())
+        self.assertEqual([line for line in output.stdout.splitlines() if line in expected], expected)
+        self.assertIn("not the required CI gate", output.stdout)
 
     def test_release_workflow_builds_only_supported_hosts(self):
         release = (ROOT / ".github/workflows/release-artifacts.yml").read_text()

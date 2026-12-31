@@ -112,11 +112,39 @@ source; a cached build failure retries once without caching. Each cache is
 limited to 1 GiB (with a 1.5 GiB save guard). CI logs object hits, misses and
 elapsed build time.
 
-Successful trusted main pushes can save to the default-branch cache. Owner
-PRs from this repository can save in their isolated PR merge ref for a
-repeat-run benchmark, without writing a main cache. Fork and manual
-validation restore only. No Swift build directory, credentials or public
-release artifacts are cached.
+[GitHub's cache access rules](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)
+allow the default-branch cache to be restored by all branches and PRs with
+the same compatible key; PRs can also restore their target base branch's cache.
+GitHub deliberately isolates caches created by a PR to that PR's merge ref.
+Successful trusted main pushes save to the shared default-branch cache.
+The [cache warming workflow](../.github/workflows/warm-compiler-cache.yml)
+also seeds trusted `release/*` base branches on push, so PRs against a
+release branch can share its cache without re-running the full UI suite
+after every merge. A maintainer can run it manually on main or a release
+base when needed. It checks the exact cache key and skips redundant native
+compilation only on a verified restore hit (or if the optional cache probe
+cannot support warming). A miss builds/tests the debug generator or builds
+and exercises the release executable before saving. The cache report
+distinguishes restored, save-completed and not-seeded; it is not a CI gate.
+Normal CI always builds/tests even on a cache hit.
+
+The Linux key uses a stable distro/machine/libc ABI identity rather than
+the hosted VM's kernel release (which differs across cloud providers even for
+the same image). It still includes the exact runner image and toolchain,
+SDK checksum, configuration, manifest/runtime gitlink, and compilation
+recipe. ccache also checks compiler contents and individual compilation
+inputs. macOS retains its exact platform and Xcode/SDK identity.
+The v2 key is intentionally new, so its first cache fill is cold.
+Each lane logs its fingerprint and actual hits/misses. No cross-host or
+cross-configuration restore keys are used.
+
+Owner PRs from this repository can save in their isolated PR merge ref for a
+repeat-run benchmark, without writing a shared base cache. Forks and ordinary
+manual validation restore only. Only push/manual events on main or a
+release base can run the cache-only mode; it never checks out PR code from
+a privileged base-ref event. No Swift build directory, credentials or public
+release artifacts are cached. Cache warming's four lane outcomes are reported
+in the same fixed order as CI.
 
 ### Test matrix
 

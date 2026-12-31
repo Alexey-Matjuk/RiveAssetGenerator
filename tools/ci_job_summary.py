@@ -48,6 +48,7 @@ STAGES = {
     "cache-size": ("Check compiler cache size limits", "build configuration"),
     "save-debug": ("Save debug compiler cache", "optional infrastructure"),
     "save-release": ("Save release compiler cache", "optional infrastructure"),
+    "cache-warm-result": ("Report shared cache outcome", "cache reporting"),
 }
 
 HOSTS = {
@@ -71,12 +72,12 @@ def output(steps, name, key):
     return values.get(key) if isinstance(values, dict) else None
 
 
-def render(host, status, steps, run_url=None, attempt="1", lane=None):
+def render(host, status, steps, run_url=None, attempt="1", lane=None, warm_only=False):
     if host not in HOSTS:
         raise ValueError("Unknown CI job")
     if lane not in {None, "debug", "release"} or (host == "classification" and lane is not None):
         raise ValueError("Unknown CI lane")
-    title = HOSTS[host] + (f" · {lane}" if lane else "")
+    title = HOSTS[host] + (f" · {lane}" if lane else "") + (" · cache warming only" if warm_only else "")
     if status not in {"success", "failure", "cancelled", "skipped"}:
         status = "unknown"
     if not isinstance(steps, dict):
@@ -125,7 +126,8 @@ def render(host, status, steps, run_url=None, attempt="1", lane=None):
     elif status == "cancelled":
         lines += ["Validation was interrupted or superseded; not a passing result.", ""]
     elif status == "success":
-        lines += ["Selected checks completed successfully.", ""]
+        lines += ["Cache-only workflow completed; this is not the required CI gate." if warm_only
+                  else "Selected checks completed successfully.", ""]
     elif status in {"unknown", "skipped"}:
         lines += ["No completed validation is claimed.", ""]
     def artifact_reference(step_id, filename):
@@ -156,6 +158,7 @@ def main():
     parser.add_argument("--host", required=True, choices=HOSTS)
     parser.add_argument("--status", required=True)
     parser.add_argument("--lane", choices=("debug", "release"))
+    parser.add_argument("--warm-only", choices=("true", "false"), default="false")
     args = parser.parse_args()
     try:
         steps = json.loads(os.environ.get("CI_STEP_OUTCOMES", "{}"))
@@ -167,7 +170,7 @@ def main():
     attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
     if not attempt.isdecimal():
         attempt = "unknown"
-    summary = render(args.host, args.status, steps, url, attempt, args.lane)
+    summary = render(args.host, args.status, steps, url, attempt, args.lane, args.warm_only == "true")
     print(summary)
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(path).open("a", encoding="utf-8") as out:
