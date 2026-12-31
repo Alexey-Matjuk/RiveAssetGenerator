@@ -299,17 +299,33 @@ struct MetadataTests {
 
     @Test func configurationAllowsAliasesOnlyOrEmptyJSON() throws {
         let decoder = JSONDecoder()
+        try expectEmptyConfiguration(decoder)
+        try expectAliasesOnlyConfiguration(decoder)
+        try expectStrictConfigurationRoundTrip(decoder)
+    }
+
+    private func expectEmptyConfiguration(_ decoder: JSONDecoder) throws {
         let empty = try decoder.decode(RiveCatalogConfiguration.self, from: Data("{}".utf8))
-        #expect(empty == .init())
+        let expected = RiveCatalogConfiguration()
+        #expect(empty == expected)
         #expect(empty.configurationWarnings.isEmpty)
+    }
+
+    private func expectAliasesOnlyConfiguration(_ decoder: JSONDecoder) throws {
         let aliases = try decoder.decode(RiveCatalogConfiguration.self, from: Data(#"{"aliases":{"panel":"welcome"}}"#.utf8))
-        #expect(aliases == .init(aliases: ["panel": "welcome"]))
+        let expected = RiveCatalogConfiguration(aliases: ["panel": "welcome"])
+        #expect(aliases == expected)
+    }
+
+    private func expectStrictConfigurationRoundTrip(_ decoder: JSONDecoder) throws {
         let strict = try decoder.decode(RiveCatalogConfiguration.self,
             from: Data(#"{"configurationWarningsAsErrors":true,"aliases":{"panel":"welcome"}}"#.utf8))
-        #expect(strict == .init(aliases: ["panel": "welcome"], configurationWarningsAsErrors: true))
+        let expected = RiveCatalogConfiguration(aliases: ["panel": "welcome"], configurationWarningsAsErrors: true)
+        #expect(strict == expected)
         #expect(strict.configurationWarnings.isEmpty)
         let encoded = try JSONEncoder().encode(strict)
-        #expect(try decoder.decode(RiveCatalogConfiguration.self, from: encoded) == strict)
+        let decoded = try decoder.decode(RiveCatalogConfiguration.self, from: encoded)
+        #expect(decoded == strict)
     }
 
     @Test func metadataIsAlwaysIncludedWithOrWithoutConfiguration() throws {

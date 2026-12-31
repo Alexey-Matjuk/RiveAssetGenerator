@@ -109,3 +109,13 @@ class JobSummaryTests(unittest.TestCase):
                           "unknown-SENSITIVE-DATA": item("failure")})
         self.assertIn("Check Markdown and offline CI tests", summary)
         self.assertNotIn("SENSITIVE-DATA", summary)
+
+    def test_failed_stage_order_is_deterministic_and_lane_is_named(self):
+        steps = {"ios-ui": item("failure"), "checkout": item("failure"),
+                 "native-debug": item("failure"), "ccache-install": item("failure", "success")}
+        first = render("macos-aarch64", "failure", steps, lane="debug")
+        second = render("macos-aarch64", "failure", dict(reversed(list(steps.items()))), lane="debug")
+        self.assertEqual(first, second)
+        self.assertIn("Apple · macOS arm64 · debug: FAILED", first)
+        self.assertLess(first.index("Checkout repository"), first.index("Run native Swift tests"))
+        self.assertLess(first.index("Run native Swift tests"), first.index("Test iOS example UI"))

@@ -51,13 +51,30 @@ Every CI run checks tracked relative Markdown links (not external links),
 Python tests for the CI/release tools, and the classifier.
 The tests execute the actual workflow scope shell and gate using real temporary
 Git histories for Fast, Apple, Android, shared and manual changes. Fast also
-checks diff whitespace. The final required `CI` job validates the exact
-selected host matrix and requires the aggregate native result to succeed
-when any host is selected, or to be explicitly skipped for Fast. Cancellation,
-failure, incomplete results and unexpected skips never pass.
+checks diff whitespace.
+
+Each selected host runs two independent validation jobs in parallel, using the
+same [reusable native workflow](../.github/workflows/native-validation.yml).
+The debug lane builds and tests the generator, verifies SwiftPM consumers and,
+on macOS, runs Apple SDK integration and iOS UI tests from the locally built
+test bundle. The release lane independently builds and exercises the release
+host executable, then runs its Kotlin/Gradle consumer checks (including Android
+packaging and UI on Linux). No binary, simulator state or local Maven repository
+is shared between the runners. Within each lane, dependent steps run in order
+and consume the artifacts built there. Only full/manual validation runs the
+macOS Gradle consumer; Apple-only validation still checks the release executable.
+
+The final required `CI` job waits for all four named results. It validates the
+exact selected host plan and requires every selected debug/release job to pass
+and every unselected job to be explicitly skipped. Cancellation, failure,
+incomplete results and unexpected skips never pass. The final Markdown table
+and log lines always list these four lanes in the same order (Apple debug,
+Apple release, Linux debug, Linux release), regardless of which job finished
+first; each lane's stage report also follows a fixed order. The platform jobs
+have independent log streams; GitHub may display live jobs as they finish.
 
 Each selected runner writes a concise GitHub Actions Job Summary identifying
-the platform and failed stage, distinguishing verified toolchain transfer
+the platform, lane and failed stage, distinguishing verified toolchain transfer
 interruptions from validation stages and unclassified causes. A recovered
 Swift transfer retry is a warning, not a failed test converted to success.
 If the runner can finish its reporting step, UI failures include instructions
@@ -163,7 +180,8 @@ C++/Swift executable twice (including the static Linux SDK) and verifies
 real cache misses/hits; it is not a unit test.
 The Android UI check discovers the hosted runner's SDK tools (even if they
 are not on PATH), provisions missing official tools and an API 36 image, and
-verifies KVM before expensive native compilation. It later boots a disposable
+verifies KVM before expensive release-mode native compilation on the Android
+lane. It later boots a disposable
 API 36 x86_64 AOSP emulator on that same runner using Google's supported
 [`swangle` graphics mode](https://developer.android.com/studio/run/emulator-acceleration)
 (SwiftShader with ANGLE), installs the example and its instrumentation test APK,
