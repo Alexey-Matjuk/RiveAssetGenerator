@@ -40,3 +40,31 @@ Complete metadata is generated automatically; no configuration file is required.
 SHA-256: `9328c5e94bb640f883220e79fc36f1d6d00defb84b37788a1be49f3eef21fc35`.
 
 The sample supplies explicit initial values to both views. During emulator testing with Rive Android 11.17.2, the unmodified native SDK also left this asset's authored zero-valued default invisible until a pointer event; this is not a generator-specific binding failure. The example uses two independent Compose states rather than relying on that initial native draw.
+
+## Android UI tests
+
+The actual example's UI test exercises the native Compose slider, rendered Rive pixels,
+the authored star hit targets, and two independent instances. The extra debug-only
+fixtures verify authored natural size under parent constraints and non-replaying
+typed Trigger listeners using the official station sample. Its original
+`font_db_station_sign.riv` is from the [same MIT-licensed Rive Android revision](https://github.com/rive-app/rive-android/blob/aa2ba2051899ceb03ec25b7d27341913fe7eab28/app/src/main/res/raw/font_db_station_sign.riv)
+(SHA-256 `10f68ae3c1337681800bbdcaaa98e1f61902a011657d33722c77d2e1aa68900b`).
+The existing packaged Rive MIT notice also covers this fixture. The station asset
+and fixture Activity are excluded from ordinary builds.
+
+Run on an already configured Android device or emulator, with the version-matched
+CLI built as described above:
+
+```sh
+RIVE_CATALOG_EXECUTABLE="$PWD/.build/release/rive-catalog" \
+  gradle -p Examples/Android -PriveExampleUseSource=true \
+  -PriveExampleUiTests=true :app:connectedDebugAndroidTest
+```
+
+CI provisions a fresh accelerated Linux x86_64 API 36 emulator using the
+supported `swangle` graphics backend (SwiftShader with ANGLE), uses the
+actual local-test Maven publication, and requires all three instrumentation test
+cases to execute and pass. On failure it preserves per-test screenshots,
+sampled pixel diagnostics, Android logs, emulator logs and test results. These tests verify static natural size and explicit constraints;
+they do not exercise the known native SDK/emulator graphics issue when resizing an
+already-settled scene.

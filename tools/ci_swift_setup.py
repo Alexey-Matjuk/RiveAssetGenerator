@@ -109,6 +109,9 @@ def run_attempt(path, version, attempt):
         print("::warning title=Swift toolchain download interrupted::Retrying the pinned Swift download once; signature verification remains enabled.")
         action_output("retry", "true")
         return 0
+    if attempt == 2 and retryable_download("".join(lines), version):
+        # A verified second interruption is still a failed required step.
+        action_output("transfer_interruption", "true")
     print("::error title=Swift toolchain setup failed::No further retry; inspect setup-swift output.")
     return status if status > 0 else 1
 

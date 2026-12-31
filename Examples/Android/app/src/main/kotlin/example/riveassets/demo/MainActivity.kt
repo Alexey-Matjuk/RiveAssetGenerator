@@ -26,6 +26,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import app.rive.core.CommandQueue
 import app.rive.rememberRiveWorker
@@ -50,6 +54,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun RatingExample(worker: CommandQueue) {
     // This is the source of truth for our Compose controls.
@@ -71,6 +76,7 @@ private fun RatingExample(worker: CommandQueue) {
                 .fillMaxSize()
                 .padding(insets)
                 .verticalScroll(rememberScrollState())
+                .semantics { testTagsAsResourceId = true }
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -84,7 +90,7 @@ private fun RatingExample(worker: CommandQueue) {
                 RiveAssetView(
                     configuration,
                     worker,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(canvasAspectRatio),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(canvasAspectRatio).testTag("rating-animation"),
                     loading = { Text("Loading animation…", Modifier.padding(16.dp)) },
                     error = { Text("Could not load animation: ${it.message}", Modifier.padding(16.dp)) },
                 )
@@ -99,7 +105,7 @@ private fun RatingExample(worker: CommandQueue) {
                 onValueChange = { rating.floatValue = it.roundToInt().toFloat() },
                 valueRange = 0f..5f,
                 steps = 4,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().testTag("rating-slider")
             )
             Button(onClick = { rating.floatValue = 3f }) { Text("Reset to 3") }
 
@@ -115,7 +121,7 @@ private fun RatingExample(worker: CommandQueue) {
                         scene.viewModel(RatingAnimationViewModels::ratingAnimation)
                             .bind(RatingAnimationProperties::numberStar, to = independentRating),
                         worker,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(canvasAspectRatio)
+                        modifier = Modifier.fillMaxWidth().aspectRatio(canvasAspectRatio).testTag("independent-animation")
                     )
                 }
             }

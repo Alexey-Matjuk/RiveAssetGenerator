@@ -115,19 +115,25 @@ final class BindingExampleUITests: XCTestCase {
     private func dragSliderFromOneToMaximum(
         _ slider: XCUIElement, label: XCUIElement, app: XCUIApplication
     ) {
-        // The known current rating is 1 of 5. Drag its thumb along the
-        // actual visible track; the accessibility adjust gesture can stop
-        // partway through a stepped SwiftUI Slider on a hosted simulator.
-        let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.5))
-        let maximum = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5))
-        thumb.press(forDuration: 0.15, thenDragTo: maximum)
-        guard waitForRating(5, label: label, timeout: 20) else {
-            let attachment = XCTAttachment(screenshot: app.screenshot())
-            attachment.name = "Slider drag did not reach five"
-            attachment.lifetime = .keepAlways
-            add(attachment)
-            XCTFail("Expected rating 5 after dragging the native slider, got \(label.label); slider: \(String(describing: slider.value))")
-            return
+        // Exercise every native slider step independently. A single fast
+        // synthesized drag may lose intermediate touch events on a busy
+        // simulator. Each step must reach its exact value, without retrying.
+        func position(_ rating: Int) -> CGVector {
+            CGVector(dx: 0.03 + 0.95 * CGFloat(rating) / 5, dy: 0.5)
+        }
+        for rating in 2...5 {
+            let thumb = slider.coordinate(withNormalizedOffset: position(rating - 1))
+            let next = slider.coordinate(withNormalizedOffset: position(rating))
+            thumb.press(forDuration: 0.15, thenDragTo: next,
+                        withVelocity: .slow, thenHoldForDuration: 0.5)
+            guard waitForRating(rating, label: label, timeout: 20) else {
+                let attachment = XCTAttachment(screenshot: app.screenshot())
+                attachment.name = "Slider did not reach \(rating)"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                XCTFail("Expected rating \(rating) after dragging the native slider, got \(label.label); slider: \(String(describing: slider.value))")
+                return
+            }
         }
     }
 
@@ -158,25 +164,39 @@ final class BindingExampleUITests: XCTestCase {
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
-    /// Poll for consecutive matching graphic snapshots rather than taking a
-    /// screenshot during the one-shot rating transition.
+    /// Require consecutive matching graphic snapshots, not just a changed
+    /// intermediate frame. Screenshot RPCs can take tens of seconds on a
+    /// hosted simulator, so allow the minimum comparisons even on slow hosts.
     @MainActor
     private func settledImage(of element: XCUIElement) -> Data {
-        let deadline = Date().addingTimeInterval(10)
-        var previous = element.screenshot().pngRepresentation
+        var previous = element.screenshot()
+        var previousData = previous.pngRepresentation
+        let deadline = Date().addingTimeInterval(90)
         var stableObservations = 0
-        while Date() < deadline {
+        var comparisons = 0
+
+        // At least four genuine captures (the initial image and three
+        // comparisons) are necessary. Cap extra comparisons and elapsed time.
+        while comparisons < 12 {
+            if comparisons >= 3 && Date() >= deadline { break }
             Thread.sleep(forTimeInterval: 0.25)
-            let current = element.screenshot().pngRepresentation
-            if current == previous {
+            let current = element.screenshot()
+            let currentData = current.pngRepresentation
+            comparisons += 1
+            if currentData == previousData {
                 stableObservations += 1
-                if stableObservations >= 3 { return current }
+                if stableObservations >= 3 { return currentData }
             } else {
                 stableObservations = 0
-                previous = current
             }
+            previous = current
+            previousData = currentData
         }
-        XCTFail("The rating graphic did not settle")
-        return previous
+        let attachment = XCTAttachment(screenshot: previous)
+        attachment.name = "Rating graphic did not settle"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        XCTFail("The rating graphic did not settle after \(comparisons + 1) screenshots")
+        return previousData
     }
 }

@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Choose fast CI for documentation and release administration, otherwise full CI."""
+"""Select Fast, Apple, Android, or both platform checks from a safe Git diff."""
 import argparse
+import json
 from pathlib import PurePosixPath
 import re
 import subprocess
 
 DOCS = "docs"
 AUTOMATION = "automation"
+APPLE = "apple"
+ANDROID = "android"
 FULL = "full"
 
-# Exact paths only. Native build recipes, generator inputs, dependencies,
-# packaging/consumer tests and unknown files always require full validation.
+# This small allowlist remains Fast. Code outside the explicitly owned
+# platform trees below is shared or unknown and requires both platforms.
 AUTOMATION_PATHS = frozenset({
     ".github/workflows/build-and-publish-release.yml",
     ".github/workflows/check-maven-signing-key.yml",
@@ -26,6 +29,64 @@ AUTOMATION_PATHS = frozenset({
     "Tests/CI/test_publish_maven.py",
     "Tests/CI/test_publish_release.py",
 })
+# Only directories with an unambiguous owner are eligible for routing.
+# The Swift CLI, metadata reader, C++ runtime, Swift Core/plugin (also tested
+# on Linux), Package.swift, and shared fixtures/build tooling are not here.
+APPLE_PREFIXES = (
+    "Sources/RiveAssetRuntime/",
+    "Examples/iOS/BindingExampleAssets/",
+    "Examples/iOS/RiveBindingExample/",
+    "Examples/iOS/RiveBindingExampleUITests/",
+    "Examples/iOS/RiveBindingExample.xcodeproj/",
+)
+APPLE_PATHS = frozenset({
+    "Examples/iOS/.gitignore",
+    "Tests/Smoke/apple-binding-channel.swift",
+    "Tests/Smoke/apple-bindings.sh",
+    "Tests/Smoke/apple-platforms.sh",
+    "Tests/Smoke/apple-trigger-native.swift",
+    "Tests/Smoke/ios-example.sh",
+})
+ANDROID_PREFIXES = (
+    "android-libraries/",
+    "gradle-plugin/",
+    "Examples/Android/app/",
+)
+ANDROID_PATHS = frozenset({
+    "Examples/Android/.gitignore",
+    "Examples/Android/gradle.properties",
+    "Examples/Android/settings.gradle.kts",
+})
+# Both Apple and Android host/resource smoke tests consume this generator.
+SHARED_PATHS = frozenset({"gradle-plugin/smoke/fixture.py"})
+
+APPLE_HOST = {"runner": "macos-26", "host": "macos-aarch64"}
+INTEL_HOST = {"runner": "macos-26-intel", "host": "macos-x86_64"}
+ANDROID_HOST = {"runner": "ubuntu-24.04", "host": "linux-x86_64"}
+
+
+def validation_matrix(scope, event):
+    if event not in {"pull_request", "push"}:
+        return {"include": [APPLE_HOST, INTEL_HOST, ANDROID_HOST]}
+    if scope in {DOCS, AUTOMATION}:
+        return {"include": []}
+    if scope == APPLE:
+        return {"include": [APPLE_HOST]}
+    if scope == ANDROID:
+        return {"include": [ANDROID_HOST]}
+    return {"include": [APPLE_HOST, ANDROID_HOST]}
+
+
+def platform_path(name):
+    if name in SHARED_PATHS:
+        return FULL
+    if name in APPLE_PATHS or name.startswith(APPLE_PREFIXES):
+        return APPLE
+    if name in ANDROID_PATHS or name.startswith(ANDROID_PREFIXES):
+        return ANDROID
+    return FULL
+
+
 SHA = re.compile(r"[0-9a-f]{40}")
 RAW = re.compile(rb":([0-7]{6}) ([0-7]{6}) [0-9a-f]{40} [0-9a-f]{40} ([AMD])")
 MODES = {b"A": (b"000000", b"100644"),
@@ -49,7 +110,7 @@ def scope_for_raw_diff(diff):
     fields = diff.split(b"\0")
     if fields[-1:] != [b""] or len(fields) < 3 or len(fields) % 2 != 1:
         return FULL
-    scope = DOCS
+    scopes = set()
     try:
         for header, path in zip(fields[::2], fields[1::2]):
             match = RAW.fullmatch(header)
@@ -57,18 +118,38 @@ def scope_for_raw_diff(diff):
                 return FULL
             old, new, status = match.groups()
             name = path.decode("utf-8")
+            # Reject malformed/non-canonical names (Git itself cannot produce
+            # these) instead of granting a narrower scope.
+            path_parts = name.split("/")
+            if any(part in {"", ".", ".."} for part in path_parts):
+                return FULL
             if name in AUTOMATION_PATHS:
                 # Existing release helpers can be executable regular files.
                 # Mode changes, symlinks and gitlinks still fail closed.
                 if ((old, new) != MODES[status] and
                     not (name.startswith("tools/") and (old, new) == SCRIPT_MODES[status])):
                     return FULL
-                scope = AUTOMATION
-            elif (old, new) != MODES[status] or not doc_path(name):
-                return FULL
+                scopes.add(AUTOMATION)
+            elif doc_path(name):
+                if (old, new) != MODES[status]:
+                    return FULL
+                scopes.add(DOCS)
+            else:
+                # Normal executable scripts may stay executable; a type/mode
+                # change, symlink, gitlink, or unknown path is shared/full.
+                if (old, new) not in {MODES[status], SCRIPT_MODES[status]}:
+                    return FULL
+                scope = platform_path(name)
+                if scope == FULL:
+                    return FULL
+                scopes.add(scope)
     except UnicodeError:
         return FULL
-    return scope
+    scopes.discard(DOCS)
+    if not scopes:
+        return DOCS
+    # Mixed Apple/Android or release administration + code requires both.
+    return scopes.pop() if len(scopes) == 1 else FULL
 
 
 def git(repo, *args):
@@ -106,8 +187,12 @@ def main():
     parser.add_argument("--event", required=True)
     parser.add_argument("--base", default="")
     parser.add_argument("--head", default="")
+    parser.add_argument("--matrix", choices=(DOCS, AUTOMATION, APPLE, ANDROID, FULL))
     args = parser.parse_args()
-    print(change_scope(args.repo, args.event, args.base, args.head))
+    if args.matrix is not None:
+        print(json.dumps(validation_matrix(args.matrix, args.event), separators=(",", ":")))
+    else:
+        print(change_scope(args.repo, args.event, args.base, args.head))
 
 
 if __name__ == "__main__":

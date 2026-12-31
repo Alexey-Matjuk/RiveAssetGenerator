@@ -1,12 +1,14 @@
 import importlib.util
 import io
 import os
+import sys
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
 
 
 def load(name):
@@ -30,20 +32,43 @@ RESET = (
 class CIGateTests(unittest.TestCase):
     def test_required_success_cases_only(self):
         results = ["success", "failure", "cancelled", "skipped", ""]
-        scopes = ["docs", "automation", "full", "", "unknown"]
+        scopes = ["docs", "automation", "apple", "android", "full", "", "unknown"]
         approved = {("success", "docs", "skipped"), ("success", "automation", "skipped"),
-                    ("success", "full", "success")}
+                    ("success", "full", "success"), ("success", "apple", "success"),
+                    ("success", "android", "success")}
         for classify in results:
             for scope in scopes:
                 for native in results:
                     with self.subTest(classify=classify, scope=scope, native=native):
-                        self.assertEqual(gate.evaluate(classify, scope, native)[0],
+                        self.assertEqual(gate.evaluate(classify, scope, native, gate.required_matrix(scope, "pull_request"))[0],
                                          (classify, scope, native) in approved)
 
     def test_cancelled_is_not_a_test_failure_or_success(self):
-        self.assertEqual(gate.evaluate("success", "full", "cancelled")[:2], (False, "cancelled"))
-        self.assertEqual(gate.evaluate("success", "full", "failure")[:2], (False, "failed"))
-        self.assertEqual(gate.evaluate("success", "full", "skipped")[:2], (False, "incomplete"))
+        matrix = gate.required_matrix("full", "pull_request")
+        self.assertEqual(gate.evaluate("success", "full", "cancelled", matrix)[:2], (False, "cancelled"))
+        self.assertEqual(gate.evaluate("success", "full", "failure", matrix)[:2], (False, "failed"))
+        self.assertEqual(gate.evaluate("success", "full", "skipped", matrix)[:2], (False, "incomplete"))
+
+    def test_matrix_must_match_exact_required_hosts(self):
+        from ci_change_scope import validation_matrix
+        for event in ("pull_request", "push", "workflow_dispatch"):
+            for scope in ("docs", "automation", "apple", "android", "full"):
+                with self.subTest(event=event, scope=scope):
+                    self.assertEqual(gate.required_matrix(scope, event), validation_matrix(scope, event))
+        for scope in ["docs", "automation", "apple", "android", "full"]:
+            expected = gate.required_matrix(scope, "pull_request")
+            result = "skipped" if scope in {"docs", "automation"} else "success"
+            for candidate in [None, {}, {"include": [{"runner":"unknown", "host":"unknown"}]},
+                              gate.required_matrix("android" if scope == "apple" else "apple", "pull_request")]:
+                with self.subTest(scope=scope, candidate=candidate):
+                    if candidate != expected:
+                        self.assertEqual(gate.evaluate("success", scope, result, candidate)[:2],
+                                         (False, "incomplete"))
+        manual = gate.required_matrix("full", "workflow_dispatch")
+        self.assertTrue(gate.evaluate("success", "full", "success", manual, "workflow_dispatch")[0])
+        self.assertFalse(gate.evaluate("success", "apple", "success", manual, "workflow_dispatch")[0])
+        self.assertFalse(gate.evaluate("success", "full", "success",
+                                       gate.required_matrix("full", "push"), "workflow_dispatch")[0])
 
 
 class SwiftDownloadRetryTests(unittest.TestCase):
@@ -91,7 +116,7 @@ class SwiftDownloadRetryTests(unittest.TestCase):
                 output.reset_mock()
                 process.stdout = io.StringIO(RESET)
                 self.assertEqual(setup.run_attempt(action, VERSION, 2), 1)
-                output.assert_not_called()
+                output.assert_called_once_with("transfer_interruption", "true")
 
     def test_signature_error_never_retry_and_checksum_mismatch_never_runs_node(self):
         with tempfile.TemporaryDirectory() as directory:
