@@ -351,7 +351,10 @@ done
 cat > Package/Package.swift <<'SWIFT'
 // swift-tools-version: 6.2
 import PackageDescription
-let package = Package(name: "AppleBindingProbe", platforms: [.macOS("13.1")], targets: [
+// This disposable behavior-test package uses Observation (macOS 14+).
+// The library's actual macOS 13.1 API floor is independently typechecked
+// by apple-platforms.sh and exercised by the release binary consumer.
+let package = Package(name: "AppleBindingProbe", platforms: [.macOS(.v14)], targets: [
     .binaryTarget(name: "RiveRuntime", path: "RiveRuntime.xcframework"),
     .target(name: "RiveAssetCore"),
     .target(name: "RiveAssetRuntime", dependencies: ["RiveAssetCore", "RiveRuntime"]),

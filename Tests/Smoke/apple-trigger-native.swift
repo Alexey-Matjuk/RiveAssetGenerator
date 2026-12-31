@@ -3,7 +3,6 @@ import Testing
 @testable import RiveAssetRuntime
 import RiveRuntime
 
-@available(macOS 14, *)
 @MainActor
 @Suite(.serialized)
 struct NativeTriggerTests {

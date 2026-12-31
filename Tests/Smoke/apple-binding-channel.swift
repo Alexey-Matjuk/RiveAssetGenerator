@@ -20,7 +20,6 @@ private final class Storage {
     }
 }
 
-@available(macOS 14, *)
 @Observable
 private final class ObservableStorage {
     var value: Float = 0.5
@@ -101,7 +100,6 @@ private struct LayoutFixture: RiveAssetFileSelection {
     }
 }
 
-@available(macOS 14, *)
 @MainActor
 @Suite(.serialized)
 struct BindingChannelTests {
