@@ -20,7 +20,7 @@ final class KotlinPaths {
         "androidrivepath", "androidrivesource", "androidresourceids", "androidsource"
     );
     private static final Set<String> BINDING_RESERVED = Set.of(
-        "bindingschemas", "rivebindablepath", "rivemodel", "rivepreset", "rivebindingkey", "viewmodels", "riveconfiguration"
+        "bindingschemas", "rivebindablepath", "rivemodel", "rivepreset", "rivebindingkey", "rivetriggerkey", "rivetriggerbinding", "viewmodels", "riveconfiguration"
     );
 
     static String render(List<?> assets, Map<String, AndroidSources.Source> androidSources,

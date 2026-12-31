@@ -18,8 +18,10 @@ final class AndroidBindingCatalog {
             class RiveModel<P, I> internal constructor(
                 val metadata: RiveViewModel,
                 internal val properties: P,
-                internal val instances: I
+                internal val instances: I,
+                triggerKeys: (P) -> List<RiveTriggerKey>
             ) {
+                internal val triggerKeys = triggerKeys(properties)
                 internal val name: String get() = metadata.name
                 internal val hasDefault: Boolean get() = metadata.instances.any { it.isDefault }
             }
@@ -64,7 +66,9 @@ final class AndroidBindingCatalog {
                 internal val path: AndroidRivePath,
                 internal val source: ViewModelInstanceSource,
                 private val properties: P,
-                internal val bindings: List<RiveBinding<*>> = emptyList()
+                internal val triggerKeys: List<RiveTriggerKey>,
+                internal val bindings: List<RiveBinding<*>> = emptyList(),
+                internal val triggers: List<RiveTriggerBinding> = emptyList()
             ) {
                 fun <T : Any> bind(
                     property: KProperty1<P, RiveBindingKey<T>>,
@@ -73,7 +77,19 @@ final class AndroidBindingCatalog {
                 ): RiveConfiguration<P> {
                     val key = property.get(properties)
                     require(bindings.none { it.property.path == key.path }) { "Already bound: ${key.path}" }
-                    return RiveConfiguration(path, source, properties, bindings + RiveBinding(key, to, initialSource))
+                    return RiveConfiguration(path, source, properties, triggerKeys, bindings + RiveBinding(key, to, initialSource), triggers)
+                }
+
+                /** Observe a native trigger firing. The latest callback for a path replaces the earlier one. */
+                fun onTrigger(
+                    property: KProperty1<P, RiveTriggerKey>,
+                    action: () -> Unit
+                ): RiveConfiguration<P> {
+                    val key = property.get(properties)
+                    val listener = RiveTriggerBinding(key, action)
+                    val updated = if (triggers.none { it.property.path == key.path }) triggers + listener
+                        else triggers.map { if (it.property.path == key.path) listener else it }
+                    return RiveConfiguration(path, source, properties, triggerKeys, bindings, updated)
                 }
             }
 
@@ -89,7 +105,7 @@ final class AndroidBindingCatalog {
                     selected.hasDefault -> source.defaultInstance()
                     else -> source.blankInstance()
                 }
-                return RiveConfiguration(this, instanceSource, selected.properties)
+                return RiveConfiguration(this, instanceSource, selected.properties, selected.triggerKeys)
             }
 
             /** One serialized stream merger per property. A native notification is an invalidation,
@@ -177,11 +193,24 @@ final class AndroidBindingCatalog {
                             // identity, but slider values and destinations never do.
                             key(binding.property.path, binding.initialSource) { binding.connect(instance, worker) }
                         }
-                        val failure = statuses.filterIsInstance<Result.Error>().firstOrNull()
+                        // Observe every finite authored trigger in the selected schema before
+                        // playback. Native unsubscribe/re-subscribe can replay a fired flag.
+                        val triggerStatuses = configuration.triggerKeys.map { property ->
+                            val action = configuration.triggers.firstOrNull { it.property.path == property.path }?.action
+                            key("trigger", property.path) { connectRiveTrigger(instance, property, action) }
+                        }
+                        var hasPresented by remember(instance) { mutableStateOf(false) }
+                        val failure = (statuses + triggerStatuses).filterIsInstance<Result.Error>().firstOrNull()
                         when {
                             failure != null -> error(failure.throwable)
                             statuses.any { it is Result.Loading } -> loading()
-                            else -> RenderNativeRive(file, presentation, board, machine, instance)
+                            // Wait for initial event listeners, but never replace a live
+                            // renderer just to change its trigger subscriptions.
+                            !hasPresented && triggerStatuses.any { it is Result.Loading } -> loading()
+                            else -> {
+                                if (!hasPresented) SideEffect { hasPresented = true }
+                                RenderNativeRive(file, presentation, board, machine, instance)
+                            }
                         }
                     }
                 }

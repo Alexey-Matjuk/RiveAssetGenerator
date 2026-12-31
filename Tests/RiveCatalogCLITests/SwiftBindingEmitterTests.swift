@@ -36,7 +36,7 @@ struct SwiftBindingEmitterTests {
                {"name":"Trigger", "type":"ViewModelPropertyTrigger"}
              ]},
             {"name":"Detail", "isGlobal":false, "instances":[],
-             "properties":[{"name":"Value", "type":"ViewModelPropertyNumber"}]},
+             "properties":[{"name":"Value", "type":"ViewModelPropertyNumber"}, {"name":"Child Fired", "type":"ViewModelPropertyTrigger"}]},
             {"name":"Theme", "isGlobal":true, "instances":[], "properties":[]},
             {"name":"Duplicate", "isGlobal":false, "instances":[], "properties":[]},
             {"name":"Duplicate", "isGlobal":false, "instances":[], "properties":[]}
@@ -74,6 +74,8 @@ struct SwiftBindingEmitterTests {
         #expect(source.contains("public var `nested`: Model1Properties"))
         #expect(source.contains(".init(pathPrefix: path(\"Nested\") + \"/\")"))
         #expect(!source.contains("public var `trigger`: RivePropertyKey"))
+        #expect(source.contains("public var `trigger`: RiveTriggerKey { .trigger(path(\"Trigger\")) }"))
+        #expect(source.contains("public var `childFired`: RiveTriggerKey { .trigger(path(\"Child Fired\")) }"))
         #expect(!source.contains("public var `theme`: RiveModel"))
         #expect(source.contains("case `on` = \"On\""))
         #expect(source.contains("__riveResourceBundle: Bundle { Bundle.module }"))

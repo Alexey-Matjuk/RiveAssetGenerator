@@ -91,8 +91,8 @@ cat > RiveCatalog.json <<'JSON'
 JSON
 python3 "$here/fixture.py" custom-res/raw/opening_panel.riv
 python3 "$here/fixture.py" custom-assets/characters/asset_panel.riv
-python3 "$here/fixture.py" custom-res/raw/chest.riv --bindings
-python3 "$here/fixture.py" custom-assets/characters/chest_other.riv --bindings
+python3 "$here/fixture.py" custom-res/raw/chest.riv --trigger-bindings
+python3 "$here/fixture.py" custom-assets/characters/chest_other.riv --trigger-bindings
 python3 "$here/fixture.py" catalog-only/not_declared.riv
 python3 "$here/fixture.py" src/main/res/raw/old_default.riv
 python3 "$here/fixture.py" src/main/assets/old_assets.riv
@@ -144,6 +144,12 @@ import rive.generated.viewModel
     RiveAssetView(RiveAssets.Chest, worker = worker)
     RiveAssetView(RiveAssets.Chest.Panel.Main.viewModel(ChestViewModels::chest)
         .bind(ChestProperties::progress, to = progress))
+    RiveAssetView(RiveAssets.Chest.Panel.Main.viewModel(ChestViewModels::chest, instance = ChestInstances::closed)
+        .onTrigger(ChestProperties::completed) {}
+        .onTrigger(ChestProperties::childDismissed) {})
+    RiveAssetView(RiveAssets.Chest.Panel.Main.viewModel(ChestViewModels::chest)
+        .onTrigger(ChestProperties::completed) {}
+        .bind(ChestProperties::progress, to=progress))
     RiveAssetView(RiveAssets.Chest.Panel.Main.viewModel(ChestViewModels::chest,
         instance = ChestInstances::closed).bind(ChestProperties::progress, to = progress), worker)
     RiveAssetView(RiveAssets.Chest.Panel.viewModel(ChestViewModels::chest)
@@ -406,6 +412,92 @@ class PresentationTest {
     }
 }
 KTS
+cat > src/test/kotlin/TriggerListenerTest.kt <<'KTS'
+package sample
+
+import androidx.compose.runtime.mutableFloatStateOf
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import org.junit.Assert.*
+import org.junit.Test
+import rive.generated.RiveAssets
+import rive.generated.RiveAssets.Chest.BindingSchemas.ChestViewModels
+import rive.generated.RiveAssets.Chest.BindingSchemas.ChestInstances
+import rive.generated.RiveAssets.Chest.BindingSchemas.ChestProperties
+import rive.generated.collectRiveTriggerEvents
+import rive.generated.viewModel
+
+class TriggerListenerTest {
+    @Test fun triggerConfigurationsPreserveBindingsAndReplaceOnlyMatchingCallbacks() {
+        var count = 0
+        val original = RiveAssets.Chest.Panel.Main
+            .viewModel(ChestViewModels::chest, instance = ChestInstances::closed)
+            .onTrigger(ChestProperties::completed) { count++ }
+        assertTrue(original.bindings.isEmpty())
+        val unloaded = RiveAssets.Chest.Panel.Main.viewModel(ChestViewModels::chest)
+        assertTrue(unloaded.triggers.isEmpty())
+        assertEquals(setOf("Completed", "Child/Dismissed"), unloaded.triggerKeys.map { it.path }.toSet())
+        assertEquals(unloaded.triggerKeys, original.triggerKeys)
+        val combined = original
+            .bind(ChestProperties::progress, to=mutableFloatStateOf(0.5f))
+            .onTrigger(ChestProperties::childDismissed) { count += 2 }
+            .onTrigger(ChestProperties::completed) { count += 10 }
+        assertEquals(1, combined.bindings.size)
+        assertEquals(listOf("Completed", "Child/Dismissed"), combined.triggers.map { it.property.path })
+        combined.triggers.forEach { it.action() }
+        assertEquals(12, count)
+        assertEquals(1, original.triggers.size) // configuration is immutable
+        original.triggers.single().action()
+        assertEquals(13, count)
+    }
+
+    @Test fun repeatedUnitEventsHaveNoInitialEmissionAndUseLatestCallbackUntilCancelled() = runBlocking {
+        val events = MutableSharedFlow<Unit>()
+        var count = 0
+        var callback: (() -> Unit)? = null
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { collectRiveTriggerEvents(events) { callback } }
+        assertEquals(0, count)
+        // A previously unassigned handler's events are consumed without replay.
+        events.emit(Unit)
+        events.emit(Unit)
+        yield()
+        assertEquals(0, count)
+        callback = { count++ }
+        events.emit(Unit)
+        events.emit(Unit)
+        yield()
+        assertEquals(2, count)
+        callback = { count += 10 }
+        events.emit(Unit)
+        events.emit(Unit)
+        yield()
+        assertEquals(22, count)
+        callback = null
+        events.emit(Unit)
+        events.emit(Unit)
+        yield()
+        assertEquals(22, count)
+        callback = { count += 10 }
+        yield()
+        assertEquals(22, count)
+        job.cancelAndJoin()
+        events.emit(Unit)
+        yield()
+        assertEquals(22, count)
+        // A new subscription has no replayed events from the disposed one.
+        val reentry = launch(start = CoroutineStart.UNDISPATCHED) { collectRiveTriggerEvents(events) { callback } }
+        assertEquals(22, count)
+        events.emit(Unit)
+        yield()
+        assertEquals(32, count)
+        reentry.cancelAndJoin()
+    }
+}
+KTS
 run() { "${GRADLE:-gradle}" --configuration-cache --console=plain "$@"; }
 fail() {
     logfile="$1"; reason="$2"; shift 2
@@ -432,6 +524,9 @@ print("Shared worker lifecycle: 2/2 passed")
 presentation = ElementTree.parse(Path("build/test-results/testDebugUnitTest/TEST-sample.PresentationTest.xml")).getroot()
 assert presentation.get("tests") == "2" and presentation.get("failures") == "0" and presentation.get("errors") == "0" and presentation.get("skipped") == "0"
 print("Presentation and authored constraints: 2/2 passed")
+triggers = ElementTree.parse(Path("build/test-results/testDebugUnitTest/TEST-sample.TriggerListenerTest.xml")).getroot()
+assert triggers.get("tests") == "2" and triggers.get("failures") == "0" and triggers.get("errors") == "0" and triggers.get("skipped") == "0"
+print("Typed trigger listeners: 2/2 passed")
 PYTEST
 grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"
 grep -F 'AndroidRiveSource.Asset("characters/asset_panel.riv")' "$generated"
@@ -465,10 +560,13 @@ import sample.feature.R
     RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).bind(RiveAssets.ChestOther.BindingSchemas.ChestProperties::progress, androidx.compose.runtime.mutableFloatStateOf(0f)) // wrong-property
     RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest, instance = RiveAssets.ChestOther.BindingSchemas.ChestInstances::closed) // wrong-preset
     RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).bind(RiveAssets.Chest.BindingSchemas.ChestProperties::progress, androidx.compose.runtime.mutableStateOf(false)) // wrong-value-type
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).onTrigger(RiveAssets.Chest.BindingSchemas.ChestProperties::progress) {} // wrong-trigger-kind
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).onTrigger(RiveAssets.ChestOther.BindingSchemas.ChestProperties::completed) {} // wrong-trigger-owner
+    RiveAssets.Chest.Panel.Main.viewModel(RiveAssets.Chest.BindingSchemas.ChestViewModels::chest).bind(RiveAssets.Chest.BindingSchemas.ChestProperties::completed, androidx.compose.runtime.mutableStateOf(false)) // trigger-not-scalar
 }
 KTS
 fail invalid.log 'Invalid.kt:' "$@" compileDebugKotlin
-for marker in wrong-model wrong-property wrong-preset wrong-value-type; do
+for marker in wrong-model wrong-property wrong-preset wrong-value-type wrong-trigger-kind wrong-trigger-owner trigger-not-scalar; do
     line="$(grep -n "// $marker" src/main/kotlin/Invalid.kt | cut -d: -f1)"
     grep -F "Invalid.kt:$line:" invalid.log
 done
@@ -488,7 +586,7 @@ ln -s "$work/custom-res/raw/opening_panel.riv" src/debug/res/raw/opening_panel.r
 fail symlink.log 'Android Rive catalog cannot prove packaged resource ownership through a symbolic link' "$@" generateRiveCatalog
 rm src/debug/res/raw/opening_panel.riv
 # Removing bindable resources leaves ordinary playback paths unchanged.
-rm src/main/kotlin/BoundConsumer.kt src/main/kotlin/PresentationConsumer.kt src/test/kotlin/BindingSyncTest.kt src/test/kotlin/CatalogIdentityTest.kt src/test/kotlin/SharedWorkerPoolTest.kt src/test/kotlin/PresentationTest.kt custom-res/raw/chest.riv custom-assets/characters/chest_other.riv
+rm src/main/kotlin/BoundConsumer.kt src/main/kotlin/PresentationConsumer.kt src/test/kotlin/BindingSyncTest.kt src/test/kotlin/CatalogIdentityTest.kt src/test/kotlin/SharedWorkerPoolTest.kt src/test/kotlin/PresentationTest.kt src/test/kotlin/TriggerListenerTest.kt custom-res/raw/chest.riv custom-assets/characters/chest_other.riv
 echo '{"aliases":{"asset_panel":"assetAlias"}}' > RiveCatalog.json
 run "$@" compileDebugKotlin | tee render-only.log
 grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"

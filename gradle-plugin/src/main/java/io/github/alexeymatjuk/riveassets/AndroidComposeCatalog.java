@@ -16,6 +16,7 @@ final class AndroidComposeCatalog {
             import androidx.compose.runtime.Composable
             import androidx.compose.runtime.compositionLocalOf
             import androidx.compose.runtime.DisposableEffect
+            import androidx.compose.runtime.SideEffect
             import androidx.compose.runtime.LaunchedEffect
             import androidx.compose.runtime.MutableState
             import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,10 @@ final class AndroidComposeCatalog {
             import app.rive.rememberRiveFile
             import app.rive.rememberStateMachineResult
             import kotlinx.coroutines.CancellationException
+            import kotlinx.coroutines.CoroutineStart
+            import kotlinx.coroutines.coroutineScope
+            import kotlinx.coroutines.launch
+            import kotlinx.coroutines.yield
             import kotlinx.coroutines.Dispatchers
             import kotlinx.coroutines.currentCoroutineContext
             import kotlinx.coroutines.ensureActive
@@ -258,6 +263,6 @@ final class AndroidComposeCatalog {
                     }
                 }
             }
-            """ + AndroidBindingCatalog.render() + AndroidWorkerCatalog.render() + AndroidPresentationCatalog.render();
+            """ + AndroidBindingCatalog.render() + AndroidWorkerCatalog.render() + AndroidPresentationCatalog.render() + AndroidTriggerCatalog.render();
     }
 }

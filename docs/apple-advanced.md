@@ -76,3 +76,5 @@ Build the [standalone host CLI](catalog.md#cli), then generate Swift for explici
 ```
 
 For manual Swift generation, `--swift-bundle module` targets a SwiftPM resource bundle; `--swift-resource-root <directory>` provides a relative bundle path base (repeatable for copied directories). It does not scan that directory. The build plugin sets these automatically.
+
+- [Typed Trigger listeners](apple-triggers.md)
