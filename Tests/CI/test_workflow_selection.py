@@ -101,6 +101,17 @@ class WorkflowSelectionTests(unittest.TestCase):
         self.verify(self.select(["README.md"], "workflow_dispatch"), "full",
                     ["macos-aarch64", "linux-x86_64"], "workflow_dispatch")
 
+    def test_apple_ui_runner_requires_xcode_27(self):
+        selected = self.select(["Examples/iOS/RiveBindingExampleUITests/Test.swift"])
+        matrix = json.loads(selected["matrix"])
+        self.assertEqual(matrix["include"], [{"runner": "xcode-27", "host": "macos-aarch64"}])
+        matrix["include"][0]["runner"] = "macos-26"
+        result = subprocess.run(
+            ["python3", "tools/ci_gate.py", "--classify", "success", "--scope", "apple",
+             "--matrix", json.dumps(matrix), "--event", "pull_request", "--native", "success"],
+            cwd=self.repo, text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+
     def test_release_workflow_builds_only_supported_hosts(self):
         release = (ROOT / ".github/workflows/release-artifacts.yml").read_text()
         rows = re.findall(r"^          - runner: ([^\n]+)\n            host: ([^\n]+)$",

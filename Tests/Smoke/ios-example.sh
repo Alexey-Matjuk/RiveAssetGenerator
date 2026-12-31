@@ -133,5 +133,8 @@ PYTHON
     echo "Running iOS example UI tests from prebuilt test bundle."
     xcodebuild -xctestrun "$runs" -destination "platform=iOS Simulator,id=$device" \
         -resultBundlePath "$result" -parallel-testing-enabled NO test-without-building
+    xcrun xcresulttool get test-results tests --path "$result" > "$fixture/ui-test-results.json"
+    python3 "$repo/tools/check_swift_test_results.py" --xcresult "$fixture/ui-test-results.json" \
+        testSwiftUIBinding testSwiftUIObservationBinding testUIKitObservationBinding testImageLikeSizingWithoutMetal
     echo "iOS example UI cases: PASS"
 fi

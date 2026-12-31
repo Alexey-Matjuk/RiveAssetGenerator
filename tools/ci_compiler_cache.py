@@ -118,7 +118,7 @@ def probe(config, sdk, clang):
         (package / "Sources/Probe").mkdir()
         (source / "include/CProbe.h").write_text("#ifdef __cplusplus\nextern \"C\" {\n#endif\nint probe(void);\n#ifdef __cplusplus\n}\n#endif\n")
         (source / "probe.cpp").write_text('#include <array>\n#include <numeric>\nextern "C" int probe() { std::array<int,3> v{10,20,12}; return std::accumulate(v.begin(),v.end(),0); }\n')
-        (package / "Sources/Probe/main.swift").write_text('import CProbe\nprecondition(probe() == 42)\nprint("Object cache probe PASS")\n')
+        (package / "Sources/Probe/main.swift").write_text('import CProbe\nguard probe() == 42 else { fatalError("Object cache probe produced the wrong value") }\nprint("Object cache probe PASS")\n')
         (package / "Package.swift").write_text('''// swift-tools-version: 6.2
 import PackageDescription
 let package = Package(name: "CacheProbe", targets: [.target(name: "CProbe", publicHeadersPath: "include"), .executableTarget(name: "Probe", dependencies: ["CProbe"])], cxxLanguageStandard: .cxx17)

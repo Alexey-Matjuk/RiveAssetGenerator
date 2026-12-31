@@ -104,6 +104,20 @@ jobs:
         with:
           persist-credentials: false
           submodules: true
+      - name: Select and verify Xcode for Swift Testing UI validation
+        id: xcode-setup
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          developer="/Applications/Xcode_27.3.app/Contents/Developer"
+          test -d "$developer"
+          version="$(DEVELOPER_DIR="$developer" xcodebuild -version)"
+          printf '%s\n' "$version"
+          grep -Fxq 'Xcode 27.3' <<<"$version"
+          grep -Fxq 'Build version 27C47' <<<"$version"
+          echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$developer" xcrun simctl list runtimes
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         id: java-setup
         if: runner.os == 'Linux'
@@ -231,7 +245,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-ui-failure-${{ matrix.host }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/rive-ios-example/BindingExample.xcresult
+          path: |
+            ${{ runner.temp }}/rive-ios-example/BindingExample.xcresult
+            ${{ runner.temp }}/rive-ios-example/ui-test-results.json
           retention-days: 7
           if-no-files-found: warn
       - name: Verify source-backed SwiftPM plugin on full manual validation

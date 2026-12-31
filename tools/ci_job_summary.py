@@ -13,6 +13,7 @@ STAGES = {
     "scope": ("Select validation scope", "classification / configuration"),
     "docs-check": ("Check Markdown and offline CI tests", "validation / test"),
     "whitespace": ("Check diff whitespace", "validation"),
+    "xcode-setup": ("Select and verify Xcode 27.3 (Swift Testing UI)", "infrastructure / toolchain"),
     "swift-keys": ("Import pinned Swift signing keys", "toolchain setup (cause unclassified)"),
     "swift-setup": ("Set up pinned Swift toolchain", "toolchain setup (cause unclassified)"),
     "swift-retry": ("Retry Swift download", "toolchain setup (cause unclassified)"),
@@ -131,7 +132,7 @@ def render(host, status, steps, run_url=None, attempt="1"):
 
     if outcome(steps, "ios-ui") == "failure":
         result = artifact_reference("ios-artifact", f"ios-ui-failure-{host}-{attempt}")
-        lines += [f"iOS diagnostic: download {result}; open the XCTest result bundle "
+        lines += [f"iOS diagnostic: download {result}; open the Xcode result bundle "
                   "to see assertions and screenshots.", ""]
     if any(outcome(steps, name) == "failure" for name in ("android-sdk", "android-ui")):
         result = artifact_reference("android-artifact", f"android-ui-failure-{host}-{attempt}")

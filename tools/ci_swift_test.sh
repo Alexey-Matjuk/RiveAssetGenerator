@@ -15,8 +15,7 @@ done
 if [[ "$(uname -s)" == Linux && "$native" == true ]]; then
     test -n "$scratch"
     bin_path="$(swift build --build-system native --scratch-path "$scratch" --show-bin-path)"
-    # Pass the index-store flag only to Swift, not Clang/ccache. XCTest
-    # discovery sees the expected index store and both test frameworks run.
-    exec swift test "$@" -Xswiftc -index-store-path -Xswiftc "$bin_path/index/store"
+    # Pass the index-store flag only to Swift, not Clang/ccache.
+    exec swift test --disable-xctest "$@" -Xswiftc -index-store-path -Xswiftc "$bin_path/index/store"
 fi
-exec swift test "$@"
+exec swift test --disable-xctest "$@"

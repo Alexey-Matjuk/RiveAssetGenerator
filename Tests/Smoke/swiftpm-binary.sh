@@ -10,7 +10,7 @@ version="${2:-}"
 # For explicitly verifying a historical release with a higher floor, override it.
 consumer_macos="${RIVE_SWIFTPM_CONSUMER_MACOS_MIN:-13.1}"
 [[ "$consumer_macos" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "Invalid macOS deployment version"; exit 1; }
-mkdir -p "$fixture/Consumer/Sources/Probe/Resources"
+mkdir -p "$fixture/Consumer/Sources/Probe/Resources" "$fixture/Consumer/Tests/ProbeTests"
 python3 "$repo/gradle-plugin/smoke/fixture.py" "$fixture/Consumer/Sources/Probe/Resources/sample.riv"
 args=(--cache-path "$fixture/cache" --disable-dependency-cache --disable-netrc)
 if [[ "$(uname -s)" == Darwin ]]; then args+=(--disable-keychain); fi
@@ -97,7 +97,8 @@ import PackageDescription
 let package = Package(name: "BinaryProbe", platforms: [.macOS("$consumer_macos")], dependencies: [
     $dependency
 ], targets: [
-    .executableTarget(name: "Probe", dependencies: [.product(name: "$product", package: "RiveAssetGenerator")], resources: [.process("Resources")], plugins: [.plugin(name: "RiveCatalogPlugin", package: "RiveAssetGenerator")])
+    .executableTarget(name: "Probe", dependencies: [.product(name: "$product", package: "RiveAssetGenerator")], resources: [.process("Resources")], plugins: [.plugin(name: "RiveCatalogPlugin", package: "RiveAssetGenerator")]),
+    .testTarget(name: "ProbeTests", dependencies: ["Probe", .product(name: "RiveAssetCore", package: "RiveAssetGenerator")])
 ])
 SWIFT
 cat >"$fixture/Consumer/Sources/Probe/main.swift" <<'SWIFT'
@@ -111,17 +112,29 @@ import RiveAssetRuntime
     _ = RiveAssetView(.sample.other, worker: .custom(worker))
 }
 #endif
-precondition(RiveAssets.allCases.map(\.resourceName) == ["sample"])
-let defaultSize: CGSize = RiveAssets.sample.size
-let selectedSize: CGSize = RiveAssets.sample.other.size
-let machineSize: CGSize = RiveAssets.sample.other.otherMachine.size
-precondition(defaultSize.width == 320 && defaultSize.height == 540)
-precondition(selectedSize.width == 640 && selectedSize.height == 360)
-precondition(machineSize.width == selectedSize.width && machineSize.height == selectedSize.height)
-print("Binary SwiftPM catalog: PASS")
+print("SwiftPM binary consumer: launched")
+SWIFT
+cat >"$fixture/Consumer/Tests/ProbeTests/BinaryProbeTests.swift" <<'SWIFT'
+import Foundation
+import Testing
+import Probe
+import RiveAssetCore
+
+@Test
+func binaryCatalog() {
+    #expect(RiveAssets.allCases.map(\.resourceName) == ["sample"])
+    let defaultSize: CGSize = RiveAssets.sample.size
+    let selectedSize: CGSize = RiveAssets.sample.other.size
+    let machineSize: CGSize = RiveAssets.sample.other.otherMachine.size
+    #expect(defaultSize.width == 320 && defaultSize.height == 540)
+    #expect(selectedSize.width == 640 && selectedSize.height == 360)
+    #expect(machineSize.width == selectedSize.width && machineSize.height == selectedSize.height)
+}
 SWIFT
 cd "$fixture/Consumer"
 swift run "${args[@]}" Probe
+swift test "${args[@]}" --disable-xctest --xunit-output "$fixture/binary-tests.xml"
+python3 "$repo/tools/check_swift_test_results.py" "$fixture/binary-tests.xml" binaryCatalog
 if [[ "$ref" == https://* ]]; then
     checkout="$(find .build/checkouts -mindepth 1 -maxdepth 1 -type d -iname 'RiveAssetGenerator*' -print -quit)"
     test -n "$checkout"

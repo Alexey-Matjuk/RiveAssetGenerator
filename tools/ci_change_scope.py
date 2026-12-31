@@ -60,7 +60,7 @@ ANDROID_PATHS = frozenset({
 # Both Apple and Android host/resource smoke tests consume this generator.
 SHARED_PATHS = frozenset({"gradle-plugin/smoke/fixture.py"})
 
-APPLE_HOST = {"runner": "macos-26", "host": "macos-aarch64"}
+APPLE_HOST = {"runner": "xcode-27", "host": "macos-aarch64"}
 ANDROID_HOST = {"runner": "ubuntu-24.04", "host": "linux-x86_64"}
 
 

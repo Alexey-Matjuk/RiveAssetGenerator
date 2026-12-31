@@ -97,8 +97,10 @@ import UIKit
         .riveFrameRate(.fps(24)).rivePaused().riveRespectReducedMotion()
 
     let path = RiveAssets.chest.panel.main
-    precondition(path.artboardName == "Panel" && path.stateMachineName == "Main")
-    precondition(path.resourceName == "chest" && path.size.width == 320)
+    let _: String? = path.artboardName
+    let _: String? = path.stateMachineName
+    let _: String = path.resourceName
+    let _: CGFloat = path.size.width
 }
 
 @available(iOS 17, *)
@@ -313,42 +315,20 @@ if ! grep -q -E 'cannot convert|no exact matches|cannot infer' trigger-owner.log
 fi
 echo "Expected compiler rejection: trigger-owner PASS"
 
-# Run deterministic fake-port synchronization tests using the emitted
-# implementation linked with the real SDK. They need no actual GPU.
-mac_frameworks="$sdk/macos-arm64_x86_64"
-mkdir -p "$fixture/core-mac"
-xcrun swiftc -disable-sandbox -swift-version 6 -parse-as-library -whole-module-optimization \
-    -target "$(uname -m)-apple-macos13.1" -module-name RiveAssetCore \
-    -emit-module -emit-module-path "$fixture/core-mac/RiveAssetCore.swiftmodule" \
-    -emit-object -o "$fixture/core-mac/core.o" "$repo"/Sources/RiveAssetCore/*.swift
-xcrun swiftc -disable-sandbox -swift-version 6 -parse-as-library \
-    -target "$(uname -m)-apple-macos14.0" -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
-    -I "$fixture/core-mac" "$fixture/core-mac/core.o" \
-    -F "$mac_frameworks" -framework RiveRuntime -Xlinker -rpath -Xlinker "$mac_frameworks" \
-    -module-cache-path "$fixture/modulecache-mac" "$repo"/Sources/RiveAssetRuntime/*.swift \
-    "$repo/Tests/Smoke/apple-binding-channel.swift" -o binding-tests
-./binding-tests
-
-# The pinned open-source Rive runtime fixture exercises an internally authored
-# ViewModel trigger. The native SDK test skips only an explicit absent Metal
-# device; metadata/compile/stream tests above remain mandatory.
-trigger_fixture="${RIVE_APPLE_TRIGGER_FIXTURE:-$repo/Sources/RiveRuntimeC/Runtime/tests/unit_tests/assets/data_binding_test_triggers.riv}"
-if [[ -f "$trigger_fixture" ]]; then
-    xcrun swiftc -disable-sandbox -swift-version 6 -parse-as-library \
-        -target "$(uname -m)-apple-macos14.0" -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
-        -I "$fixture/core-mac" "$fixture/core-mac/core.o" \
-        -F "$mac_frameworks" -framework RiveRuntime -Xlinker -rpath -Xlinker "$mac_frameworks" \
-        -module-cache-path "$fixture/modulecache-mac" "$repo"/Sources/RiveAssetRuntime/*.swift \
-        "$repo/Tests/Smoke/apple-trigger-native.swift" -o native-trigger-tests
-    ./native-trigger-tests "$trigger_fixture"
-else
-    echo "Native trigger fixture unavailable (source Runtime submodule not installed); deterministic trigger tests ran."
-fi
-
-# Two independent SwiftPM resource targets export the same generated symbol
-# and each resolves its own bundle even if the application has a same-named file.
+# Compile the real Apple runtime source and generated consumer modules together
+# with the verified SDK. Run the behavior assertions as Swift Testing cases:
+# deterministic binding channels, real authored Trigger, and bundle isolation.
+# The independent compiler probes above still test the iOS 14 API floor.
 mkdir -p Package/Sources/{ChestAssets,OtherAssets,Host}
+mkdir -p Package/Tests/{BindingChannelTests,BundleIsolationTests}
 ln -s "$sdk" Package/RiveRuntime.xcframework
+# The source-backed validation has the pinned runtime fixture; require it for
+# native Trigger coverage instead of silently passing without running that case.
+trigger_fixture="${RIVE_APPLE_TRIGGER_FIXTURE:-$repo/Sources/RiveRuntimeC/Runtime/tests/unit_tests/assets/data_binding_test_triggers.riv}"
+test -f "$trigger_fixture"
+cp "$trigger_fixture" Package/Tests/BindingChannelTests/data_binding_test_triggers.riv
+cp "$repo/Tests/Smoke/apple-binding-channel.swift" Package/Tests/BindingChannelTests/BindingChannelTests.swift
+cp "$repo/Tests/Smoke/apple-trigger-native.swift" Package/Tests/BindingChannelTests/NativeTriggerTests.swift
 cp -R "$repo/Sources/RiveAssetCore" "$repo/Sources/RiveAssetRuntime" Package/Sources/
 cp chest.riv Package/Sources/ChestAssets/chest.riv
 python3 "$repo/gradle-plugin/smoke/fixture.py" Package/Sources/OtherAssets/chest.riv 401
@@ -359,10 +339,11 @@ for module in ChestAssets OtherAssets; do
     cat > "Package/Sources/$module/BundleProbe.swift" <<'SWIFT'
 import Foundation
 import RiveAssetRuntime
+private enum ResourceProbeError: Error { case notLocal }
 public func generatedResourceURL() throws -> URL {
     let source = try RiveAssets.chest.selection.source()
     guard case .local(let name, let bundle) = source,
-          let url = bundle?.url(forResource: name, withExtension: "riv") else { fatalError("not local") }
+          let url = bundle?.url(forResource: name, withExtension: "riv") else { throw ResourceProbeError.notLocal }
     return url
 }
 SWIFT
@@ -376,7 +357,10 @@ let package = Package(name: "AppleBindingProbe", platforms: [.macOS("13.1")], ta
     .target(name: "RiveAssetRuntime", dependencies: ["RiveAssetCore", "RiveRuntime"]),
     .target(name: "ChestAssets", dependencies: ["RiveAssetRuntime"], resources: [.copy("chest.riv")]),
     .target(name: "OtherAssets", dependencies: ["RiveAssetRuntime"], resources: [.copy("chest.riv")]),
-    .executableTarget(name: "Host", dependencies: ["ChestAssets", "OtherAssets", "RiveAssetRuntime"], resources: [.copy("chest.riv")])
+    .executableTarget(name: "Host", dependencies: ["ChestAssets", "OtherAssets", "RiveAssetRuntime"], resources: [.copy("chest.riv")]),
+    .testTarget(name: "BindingChannelTests", dependencies: ["RiveAssetCore", "RiveAssetRuntime", "RiveRuntime"],
+        resources: [.copy("data_binding_test_triggers.riv")]),
+    .testTarget(name: "BundleIsolationTests", dependencies: ["Host", "ChestAssets", "OtherAssets", "RiveAssetRuntime"])
 ])
 SWIFT
 cat > Package/Sources/Host/main.swift <<'SWIFT'
@@ -402,14 +386,11 @@ func views(worker: Worker) -> some View {
     }
 }
 
-let first = try ChestAssets.generatedResourceURL()
-let second = try OtherAssets.generatedResourceURL()
-let host = Bundle.module.url(forResource: "chest", withExtension: "riv")!
-precondition(first != second && first != host && second != host)
-precondition(ChestAssets.RiveAssets.chest.selection.identity != OtherAssets.RiveAssets.chest.selection.identity)
-precondition(ChestAssets.RiveAssets.chest.size.width == 320)
-precondition(OtherAssets.RiveAssets.chest.size.width == 401)
-print("Apple typed module resource isolation: PASS")
+public func hostResourceURL() -> URL? {
+    Bundle.module.url(forResource: "chest", withExtension: "riv")
+}
+print("Apple typed module consumer: launched")
+
 @MainActor func nativeRenderers(worker: Worker) async throws {
     _ = try await Rive(ChestAssets.RiveAssets.chest.panel.main, worker: worker)
     _ = try await Rive(OtherAssets.RiveAssets.chest, worker: worker)
@@ -418,10 +399,39 @@ print("Apple typed module resource isolation: PASS")
 }
 
 SWIFT
+cat > Package/Tests/BundleIsolationTests/BundleIsolationTests.swift <<'SWIFT'
+import Foundation
+import Testing
+import ChestAssets
+import OtherAssets
+import Host
+
+@Test
+func generatedResourceIsolation() throws {
+    let first = try ChestAssets.generatedResourceURL()
+    let second = try OtherAssets.generatedResourceURL()
+    let host = try #require(hostResourceURL())
+    #expect(first != second && first != host && second != host)
+    #expect(ChestAssets.RiveAssets.chest.selection.identity != OtherAssets.RiveAssets.chest.selection.identity)
+    #expect(ChestAssets.RiveAssets.chest.size.width == 320)
+    #expect(OtherAssets.RiveAssets.chest.size.width == 401)
+    let path = ChestAssets.RiveAssets.chest.panel.main
+    #expect(path.artboardName == "Panel")
+    #expect(path.stateMachineName == "Main")
+    #expect(path.resourceName == "chest")
+    #expect(path.size.width == 320)
+}
+SWIFT
 (
     cd Package
     swift build --disable-sandbox --product Host
     swift run --disable-sandbox --skip-build Host
+    swift test --disable-sandbox --disable-xctest --no-parallel --xunit-output "$fixture/apple-binding-tests.xml"
+    python3 "$repo/tools/check_swift_test_results.py" "$fixture/apple-binding-tests.xml" \
+        sharedWorkerLifecycle playbackPolicy mountOwnershipAndLoadFailure actualSwiftUILayout \
+        typedTriggerSubscriptionLifecycle mountGateInvalidatesABA bindingDestinationAndStaleNativeEvents \
+        externalEditWinsInitialization authoredPresetAndDestinationReplacement canceledMountDoesNotPublishPreset \
+        observationRearms authoredTriggerAndCallbackLifecycle generatedResourceIsolation
 )
 "$repo/Tests/Smoke/apple-platforms.sh" "$sdk" "$fixture/Generated.swift" "$fixture/platforms"
 echo "Apple generated binding smoke: PASS"

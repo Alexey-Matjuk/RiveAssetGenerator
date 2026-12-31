@@ -46,8 +46,10 @@ import UIKit
         .riveFrameRate(.fps(24)).rivePaused().riveRespectReducedMotion()
 
     let path = RiveAssets.chest.panel.main
-    precondition(path.artboardName == "Panel" && path.stateMachineName == "Main")
-    precondition(path.resourceName == "chest" && path.size.width == 320)
+    let _: String? = path.artboardName
+    let _: String? = path.stateMachineName
+    let _: String = path.resourceName
+    let _: CGFloat = path.size.width
 }
 
 @MainActor
@@ -92,7 +94,8 @@ struct BindingView: View {
     placeholder.frameRate = .range(minimum: 15, maximum: 60, preferred: nil)
     placeholder.semantics = .automatic
     placeholder.fit = .cover(alignment: .center)
-    precondition(placeholder.intrinsicContentSize == RiveAssets.chest.panel.main.size)
+    let _: CGSize = placeholder.intrinsicContentSize
+    let _: CGSize = RiveAssets.chest.panel.main.size
     _ = placeholder.becomeKeyboardResponder()
     _ = placeholder.resignKeyboardResponder()
     _ = RiveAssetView(.chest.panel.main).semantics(.automatic)

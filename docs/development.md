@@ -110,27 +110,37 @@ generator hosts are macOS arm64 (Apple Silicon) and Linux x86_64 (Intel/AMD).
 | --- | :---: | :---: | --- |
 | CI tools and documentation | — | ✓ (every run) | Python tests for scope, gate, cache, toolchain setup, release packaging and publication; tracked relative Markdown links |
 | Generator unit tests | ✓ | ✓ | Swift Testing: metadata reader, typed source emitters, CLI |
-| [SwiftPM resources](../Tests/Smoke/swiftpm-resources.sh) | ✓ | ✓ | Declared resources, generated source and incremental builds using the freshly built executable; manual CI also exercises source-backed SwiftPM |
+| [SwiftPM resources](../Tests/Smoke/swiftpm-resources.sh) | ✓ | ✓ | Swift Testing checks metadata and resource ownership in a real generated consumer; incremental plugin builds use the freshly built executable; manual CI also tests source-backed SwiftPM |
 | Release-mode generator | ✓ | ✓ | Build and run the CLI and validate host architecture, size and dynamic dependencies (static Linux binary) |
-| [Apple bindings](../Tests/Smoke/apple-bindings.sh) | ✓ | — | Typed binding and Trigger behavior, isolated resources and positive/negative compiler checks against the pinned SDK |
+| [Apple bindings](../Tests/Smoke/apple-bindings.sh) | ✓ | — | 13 Swift Testing cases for binding channels, native Trigger and isolated resources; positive/negative compiler checks against the pinned SDK |
 | [Apple target compilation](../Tests/Smoke/apple-platforms.sh) | ✓ | — | iOS, macOS, tvOS, visionOS and Mac Catalyst API availability at their deployment floors; device and simulator SDK slices where applicable |
-| [iOS example](../Tests/Smoke/ios-example.sh) | ✓ | — | Build the example/test bundle, then run four XCTest simulator cases covering SwiftUI Binding, Observation, UIKit and layout |
+| [iOS example](../Tests/Smoke/ios-example.sh) | ✓ | — | Build the example/test bundle, then require four Swift Testing UI cases covering SwiftUI Binding, Observation, UIKit and layout |
 | Kotlin and Gradle unit tests | — | ✓ | Kotlin Core, Android Runtime and Gradle plugin tests; plugin validation |
 | [Gradle JVM](../gradle-plugin/smoke/run.sh) and [KMP](../gradle-plugin/smoke/kmp.sh) | — | ✓ | Local Maven plugin resolution, Kotlin generation, resource discovery, compilation and configuration-cache reuse |
 | [Android Compose](../gradle-plugin/smoke/android.sh) | — | ✓ | Raw/asset ownership, typed API compilation, binding checks and APK packaging |
 | Android example package | — | ✓ | Build the debug APK and verify the exact Rive sample bytes and notice |
 | [Android example UI](../gradle-plugin/smoke/android-ui.sh) | — | ✓ | Three real instrumentation cases: initial/two-way binding and independent playback, natural sizing and Trigger delivery on a hosted API 36 emulator |
-| [SwiftPM binary](../Tests/Smoke/swiftpm-binary.sh) | Release / local | Release / local | Compile and run a consumer against the staged or published binary plugin |
+| [SwiftPM binary](../Tests/Smoke/swiftpm-binary.sh) | Release / local | Release / local | Compile, launch and run a Swift Testing catalog assertion against the staged or published binary plugin |
 
 The Apple SDK compilation checks are not UI executions on each target OS.
 The release artifact workflow additionally stages both host binaries and
 verifies the complete SwiftPM distribution and matching Maven package inventory.
 
-The iOS example builds for testing once and runs the UI cases without
-rebuilding. A failure retains the XCTest result bundle (including
-diagnostic screenshots when available) as a CI artifact for seven days.
-Only the SDK's explicit missing-Metal-device condition may skip a
-render-dependent iOS test; deterministic layout checks do not need Metal.
+The hosted Apple validation uses the ARM-only `xcode-27` image and selects
+Xcode 27.3 explicitly for Swift Testing UI support, independently of the
+application/library deployment floors. The iOS example builds for testing
+once, then runs all four UI cases without rebuilding. The result bundle is
+checked for the exact named passing cases; missing/failed/skipped tests
+(including a missing Metal device) do not count as a pass. Diagnostic
+screenshots and result bundles are retained for seven days. The independent
+layout probe does not require Metal and checks both SwiftUI geometry and
+UIKit intrinsic size.
+
+Compiler-positive and compiler-negative probes still invoke real builds and
+typechecks from the shell: code that must not compile cannot be a runtime
+Swift Testing case. The cache capability probe likewise runs a standalone
+C++/Swift executable twice (including the static Linux SDK) and verifies
+real cache misses/hits; it is not a unit test.
 The Android UI check discovers the hosted runner's SDK tools (even if they
 are not on PATH), provisions missing official tools and an API 36 image, and
 verifies KVM before expensive native compilation. It later boots a disposable

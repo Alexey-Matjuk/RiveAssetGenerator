@@ -10,7 +10,7 @@ from ci_change_scope import ANDROID, APPLE, AUTOMATION, DOCS, FULL
 def required_matrix(scope, event):
     # Independently state the required host plan. Do not validate a computed
     # matrix by asking the same planning function which produced it.
-    mac = {"runner": "macos-26", "host": "macos-aarch64"}
+    mac = {"runner": "xcode-27", "host": "macos-aarch64"}
     linux = {"runner": "ubuntu-24.04", "host": "linux-x86_64"}
     if event == "workflow_dispatch":
         return {"include": [mac, linux]}

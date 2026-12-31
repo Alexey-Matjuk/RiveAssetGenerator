@@ -62,7 +62,6 @@ final class RatingViewController: UIViewController {
             worker: .custom(worker),
             onError: { [weak self] error in self?.errorLabel.text = error.localizedDescription }
         )
-        precondition(animation.intrinsicContentSize == RiveAssets.ratingAnimationAll.simple.size)
         animation.isAccessibilityElement = true
         animation.accessibilityLabel = "Interactive Rive rating"
         animation.accessibilityIdentifier = "uikit.rive"
