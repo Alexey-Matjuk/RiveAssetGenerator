@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import hashlib
+import io
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -245,7 +246,7 @@ def verify(root, checkout, source_sha, version):
     expect(tree(assets) == expected_assets and len(expected_assets) == 8, "Unexpected release asset files")
 
     maven_files = central.publication(repository, record, complete=True)
-    expect(len(maven_files) == 10, "Expected ten Maven publication artifacts")
+    expect(len(maven_files) == central.expected_artifact_count(version), "Incorrect number of Maven publication artifacts")
     expect((root / "MAVEN-SHA256SUMS").read_bytes() == central.artifact_manifest(repository, maven_files),
            "Maven artifact SHA-256 manifest mismatch")
     # Gradle may emit repository-level metadata and standard checksum sidecars.
@@ -270,11 +271,23 @@ def verify(root, checkout, source_sha, version):
                 name = f"META-INF/{notice}"
                 expect(name in entries and entries[name].file_size <= distribution.NOTICES[notice] and
                        zipped.read(entries[name]) == notices[notice], f"JAR notice mismatch: {jar.name}/{notice}")
+    if central.compiled_libraries(version):
+        aar = next(file for file in maven_files if file.suffix == ".aar")
+        with ZipFile(aar) as archive:
+            entries = zip_entries(archive)
+            expect("classes.jar" in entries, "Android runtime AAR is missing its compiled classes")
+            for notice in ("LICENSE", "LICENSE.Rive"):
+                name = f"META-INF/{notice}"
+                expect(name in entries and entries[name].file_size <= distribution.NOTICES[notice] and
+                       archive.read(entries[name]) == notices[notice], f"Android runtime notice mismatch: {notice}")
+            with ZipFile(io.BytesIO(archive.read(entries["classes.jar"]))) as classes:
+                expect("io/github/alexeymatjuk/riveassets/runtime/RiveAssetViewKt.class" in classes.namelist(),
+                       "Android runtime AAR must contain the shared compiled view implementation")
     expected_all = {"MAVEN-SHA256SUMS"} | {"package/" + p for p in expected_package} | {
         "assets/" + p for p in expected_assets} | {"maven/" + p for p in maven_tree}
     expect(all_files == expected_all, f"Unexpected kit files: {all_files - expected_all}")
     print(f"PASS: source {source_sha} / tree {source_tree} / runtime {gitlink[2]}")
-    print(f"8 release assets, {len(expected_package)} thin package files, 10 Maven artifacts; all three host digests, app library digests and notices match.")
+    print(f"8 release assets, {len(expected_package)} thin package files, {len(maven_files)} Maven artifacts; all three host digests, app library digests and notices match.")
     print("Static structure/integrity check only; not a native runtime, signature or release authenticity test.")
     return record
 

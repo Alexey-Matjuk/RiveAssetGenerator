@@ -103,7 +103,7 @@ active. The repository owner runs these workflows on protected `main`:
 Use **Build and Publish Release** for new versions after configuring Maven
 credentials below. All three host builds must pass before publication.
 Ordinary CI never publishes releases or uses the publishing credentials.
-The hosted workflows do not require a local Mac.
+The hosted workflows do not require a local Mac. Android SDK 36 is required for the compiled Kotlin runtime AAR release staging (provided by hosted Linux Actions).
 
 For separate GitHub publication, use the successful build's run ID and exact
 reviewed source SHA, not the current main SHA. Both GitHub publication paths
@@ -123,7 +123,7 @@ existing refs or releases and accepts a source tag only at the exact source.
 For Maven-only recovery, use the original successful build run ID, version and
 source SHA with **Publish Maven Central** while the release kit is available.
 It validates the immutable GitHub release, signs the exact verified kit,
-publishes the plugin marker and host ZIPs together, and verifies the public
+publishes the plugin marker, implementation, host ZIPs, matching Kotlin core/JVM modules and Android runtime AAR together (0.2+), and verifies the public
 artifacts. Already published matching artifacts are verified and skipped; a
 different or incomplete publication stops the workflow. If upload or
 validation fails, inspect the [Central Portal deployments](https://central.sonatype.com/publishing/deployments)

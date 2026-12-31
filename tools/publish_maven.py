@@ -201,7 +201,7 @@ def main():
             # Wait for public propagation; never rerun the upload.
             for _ in range(30):
                 if public_artifacts(repository, files, allow_partial=True):
-                    print("All ten Maven artifacts are public and byte-identical to the verified kit.")
+                    print(f"All {len(files)} Maven artifacts are public and byte-identical to the verified kit.")
                     return
                 time.sleep(20)
             raise ValueError("Central published, but artifacts are still propagating; inspect deployment")

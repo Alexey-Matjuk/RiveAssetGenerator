@@ -66,6 +66,10 @@ public final class RiveAssetsPlugin implements Plugin<Project> {
             } else {
                 throw new GradleException("Rive catalog requires a supported Kotlin target (JVM, Android, or Multiplatform)");
             }
+            // Generated public model types must be visible to downstream libraries.
+            String api = multiplatform ? "commonMainApi" : project.getConfigurations().findByName("api") != null ? "api" : "implementation";
+            project.getDependencies().add(api, "io.github.alexey-matjuk:rive-asset-core:" + pluginVersion());
+            if (compose) project.getDependencies().add(api, "io.github.alexey-matjuk:rive-asset-runtime:" + pluginVersion());
             generate.configure(task -> task.getAssets().from(resources));
             // A declared directory produced by another task can be empty at
             // configuration time; do not lose its CLI dependency in that case.

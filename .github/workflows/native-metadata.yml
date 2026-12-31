@@ -281,9 +281,16 @@ jobs:
         run: |
           set -euo pipefail
           version=0.0.0-pr-local
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ ! -d "$sdk/platforms/android-36" ]]; then
+            sdkmanager "platforms;android-36"
+          fi
+          gradle -p android-libraries --no-daemon -PreleaseVersion="$version" \
+            :rive-asset-core:jvmTest :rive-asset-runtime:testReleaseUnitTest publishAllPublicationsToLocalTestRepository
           gradle -p gradle-plugin --no-daemon -PreleaseVersion="$version" -PcliArtifactsDir="$PWD/host-stage" -PcliHosts=linux-x86_64 \
             test validatePlugins publishAllPublicationsToLocalTestRepository
           ./gradle-plugin/smoke/run.sh "file://$PWD/gradle-plugin/build/test-repository" "$version"
+          ./gradle-plugin/smoke/kmp.sh "file://$PWD/gradle-plugin/build/test-repository" "$version"
       - name: Compile Android Compose consumer and test binding synchronization
         if: runner.os == 'Linux'
         run: |

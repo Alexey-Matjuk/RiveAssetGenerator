@@ -13,51 +13,6 @@ final class KotlinCatalog {
         "throw", "true", "try", "typealias", "typeof", "val", "var", "when", "while"
     );
 
-    private static final String TYPES = """
-        /** The generated file singleton is also its metadata entry. */
-        sealed interface RiveAsset : RivePath {
-            val identifier: String
-            val metadata: RiveMetadata
-            override val artboardName: String? get() = null
-            override val stateMachineName: String? get() = null
-            override val size: RiveSize get() = metadata.artboards[0].size
-        }
-        data class RiveMetadata(
-            val majorVersion: Int, val minorVersion: Int, val artboards: List<RiveArtboard>,
-            val unknownObjectTypes: List<Int>, val viewModels: List<RiveViewModel>,
-            val enums: List<RiveEnumDefinition> = emptyList()
-        )
-        data class RiveSize(val width: Double, val height: Double)
-        data class RiveArtboard(
-            val name: String, val width: Double, val height: Double, val viewModelIndex: Int?,
-            val timelines: List<RiveTimeline>, val stateMachines: List<RiveStateMachine>
-        ) {
-            val size: RiveSize get() = RiveSize(width, height)
-        }
-        data class RiveTimeline(
-            val name: String, val frames: Int, val fps: Int, val speed: Double, val loopMode: Int,
-            val workStart: Int?, val workEnd: Int?, val duration: Double
-        )
-        data class RiveStateMachine(val name: String)
-        data class RiveViewModel(
-            val name: String, val properties: List<RiveProperty>,
-            val instances: List<RiveViewModelInstance> = emptyList(), val isGlobal: Boolean = false
-        )
-        data class RiveProperty(
-            val name: String, val type: String, val viewModelIndex: Int? = null, val enumIndex: Int? = null
-        )
-        data class RiveViewModelInstance(val name: String, val index: Int, val isDefault: Boolean)
-        data class RiveEnumDefinition(val name: String, val cases: List<String>)
-
-        /** One scoped local selection. Null names let the SDK choose authored defaults. */
-        sealed interface RivePath {
-            val resource: String
-            val artboardName: String?
-            val stateMachineName: String?
-            val size: RiveSize
-        }
-        """;
-
     private final List<String> helpers = new ArrayList<>();
 
     static String render(String packageName, Object json) {
@@ -80,7 +35,9 @@ final class KotlinCatalog {
                 .map(part -> "`" + part + "`").collect(java.util.stream.Collectors.joining("."));
             source.append("import ").append(qualified).append(".R as AndroidResourceIds\n\n");
         }
-        source.append(TYPES).append("\nobject RiveAssets {\n");
+        source.append("import io.github.alexeymatjuk.riveassets.core.*\n");
+        if (androidNamespace != null) source.append("import io.github.alexeymatjuk.riveassets.runtime.*\n");
+        source.append("\nobject RiveAssets {\n");
         Set<String> ids = new HashSet<>();
         List<String> symbols = new ArrayList<>();
         for (Object item : assets) {

@@ -18,6 +18,20 @@ PLUGIN = "rive-assets-gradle-plugin"
 MARKER_GROUP = GROUP + ".rive-assets"
 MARKER = MARKER_GROUP + ".gradle.plugin"
 CLI = "rive-catalog-cli"
+CORE = "rive-asset-core"
+CORE_JVM = CORE + "-jvm"
+RUNTIME = "rive-asset-runtime"
+
+
+def compiled_libraries(version):
+    # 0.1.x releases are immutable legacy three-module kits. New 0.2+ kits
+    # must contain the compiled core/Android publications, never an optional
+    # auto-detection based on staged files (which could silently omit one).
+    return tuple(map(int, version.split("-", 1)[0].split("."))) >= (0, 2, 0)
+
+
+def expected_artifact_count(version, hosts=3):
+    return 7 + hosts + (16 if compiled_libraries(version) else 0)
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 REPO_URL = "https://github.com/Alexey-Matjuk/RiveAssetGenerator"
 
@@ -72,10 +86,29 @@ def publication(repository, release, complete):
     expect(len(dependencies) == 1 and
            [dependencies[0].findtext("m:" + key, namespaces=NS) for key in ("groupId", "artifactId", "version")]
            == [GROUP, PLUGIN, version], "Plugin marker must depend on the exact implementation")
+    if compiled_libraries(version):
+        core, core_base, core_stem = module(GROUP, CORE, "jar", [".jar", "-sources.jar", "-javadoc.jar", ".module", "-kotlin-tooling-metadata.json"])
+        jvm, _, _ = module(GROUP, CORE_JVM, "jar", [".jar", "-sources.jar", "-javadoc.jar", ".module"])
+        runtime, _, _ = module(GROUP, RUNTIME, "aar", [".aar", "-sources.jar", "-javadoc.jar", ".module"])
+        def coordinates(pom):
+            return {(item.findtext("m:groupId", namespaces=NS), item.findtext("m:artifactId", namespaces=NS),
+                     item.findtext("m:version", namespaces=NS)) for item in pom.findall("m:dependencies/m:dependency", NS)}
+        for pure in (core, jvm):
+            expect(all(group == "org.jetbrains.kotlin" for group, _, _ in coordinates(pure)),
+                   "Core publication must not depend on Android, Compose, or the Rive SDK")
+        expect({item for item in coordinates(runtime) if item[:2] == (GROUP, CORE)} == {(GROUP, CORE, version)},
+               "Android runtime must depend on matching core release")
+        metadata = json.loads((core_base / (core_stem + ".module")).read_text())
+        redirects = [v["available-at"] for v in metadata["variants"] if "available-at" in v]
+        expect(redirects and all((item.get("group"), item.get("module"), item.get("version")) == (GROUP, CORE_JVM, version)
+                                 for item in redirects), "Core Gradle metadata must resolve the matching JVM variant")
+        expect(all(item.get("url") == f"../../{CORE_JVM}/{version}/{CORE_JVM}-{version}.module" for item in redirects),
+               "Core Gradle metadata has an invalid JVM variant URL")
     _, base, stem = module(GROUP, CLI, "pom", ["-" + host + ".zip" for host in hosts])
     for host, record in hosts.items():
         expect(file_digest(base / (stem + "-" + host + ".zip")) == record["archiveSHA256"],
                f"CLI ZIP does not match release: {host}")
+    expect(len(files) == expected_artifact_count(version, len(hosts)), "Incorrect number of Maven artifacts")
     return files
 
 

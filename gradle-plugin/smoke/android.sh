@@ -23,7 +23,7 @@ pluginManagement {
         when (requested.id.id) {
             "org.jetbrains.kotlin.android" -> useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${requested.version}")
             "org.jetbrains.kotlin.plugin.compose" -> useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:${requested.version}")
-            "com.android.application" -> useModule("com.android.tools.build:gradle:${requested.version}")
+            "com.android.application", "com.android.library" -> useModule("com.android.tools.build:gradle:${requested.version}")
             "io.github.alexey-matjuk.rive-assets" -> useVersion(System.getenv("RIVE_SMOKE_VERSION"))
         }
     }
@@ -48,6 +48,7 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "rive-android-smoke"
+include(":second-catalog")
 KTS
 cat > build.gradle.kts <<'KTS'
 plugins {
@@ -75,10 +76,7 @@ android {
 riveAssets { androidCompose.set(true) }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2025.11.01"))
-    implementation("androidx.compose.runtime:runtime")
-    implementation("androidx.compose.ui:ui")
-    implementation("app.rive:rive-android:11.17.2")
+    implementation(project(":second-catalog"))
     testImplementation("junit:junit:4.13.2")
 }
 KTS
@@ -101,6 +99,39 @@ python3 "$here/fixture.py" custom-assets/CVS/ignored_asset2.riv
 python3 "$here/fixture.py" custom-res/raw-night/qualifier_only.riv
 python3 "$here/fixture.py" src/debug/assets/debug_only.riv
 python3 "$here/fixture.py" src/test/res/raw/opening_panel.riv
+mkdir -p second-catalog/src/main/res/raw
+python3 "$here/fixture.py" second-catalog/src/main/res/raw/independent_panel.riv
+printf '%s\n' '<manifest xmlns:android="http://schemas.android.com/apk/res/android" />' > second-catalog/src/main/AndroidManifest.xml
+cat > second-catalog/build.gradle.kts <<'KTS'
+plugins {
+    id("com.android.library")
+    kotlin("android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("io.github.alexey-matjuk.rive-assets")
+}
+android {
+    namespace = "sample.independent"
+    compileSdk = 36
+    defaultConfig { minSdk = 21 }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    buildFeatures { compose = true }
+}
+riveAssets { packageName.set("other.generated"); androidCompose.set(true) }
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+KTS
+cat > src/main/kotlin/CrossCatalog.kt <<'KTS'
+package sample
+import androidx.compose.runtime.Composable
+import io.github.alexeymatjuk.riveassets.core.RivePath
+import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
+import rive.generated.RiveAssets
+import other.generated.RiveAssets as OtherAssets
+fun catalogPaths(): List<RivePath> = listOf(RiveAssets.OpeningPanel, OtherAssets.IndependentPanel)
+@Composable fun CrossCatalogViews() {
+    RiveAssetView(RiveAssets.OpeningPanel.Panel.Main)
+    RiveAssetView(OtherAssets.IndependentPanel.Panel.Main)
+}
+KTS
 cat > src/main/kotlin/Consumer.kt <<'KTS'
 package sample
 import androidx.compose.runtime.Composable
@@ -108,7 +139,7 @@ import androidx.compose.ui.Modifier
 import app.rive.Fit
 import app.rive.Alignment
 import app.rive.rememberRiveWorker
-import rive.generated.Rive
+import io.github.alexeymatjuk.riveassets.runtime.Rive
 import rive.generated.RiveAssets
 import sample.feature.R
 @Composable fun NativePaths() {
@@ -130,13 +161,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import app.rive.rememberRiveWorker
-import rive.generated.RiveAssetView
+import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
 import rive.generated.RiveAssets
 import rive.generated.RiveAssets.Chest.BindingSchemas.ChestViewModels
 import rive.generated.RiveAssets.Chest.BindingSchemas.ChestInstances
 import rive.generated.RiveAssets.Chest.BindingSchemas.ChestProperties
-import rive.generated.RiveBindingInitialSource
-import rive.generated.viewModel
+import io.github.alexeymatjuk.riveassets.runtime.RiveBindingInitialSource
+import io.github.alexeymatjuk.riveassets.runtime.viewModel
 @Composable fun BoundPaths() {
     val worker = rememberRiveWorker()
     val progress = remember { mutableFloatStateOf(0.5f) }
@@ -170,7 +201,8 @@ import app.rive.RiveFocusMode
 import app.rive.RiveSemanticsMode
 import app.rive.RivePointerInputMode
 import app.rive.rememberRiveWorker
-import rive.generated.*
+import rive.generated.RiveAssets
+import io.github.alexeymatjuk.riveassets.runtime.*
 import rive.generated.RiveAssets.Chest.BindingSchemas.ChestViewModels
 import rive.generated.RiveAssets.Chest.BindingSchemas.ChestProperties
 @OptIn(ExperimentalRiveFocus::class, ExperimentalRiveSemantics::class)
@@ -194,71 +226,6 @@ import rive.generated.RiveAssets.Chest.BindingSchemas.ChestProperties
 }
 KTS
 mkdir -p src/test/kotlin
-cat > src/test/kotlin/BindingSyncTest.kt <<'KTS'
-package sample
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.MutableState
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
-import kotlinx.coroutines.CompletableDeferred
-import org.junit.Test
-import org.junit.Assert.assertEquals
-import rive.generated.RiveBindingInitialSource
-import rive.generated.RiveValueSynchronizer
-
-class BindingSyncTest {
-    @Test fun initialBindingWinsAndNativeInvalidationReadsCurrentRatherThanReplayingEcho() = runBlocking {
-        val state = mutableFloatStateOf(0.5f)
-        var native = 0f
-        val sync = RiveValueSynchronizer({ state }, { native = it }, { native })
-        sync.reconcile(RiveBindingInitialSource.Binding)
-        assertEquals(0.5f, native, 0f)
-        state.floatValue = 0.2f
-        sync.reconcile()
-        state.floatValue = 0.8f
-        sync.reconcile()
-        sync.reconcile() // delayed notification for 0.2 reads the current value, not the old payload
-        assertEquals(0.8f, state.floatValue, 0f)
-        native = 0.9f
-        sync.reconcile()
-        assertEquals(0.9f, state.floatValue, 0f)
-    }
-    @Test fun targetReplacementWhileReadingNeverWritesOldDestination() = runBlocking {
-        val old = mutableFloatStateOf(0f)
-        val new = mutableFloatStateOf(0f)
-        var target: MutableState<Float> = old
-        var native = 0.25f
-        var first = true
-        val sync = RiveValueSynchronizer({ target }, { native = it }, {
-            if (first) { first = false; target = new }
-            native
-        })
-        sync.reconcile(RiveBindingInitialSource.Rive)
-        assertEquals(0f, old.floatValue, 0f)
-        assertEquals(0.25f, new.floatValue, 0f)
-    }
-    @Test fun sliderEditDuringReadAndCancellationAreRespected() = runBlocking {
-        val state = mutableFloatStateOf(0.5f)
-        var native = 0f
-        var first = true
-        val sync = RiveValueSynchronizer({ state }, { native = it }, {
-            if (first) { first = false; state.floatValue = 0.75f }
-            native
-        })
-        sync.reconcile(RiveBindingInitialSource.Binding)
-        assertEquals(0.75f, native, 0f)
-        val blocked = CompletableDeferred<Unit>()
-        val cancelled = RiveValueSynchronizer({ state }, { native = it }, { blocked.await(); 1f })
-        val job = launch { cancelled.reconcile(RiveBindingInitialSource.Rive) }
-        yield()
-        job.cancel()
-        blocked.complete(Unit)
-        job.join()
-        assertEquals(0.75f, state.floatValue, 0f)
-    }
-}
-KTS
 cat > src/test/kotlin/CatalogIdentityTest.kt <<'KTS'
 package sample
 import org.junit.Test
@@ -285,219 +252,6 @@ class CatalogIdentityTest {
     }
 }
 KTS
-cat > src/test/kotlin/SharedWorkerPoolTest.kt <<'KTS'
-package sample
-
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import org.junit.Assert.*
-import org.junit.Test
-import rive.generated.RiveWorkerPool
-import rive.generated.watchRiveWorkerLifecycle
-
-class SharedWorkerPoolTest {
-    private class Owner : LifecycleOwner {
-        override val lifecycle = LifecycleRegistry.createUnsafe(this)
-        fun resume() {
-            lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-            lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_START)
-            lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-        }
-    }
-    private class Worker
-
-    @Test fun sharedViewsReleaseOnlyTheirOwnLeaseAndAudioScope() {
-        var audioReferences = 1 // Another SDK-owned worker has its own active audio reference.
-        val released = mutableListOf<Worker>()
-        val pool = RiveWorkerPool<Lifecycle, Worker>({ Worker() }, { released.add(it) }) { lifecycle, retire ->
-            watchRiveWorkerLifecycle(lifecycle, { audioReferences++ }, { audioReferences-- }, retire)
-        }
-        val owner = Owner().also { it.resume() }
-        val first = pool.acquire(owner.lifecycle)
-        val second = pool.acquire(owner.lifecycle)
-        assertSame(first.worker, second.worker)
-        assertEquals(2, audioReferences) // Registering in RESUMED must not double-acquire.
-        first.close()
-        first.close()
-        assertTrue(released.isEmpty())
-        assertEquals(2, audioReferences)
-        owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-        assertEquals(1, audioReferences)
-        owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-        assertEquals(2, audioReferences)
-        second.close()
-        assertEquals(listOf(first.worker), released)
-        assertEquals(1, audioReferences)
-        // Reentry creates a fresh native worker; the stale lease cannot affect it.
-        val reentered = pool.acquire(owner.lifecycle)
-        assertNotSame(first.worker, reentered.worker)
-        first.close()
-        assertEquals(1, released.size)
-        val otherOwner = Owner().also { it.resume() }
-        val independent = pool.acquire(otherOwner.lifecycle)
-        assertNotSame(reentered.worker, independent.worker)
-        assertEquals(3, audioReferences)
-        owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
-        assertEquals(2, audioReferences)
-        assertEquals(1, released.size) // The surviving mounted lease still owns the worker.
-        reentered.close()
-        independent.close()
-        assertEquals(3, released.size)
-        assertEquals(1, audioReferences) // The external SDK worker is untouched.
-    }
-
-    @Test fun creationAndObserverFailureDoNotLeaveStaleEntries() {
-        var failCreate = true
-        var failObserve = true
-        val released = mutableListOf<Worker>()
-        val pool = RiveWorkerPool<Any, Worker>(
-            { if (failCreate) { failCreate = false; error("create failed") }; Worker() },
-            { released.add(it) }
-        ) { _, _ ->
-            if (failObserve) { failObserve = false; error("observe failed") }
-            ({})
-        }
-        val scope = Any()
-        assertThrows(IllegalStateException::class.java) { pool.acquire(scope) }
-        assertTrue(released.isEmpty())
-        assertThrows(IllegalStateException::class.java) { pool.acquire(scope) }
-        assertEquals(1, released.size)
-        val lease = pool.acquire(scope)
-        assertNotSame(released.single(), lease.worker)
-        lease.close()
-        assertEquals(2, released.size)
-    }
-}
-KTS
-cat > src/test/kotlin/PresentationTest.kt <<'KTS'
-package sample
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.constrainWidth
-import androidx.compose.ui.unit.constrainHeight
-import org.junit.Assert.*
-import org.junit.Test
-import rive.generated.RiveSize
-import rive.generated.naturalRiveConstraints
-import rive.generated.resolveRivePlaying
-
-class PresentationTest {
-    @Test fun localPlaybackOverridesInheritedPauseButNotOptedInReducedMotion() {
-        assertTrue(resolveRivePlaying(null, false, false, true))
-        assertFalse(resolveRivePlaying(null, true, false, false))
-        assertTrue(resolveRivePlaying(true, true, false, true))
-        assertFalse(resolveRivePlaying(false, false, false, false))
-        assertFalse(resolveRivePlaying(true, true, true, true))
-        assertFalse(resolveRivePlaying(null, false, true, true))
-        assertTrue(resolveRivePlaying(true, true, true, false))
-    }
-
-    @Test fun naturalDimensionsRespectDensityExplicitSizeAndScrollingConstraints() {
-        val natural = RiveSize(400.0, 200.0)
-        assertEquals(Constraints.fixed(400, 200), naturalRiveConstraints(natural, Density(1f), Constraints()))
-        assertEquals(Constraints.fixed(800, 400), naturalRiveConstraints(natural, Density(2f), Constraints()))
-        assertEquals(Constraints.fixed(175, 95), naturalRiveConstraints(natural, Density(1f), Constraints.fixed(175, 95)))
-        // Vertical scroll leaves height unbounded; horizontal scroll leaves width unbounded.
-        assertEquals(Constraints.fixed(300, 200), naturalRiveConstraints(natural, Density(1f), Constraints(maxWidth=300)))
-        assertEquals(Constraints.fixed(400, 120), naturalRiveConstraints(natural, Density(1f), Constraints(maxHeight=120)))
-        val parent = Constraints(minWidth=100, maxWidth=300, minHeight=40)
-        assertEquals(parent, naturalRiveConstraints(RiveSize(0.0, 200.0), Density(1f), parent))
-        assertEquals(parent, naturalRiveConstraints(RiveSize(Double.NaN, 200.0), Density(1f), parent))
-        val huge = naturalRiveConstraints(RiveSize(1e9, 1e9), Density(1f), parent)
-        assertEquals(huge.minWidth, parent.constrainWidth(huge.minWidth))
-        assertEquals(huge.minHeight, parent.constrainHeight(huge.minHeight))
-        assertEquals(huge.minWidth, huge.maxWidth)
-        assertEquals(huge.minHeight, huge.maxHeight)
-    }
-}
-KTS
-cat > src/test/kotlin/TriggerListenerTest.kt <<'KTS'
-package sample
-
-import androidx.compose.runtime.mutableFloatStateOf
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.yield
-import org.junit.Assert.*
-import org.junit.Test
-import rive.generated.RiveAssets
-import rive.generated.RiveAssets.Chest.BindingSchemas.ChestViewModels
-import rive.generated.RiveAssets.Chest.BindingSchemas.ChestInstances
-import rive.generated.RiveAssets.Chest.BindingSchemas.ChestProperties
-import rive.generated.collectRiveTriggerEvents
-import rive.generated.viewModel
-
-class TriggerListenerTest {
-    @Test fun triggerConfigurationsPreserveBindingsAndReplaceOnlyMatchingCallbacks() {
-        var count = 0
-        val original = RiveAssets.Chest.Panel.Main
-            .viewModel(ChestViewModels::chest, instance = ChestInstances::closed)
-            .onTrigger(ChestProperties::completed) { count++ }
-        assertTrue(original.bindings.isEmpty())
-        val unloaded = RiveAssets.Chest.Panel.Main.viewModel(ChestViewModels::chest)
-        assertTrue(unloaded.triggers.isEmpty())
-        assertEquals(setOf("Completed", "Child/Dismissed"), unloaded.triggerKeys.map { it.path }.toSet())
-        assertEquals(unloaded.triggerKeys, original.triggerKeys)
-        val combined = original
-            .bind(ChestProperties::progress, to=mutableFloatStateOf(0.5f))
-            .onTrigger(ChestProperties::childDismissed) { count += 2 }
-            .onTrigger(ChestProperties::completed) { count += 10 }
-        assertEquals(1, combined.bindings.size)
-        assertEquals(listOf("Completed", "Child/Dismissed"), combined.triggers.map { it.property.path })
-        combined.triggers.forEach { it.action() }
-        assertEquals(12, count)
-        assertEquals(1, original.triggers.size) // configuration is immutable
-        original.triggers.single().action()
-        assertEquals(13, count)
-    }
-
-    @Test fun repeatedUnitEventsHaveNoInitialEmissionAndUseLatestCallbackUntilCancelled() = runBlocking {
-        val events = MutableSharedFlow<Unit>()
-        var count = 0
-        var callback: (() -> Unit)? = null
-        val job = launch(start = CoroutineStart.UNDISPATCHED) { collectRiveTriggerEvents(events) { callback } }
-        assertEquals(0, count)
-        // A previously unassigned handler's events are consumed without replay.
-        events.emit(Unit)
-        events.emit(Unit)
-        yield()
-        assertEquals(0, count)
-        callback = { count++ }
-        events.emit(Unit)
-        events.emit(Unit)
-        yield()
-        assertEquals(2, count)
-        callback = { count += 10 }
-        events.emit(Unit)
-        events.emit(Unit)
-        yield()
-        assertEquals(22, count)
-        callback = null
-        events.emit(Unit)
-        events.emit(Unit)
-        yield()
-        assertEquals(22, count)
-        callback = { count += 10 }
-        yield()
-        assertEquals(22, count)
-        job.cancelAndJoin()
-        events.emit(Unit)
-        yield()
-        assertEquals(22, count)
-        // A new subscription has no replayed events from the disposed one.
-        val reentry = launch(start = CoroutineStart.UNDISPATCHED) { collectRiveTriggerEvents(events) { callback } }
-        assertEquals(22, count)
-        events.emit(Unit)
-        yield()
-        assertEquals(32, count)
-        reentry.cancelAndJoin()
-    }
-}
-KTS
 run() { "${GRADLE:-gradle}" --configuration-cache --console=plain "$@"; }
 fail() {
     logfile="$1"; reason="$2"; shift 2
@@ -508,35 +262,36 @@ fail() {
 }
 generated=build/generated/riveCatalog/kotlin/RiveAssets.kt
 adapter=build/generated/riveCatalog/kotlin/RiveCompose.kt
-run "$@" compileDebugKotlin mergeDebugAssets testDebugUnitTest | tee first.log
+run "$@" compileDebugKotlin mergeDebugAssets testDebugUnitTest assembleDebug | tee first.log
 python3 - <<'PYTEST'
 from pathlib import Path
 from xml.etree import ElementTree
-result = ElementTree.parse(Path("build/test-results/testDebugUnitTest/TEST-sample.BindingSyncTest.xml")).getroot()
-assert result.get("tests") == "3" and result.get("failures") == "0" and result.get("errors") == "0" and result.get("skipped") == "0"
-print("Binding synchronization: 3/3 passed")
 identity = ElementTree.parse(Path("build/test-results/testDebugUnitTest/TEST-sample.CatalogIdentityTest.xml")).getroot()
 assert identity.get("tests") == "1" and identity.get("failures") == "0" and identity.get("errors") == "0" and identity.get("skipped") == "0"
 print("Unified catalog identity: PASS")
-workers = ElementTree.parse(Path("build/test-results/testDebugUnitTest/TEST-sample.SharedWorkerPoolTest.xml")).getroot()
-assert workers.get("tests") == "2" and workers.get("failures") == "0" and workers.get("errors") == "0" and workers.get("skipped") == "0"
-print("Shared worker lifecycle: 2/2 passed")
-presentation = ElementTree.parse(Path("build/test-results/testDebugUnitTest/TEST-sample.PresentationTest.xml")).getroot()
-assert presentation.get("tests") == "2" and presentation.get("failures") == "0" and presentation.get("errors") == "0" and presentation.get("skipped") == "0"
-print("Presentation and authored constraints: 2/2 passed")
-triggers = ElementTree.parse(Path("build/test-results/testDebugUnitTest/TEST-sample.TriggerListenerTest.xml")).getroot()
-assert triggers.get("tests") == "2" and triggers.get("failures") == "0" and triggers.get("errors") == "0" and triggers.get("skipped") == "0"
-print("Typed trigger listeners: 2/2 passed")
 PYTEST
 grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"
 grep -F 'AndroidRiveSource.Asset("characters/asset_panel.riv")' "$generated"
-grep -F 'object AssetAlias : RiveAsset, AndroidRivePath' "$generated"
+grep -F 'object AssetAlias : AndroidRiveAsset' "$generated"
 if grep -F 'val asset_' "$generated"; then exit 1; fi
 if grep -E 'object (NotDeclared|OldDefault|OldAssets|IgnoredAsset|IgnoredAsset2|QualifierOnly|DebugOnly)' "$generated"; then exit 1; fi
-grep -F 'rememberRiveFile(source, worker)' "$adapter"
+test ! -e "$adapter"
+test ! -e second-catalog/build/generated/riveCatalog/kotlin/RiveCompose.kt
+grep -F 'import io.github.alexeymatjuk.riveassets.runtime.*' second-catalog/build/generated/riveCatalog/kotlin/RiveAssets.kt
 # This compiles the real SDK, while packaging confirms the nested asset survived.
 test "$(find build/intermediates -path '*/characters/asset_panel.riv' -type f | wc -l | tr -d ' ')" -gt 0
-run "$@" compileDebugKotlin mergeDebugAssets testDebugUnitTest | tee repeat.log
+python3 - <<'PYAPK'
+from pathlib import Path
+from zipfile import ZipFile
+apk = next(Path("build/outputs/apk/debug").glob("*.apk"))
+with ZipFile(apk) as archive:
+    names = archive.namelist()
+    assert any(name.endswith("/independent_panel.riv") for name in names), "Second catalog raw resource was not packaged"
+    assert any(name.endswith("/opening_panel.riv") for name in names), "App catalog raw resource was not packaged"
+    assert any(name.endswith("/librive-android.so") for name in names), "Native Rive SDK missing"
+print("Two independent catalogs packaged against the same published runtime")
+PYAPK
+run "$@" compileDebugKotlin mergeDebugAssets testDebugUnitTest assembleDebug | tee repeat.log
 grep -F 'Reusing configuration cache.' repeat.log
 grep -F ':generateRiveCatalog UP-TO-DATE' repeat.log
 python3 "$here/fixture.py" custom-res/raw/extra.riv
@@ -549,9 +304,9 @@ if grep -F 'object Extra' "$generated"; then exit 1; fi
 cat > src/main/kotlin/Invalid.kt <<'KTS'
 import app.rive.core.CommandQueue
 import androidx.compose.runtime.Composable
-import rive.generated.Rive
+import io.github.alexeymatjuk.riveassets.runtime.Rive
 import rive.generated.RiveAssets
-import rive.generated.viewModel
+import io.github.alexeymatjuk.riveassets.runtime.viewModel
 import sample.feature.R
 @Composable fun invalid(worker: CommandQueue) {
     Rive(RiveAssets.NotDeclared, worker)
@@ -586,7 +341,7 @@ ln -s "$work/custom-res/raw/opening_panel.riv" src/debug/res/raw/opening_panel.r
 fail symlink.log 'Android Rive catalog cannot prove packaged resource ownership through a symbolic link' "$@" generateRiveCatalog
 rm src/debug/res/raw/opening_panel.riv
 # Removing bindable resources leaves ordinary playback paths unchanged.
-rm src/main/kotlin/BoundConsumer.kt src/main/kotlin/PresentationConsumer.kt src/test/kotlin/BindingSyncTest.kt src/test/kotlin/CatalogIdentityTest.kt src/test/kotlin/SharedWorkerPoolTest.kt src/test/kotlin/PresentationTest.kt src/test/kotlin/TriggerListenerTest.kt custom-res/raw/chest.riv custom-assets/characters/chest_other.riv
+rm src/main/kotlin/CrossCatalog.kt src/main/kotlin/BoundConsumer.kt src/main/kotlin/PresentationConsumer.kt src/test/kotlin/CatalogIdentityTest.kt custom-res/raw/chest.riv custom-assets/characters/chest_other.riv
 echo '{"aliases":{"asset_panel":"assetAlias"}}' > RiveCatalog.json
 run "$@" compileDebugKotlin | tee render-only.log
 grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"
@@ -596,12 +351,16 @@ mv custom-res/raw/opening_panel.riv custom-assets/characters/asset_panel.riv sav
 mv RiveCatalog.json saved/
 mv src/main/kotlin/Consumer.kt saved/
 cat > src/main/kotlin/Consumer.kt <<'KTS'
+import androidx.compose.runtime.Composable
+import app.rive.core.CommandQueue
+import io.github.alexeymatjuk.riveassets.runtime.Rive
 import rive.generated.RiveAssets
 fun empty() = RiveAssets.entries
+@Composable fun available(worker: CommandQueue) = Rive(0, worker)
 KTS
 run "$@" compileDebugKotlin | tee empty.log
 grep -F 'val entries: List<RiveAsset> by lazy { emptyList() }' "$generated"
-grep -F '@RawRes resourceId: Int' "$adapter"
+test ! -e "$adapter"
 mv saved/opening_panel.riv custom-res/raw/
 mv saved/asset_panel.riv custom-assets/characters/
 mv saved/RiveCatalog.json .
@@ -614,15 +373,19 @@ p = Path("build.gradle.kts")
 s = p.read_text().replace('    id("org.jetbrains.kotlin.plugin.compose") version "2.1.20"\n','').replace('    buildFeatures { compose = true }\n','').replace('riveAssets { androidCompose.set(true) }','riveAssets { androidCompose.set(false) }')
 s = s.split('dependencies {')[0]
 p.write_text(s)
+settings = Path("settings.gradle.kts")
+settings.write_text(settings.read_text().replace('include(":second-catalog")\n', ''))
 PY
 cat > src/main/kotlin/Consumer.kt <<'KTS'
 import rive.generated.RiveAssets
-import rive.generated.RivePath
+import io.github.alexeymatjuk.riveassets.core.RivePath
 fun paths(): List<RivePath> = listOf(RiveAssets.OpeningPanel.Panel.Main, RiveAssets.AssetAlias.Panel.Main)
 KTS
 run "$@" compileDebugKotlin | tee metadata.log
 test ! -e "$adapter"
-if grep -F 'AndroidResourceIds' "$generated"; then exit 1; fi
+"${GRADLE:-gradle}" --console=plain "$@" :dependencies --configuration debugCompileClasspath > metadata-dependencies.log
+if grep -E 'rive-asset-runtime|app\.rive:rive-android|androidx\.compose' metadata-dependencies.log; then exit 1; fi
+if grep -F 'AndroidResourceIds'  "$generated"; then exit 1; fi
 # Matching custom Android ignore patterns remove symbols, rather than making
 # nonexistent assets metadata-only. Unmatched resources remain available.
 python3 "$here/fixture.py" custom-assets/skip_this.riv

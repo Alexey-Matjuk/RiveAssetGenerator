@@ -4,7 +4,7 @@ See [Gradle and Android installation](android.md) and [catalog configuration](co
 
 ## Inspect the catalog
 
-Inspect runtime-decoded metadata without starting playback.
+Metadata-only modules use the shared Kotlin core without linking the Android Rive SDK. Inspect runtime-decoded metadata without starting playback.
 
 ```kotlin
 import rive.generated.RiveAssets
@@ -44,26 +44,23 @@ val machineSize = RiveAssets.OpeningPanel.Panel.MainControls.size
 
 ## Android Compose convenience
 
-Opt in only from an Android app or library already using the external Kotlin Android and Compose compiler plugins. Your module owns the Rive SDK dependency:
+Opt in only from an Android app or library already using the external Kotlin Android and Compose compiler plugins. The generator plugin adds the matching core and runtime libraries; the Android SDK dependency is exposed transitively:
 
 ```kotlin
 riveAssets {
     androidCompose.set(true)
 }
 
-dependencies {
-    implementation("app.rive:rive-android:11.17.2")
-}
 ```
 
-The generated `Rive` overloads use the stock SDK `rememberRiveFile`, `rememberArtboardResult`, `rememberStateMachineResult` and `Rive` composable. No extra player, cache, runtime dependency or resource-name lookup is installed. For the default generated package `rive.generated`:
+The compiled Android runtime `Rive` overloads use the stock SDK `rememberRiveFile`, `rememberArtboardResult`, `rememberStateMachineResult` and `Rive` composable. The plugin adds the matching-version `rive-asset-runtime` AAR when Compose is enabled. It does not replace the SDK renderer, add an extra player, or perform resource-name lookup. For the default generated catalog package `rive.generated`:
 
 ```kotlin
 import app.rive.Fit
 import app.rive.rememberRiveWorker
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import rive.generated.Rive
+import io.github.alexeymatjuk.riveassets.runtime.Rive
 import rive.generated.RiveAssets
 import com.example.app.R // your Android namespace
 
@@ -84,7 +81,7 @@ The raw-ID overload uses authored defaults. Generated paths keep their own packa
 The generated view is available with or without an explicit worker:
 
 ```kotlin
-import rive.generated.RiveAssetView
+import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
 import rive.generated.RiveAssets
 
 @Composable
@@ -100,8 +97,8 @@ fun OpeningPanelOnWorker(worker: app.rive.core.CommandQueue) {
 
 The same optional worker parameter applies to typed binding configurations.
 By default the view lazily leases one shared Rive worker for active
-`RiveAssetView` calls in the same Android lifecycle owner and generated
-catalog package. The last mounted view releases the shared worker's ownership
+`RiveAssetView` calls in the same Android lifecycle owner, including across
+independently generated catalog packages. The last mounted view releases the shared worker's ownership
 reference; SDK resources retain their own references until disposed. Reentering
 after all views have left creates a fresh worker. Audio follows the owner's
 resumed/paused lifecycle, without stopping audio owned by another SDK worker.
@@ -112,7 +109,7 @@ Passing an explicit worker borrows it without changing its lifecycle or
 ownership; keep that worker alive yourself (for example with the stock
 `rememberRiveWorker()`). The standalone `Rive(..., worker)` overloads continue
 to take an explicit worker. Sharing is not an unmanaged process-global worker
-and does not cross independent generated catalog packages.
+but can share across independent generated catalog packages in the same active lifecycle.
 
 ### Typed trigger listeners
 
@@ -131,12 +128,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.material3.Text
-import rive.generated.RiveAssetView
+import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
 import rive.generated.RiveAssets
 import rive.generated.RiveAssets.FontDbStationSign.BindingSchemas.StationSignViewModels
 import rive.generated.RiveAssets.FontDbStationSign.BindingSchemas.StationSignInstances
 import rive.generated.RiveAssets.FontDbStationSign.BindingSchemas.StationSignProperties
-import rive.generated.viewModel
+import io.github.alexeymatjuk.riveassets.runtime.viewModel
 
 @Composable
 fun StationSign() {
@@ -212,10 +209,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.rive.RiveFrameRate
-import rive.generated.LocalRiveFrameRate
-import rive.generated.LocalRivePaused
-import rive.generated.LocalRiveRespectReducedMotion
-import rive.generated.RiveAssetView
+import io.github.alexeymatjuk.riveassets.runtime.LocalRiveFrameRate
+import io.github.alexeymatjuk.riveassets.runtime.LocalRivePaused
+import io.github.alexeymatjuk.riveassets.runtime.LocalRiveRespectReducedMotion
+import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
 import rive.generated.RiveAssets
 
 @Composable
@@ -252,6 +249,6 @@ replace the loaded file, artboard, state machine, view-model instance or worker.
 
 For known unqualified `raw/*.riv`, the generated path holds a direct namespace-qualified `R.raw` reference, visible to Android resource tooling. Main `assets/**/*.riv` use their generated relative asset path with the Android `AssetManager` read on the IO dispatcher and SDK `RiveFileSource.Bytes`; Compose cancels the read when the source changes or leaves composition. No caller-supplied resource ID is paired with a generated path.
 
-JVM, KMP, and Android metadata-only modules keep the ordinary dependency-free catalog when `androidCompose` is off.
+JVM, KMP/JVM, and Android metadata-only modules automatically use `rive-asset-core` (portable metadata and typed descriptors, no Android, Rive SDK, or Compose dependencies). They do not get the Android runtime when `androidCompose` is off.
 
 See [catalog metadata](catalog.md), [Rive Android](https://rive.app/docs/runtimes/android/android), and [Rive Android API](https://api-docs.rive.app/android/latest/).

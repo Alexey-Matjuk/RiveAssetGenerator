@@ -8,6 +8,7 @@
 
 Use Rive animations like typed resources. Generate Swift and Kotlin file,
 artboard and state-machine paths at build time instead of passing strings.
+Generated metadata exposes timeline and ViewModel details.
 
 ## Setup
 
@@ -53,7 +54,11 @@ riveAssets {
 }
 ```
 
-Add Maven Central to plugin resolution as shown in [Android setup](docs/android.md), and add the native Rive SDK to your app.
+Add Maven Central to plugin resolution and dependencies as shown in
+[Android setup](docs/android.md). The plugin adds the matching compiled core
+library and, with Compose enabled, the Android runtime (including its Rive SDK
+dependency). Android runtime minSdk is **21 (Android 5.0)**; the metadata-only
+core is available for Kotlin/JVM and KMP JVM without Android or the Rive SDK.
 
 ## Usage
 
@@ -77,7 +82,7 @@ Put the file in `src/main/res/raw/opening_panel.riv`.
 
 ```kotlin
 import app.rive.rememberRiveWorker
-import rive.generated.Rive
+import io.github.alexeymatjuk.riveassets.runtime.Rive
 import rive.generated.RiveAssets
 
 // Inside a @Composable:

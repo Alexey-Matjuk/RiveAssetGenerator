@@ -30,11 +30,11 @@ import androidx.compose.ui.unit.dp
 import app.rive.core.CommandQueue
 import app.rive.rememberRiveWorker
 import kotlin.math.roundToInt
-import rive.generated.RiveAssetView
+import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
 import rive.generated.RiveAssets
 import rive.generated.RiveAssets.RatingAnimationAll.BindingSchemas.RatingAnimationProperties
 import rive.generated.RiveAssets.RatingAnimationAll.BindingSchemas.RatingAnimationViewModels
-import rive.generated.viewModel
+import io.github.alexeymatjuk.riveassets.runtime.viewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

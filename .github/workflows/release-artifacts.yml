@@ -260,10 +260,19 @@ jobs:
           python3 tools/check_rive_runtime.py
           python3 tools/swiftpm_distribution.py build --archives "$RUNNER_TEMP/cli-artifacts" \
             --output "$RUNNER_TEMP/release-kit" --version "$VERSION"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ ! -d "$sdk/platforms/android-36" ]]; then
+            sdkmanager "platforms;android-36"
+          fi
+          gradle -p android-libraries --no-daemon -PreleaseVersion="$VERSION" \
+            -PreleaseSourceCommit="$RELEASE_SHA" -PreleaseSourceTree="$RELEASE_TREE" \
+            :rive-asset-core:jvmTest :rive-asset-runtime:testReleaseUnitTest publishAllPublicationsToLocalTestRepository
           gradle -p gradle-plugin --no-daemon -PreleaseVersion="$VERSION" \
             -PreleaseSourceCommit="$RELEASE_SHA" -PreleaseSourceTree="$RELEASE_TREE" \
             -PcliArtifactsDir="$RUNNER_TEMP/cli-artifacts" test validatePlugins publishAllPublicationsToLocalTestRepository
           ./gradle-plugin/smoke/run.sh "file://$PWD/gradle-plugin/build/test-repository" "$VERSION"
+          ./gradle-plugin/smoke/kmp.sh "file://$PWD/gradle-plugin/build/test-repository" "$VERSION"
+          ./gradle-plugin/smoke/android.sh "file://$PWD/gradle-plugin/build/test-repository" "$VERSION"
           python3 tools/central_bundle.py --repository gradle-plugin/build/test-repository \
             --release "$RUNNER_TEMP/release-kit/package/RELEASE.json" \
             --write-manifest "$RUNNER_TEMP/release-kit/MAVEN-SHA256SUMS"
