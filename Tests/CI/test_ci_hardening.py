@@ -1,3 +1,4 @@
+from contextlib import redirect_stderr, redirect_stdout
 import importlib.util
 import io
 import os
@@ -72,6 +73,20 @@ class CIGateTests(unittest.TestCase):
 
 
 class SwiftDownloadRetryTests(unittest.TestCase):
+    def assert_attempt(self, action, attempt, status, expected_output):
+        # Simulated runner commands must never reach the real Actions runner.
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            observed_status = setup.run_attempt(action, VERSION, attempt)
+        self.assertEqual(observed_status, status)
+        # Keep diagnostics useful even when an assertion fails, while escaping
+        # both legacy and current runner command prefixes in the diff itself.
+        def safe(text):
+            return text.replace("::", r"\x3a\x3a").replace("##[", r"\x23\x23[")
+        self.assertTrue(stdout.getvalue() == expected_output,
+                        f"Expected {safe(expected_output)!r}, got {safe(stdout.getvalue())!r}")
+        self.assertTrue(stderr.getvalue() == "", f"Unexpected stderr: {safe(stderr.getvalue())!r}")
+
     def test_exact_observed_download_error_can_retry(self):
         self.assertTrue(setup.retryable_download(RESET, VERSION))
         self.assertTrue(setup.retryable_download(
@@ -110,12 +125,16 @@ class SwiftDownloadRetryTests(unittest.TestCase):
                 process = popen.return_value
                 process.stdout = io.StringIO(RESET)
                 process.wait.return_value = 1
-                self.assertEqual(setup.run_attempt(action, VERSION, 1), 0)
+                self.assert_attempt(
+                    action, 1, 0, RESET +
+                    "::warning title=Swift toolchain download interrupted::Retrying the pinned Swift download once; signature verification remains enabled.\n")
                 output.assert_called_once_with("retry", "true")
                 self.assertEqual(popen.call_args.kwargs["env"]["INPUT_SKIP-VERIFY-SIGNATURE"], "false")
                 output.reset_mock()
                 process.stdout = io.StringIO(RESET)
-                self.assertEqual(setup.run_attempt(action, VERSION, 2), 1)
+                self.assert_attempt(
+                    action, 2, 1, RESET +
+                    "::error title=Swift toolchain setup failed::No further retry; inspect setup-swift output.\n")
                 output.assert_called_once_with("transfer_interruption", "true")
 
     def test_signature_error_never_retry_and_checksum_mismatch_never_runs_node(self):
@@ -132,5 +151,7 @@ class SwiftDownloadRetryTests(unittest.TestCase):
                 process = popen.return_value
                 process.stdout = io.StringIO(RESET + "gpg: BAD signature\n")
                 process.wait.return_value = 1
-                self.assertEqual(setup.run_attempt(action, VERSION, 1), 1)
+                self.assert_attempt(
+                    action, 1, 1, RESET + "gpg: BAD signature\n" +
+                    "::error title=Swift toolchain setup failed::No further retry; inspect setup-swift output.\n")
                 output.assert_not_called()
