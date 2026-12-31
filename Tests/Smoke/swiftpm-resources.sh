@@ -154,13 +154,68 @@ swift build "$@"
 ! grep -F 'public static let `added`' "$source"
 echo "SwiftPM target resources: PASS"
 
-# Unknown configuration keys must fail a real plugin build.
-printf '{"unexpected":false}\n' >RiveCatalog.json
+# The shared CLI reports unknown keys as warnings without altering either
+# output format. Prove that the actual build plugin forwards the diagnostic
+# on a successful command and the generated catalog is byte-identical.
+cp "$source" before-configuration.swift
+printf '{"zUnexpected":false,"aUnexpected":null}\n' >RiveCatalog.json
+if ! swift build "$@" >warning-config.log 2>&1; then
+    cat warning-config.log; exit 1
+fi
+if ! sed -E $'s/\033\\[[0-9;]*m//g' warning-config.log | grep -F 'warning: Unknown catalog configuration keys: "aUnexpected", "zUnexpected"'; then
+    cat warning-config.log; echo "Missing configuration warning" >&2; exit 1
+fi
+cmp before-configuration.swift "$source"
+printf '{"configurationWarningsAsErrors":true,"zUnexpected":false,"aUnexpected":null}\n' >RiveCatalog.json
 if swift build "$@" >invalid-config.log 2>&1; then
     cat invalid-config.log
-    echo "Expected invalid configuration to fail" >&2; exit 1
+    echo "Expected strict configuration to fail" >&2; exit 1
 fi
-if ! grep -Fq 'Unknown catalog configuration keys: unexpected' invalid-config.log; then
+if ! sed -E $'s/\033\\[[0-9;]*m//g' invalid-config.log | grep -F 'error: Unknown catalog configuration keys: "aUnexpected", "zUnexpected"'; then
     cat invalid-config.log; echo "Unexpected configuration rejection" >&2; exit 1
 fi
-echo "Expected configuration rejection: unknown key PASS"
+cmp before-configuration.swift "$source"
+echo "Configuration warnings and strict rejection through SwiftPM: PASS"
+
+# In hosted CI exercise the actual CLI independently of the plugins. A warning
+# belongs on stderr only; both output formats must remain identical, and strict
+# or genuinely invalid configurations must never produce an output file.
+if [[ -n "${RIVE_CI_SMOKE_EXECUTABLE:-}" ]]; then
+    cli="$RIVE_CI_SMOKE_EXECUTABLE"
+    sample=Sources/Probe/Copied/nested/copied.riv
+    mkdir cli-configuration
+    printf '{}\n' >cli-configuration/valid.json
+    printf '{"configurationWarningsAsErrors":false,"unexpected":null}\n' >cli-configuration/warning.json
+    printf '{"configurationWarningsAsErrors":true,"unexpected":null}\n' >cli-configuration/strict.json
+    printf '{"configurationWarningsAsErrors":true}\n' >cli-configuration/strict-valid.json
+    printf '{"aliases":null}\n' >cli-configuration/invalid-aliases.json
+    printf '{"configurationWarningsAsErrors":"true"}\n' >cli-configuration/invalid-policy.json
+    printf '{' >cli-configuration/invalid-json.json
+    for format in swift json; do
+        for config in valid warning strict-valid; do
+            "$cli" --format "$format" --output "cli-configuration/$config.generated.$format" --config "cli-configuration/$config.json" "$sample" \
+                >"cli-configuration/$config-$format.stdout" 2>"cli-configuration/$config-$format.stderr"
+            test ! -s "cli-configuration/$config-$format.stdout"
+        done
+        cmp "cli-configuration/valid.generated.$format" "cli-configuration/warning.generated.$format"
+        cmp "cli-configuration/valid.generated.$format" "cli-configuration/strict-valid.generated.$format"
+        test ! -s "cli-configuration/valid-$format.stderr"
+        test ! -s "cli-configuration/strict-valid-$format.stderr"
+        grep -F 'warning: Unknown catalog configuration keys: "unexpected"' "cli-configuration/warning-$format.stderr"
+        for config in strict invalid-aliases invalid-policy invalid-json; do
+            rejected="cli-configuration/rejected-$config.$format"
+            if "$cli" --format "$format" --output "$rejected" --config "cli-configuration/$config.json" "$sample" \
+                >"cli-configuration/rejected-$config-$format.stdout" 2>"cli-configuration/rejected-$config-$format.stderr"; then
+                echo "Unexpected success for $config ($format)" >&2; exit 1
+            fi
+            test ! -e "$rejected"
+            test ! -s "cli-configuration/rejected-$config-$format.stdout"
+            grep -F 'error: ' "cli-configuration/rejected-$config-$format.stderr"
+        done
+        grep -F 'error: Unknown catalog configuration keys: "unexpected"' "cli-configuration/rejected-strict-$format.stderr"
+        grep -F 'error: Invalid catalog configuration' "cli-configuration/rejected-invalid-json-$format.stderr"
+        grep -F 'at "aliases":' "cli-configuration/rejected-invalid-aliases-$format.stderr"
+        grep -F 'at "configurationWarningsAsErrors":' "cli-configuration/rejected-invalid-policy-$format.stderr"
+    done
+    echo "Standalone CLI configuration diagnostics (Swift and JSON): PASS"
+fi

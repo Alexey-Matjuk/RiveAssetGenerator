@@ -200,21 +200,46 @@ struct MetadataTests {
         #expect(throws: RiveMetadataError.self) { try reader.read(invalidName.data) }
     }
 
-    @Test func configurationRejectsUnknownKeysAndExplicitNullValues() throws {
+    @Test func configurationWarnsOnUnknownKeysByDefault() throws {
+        let json = #"{"zUnexpected":{"ignored":true},"aliases":{"panel":"welcome"},"includeMetadata":false,"aUnexpected":null}"#
+        let configuration = try JSONDecoder().decode(RiveCatalogConfiguration.self, from: Data(json.utf8))
+        #expect(configuration.aliases == ["panel": "welcome"])
+        #expect(!configuration.configurationWarningsAsErrors)
+        #expect(configuration.configurationWarnings == [
+            #"Unknown catalog configuration keys: "aUnexpected", "includeMetadata", "zUnexpected""#
+        ])
+    }
+
+    @Test func configurationWarningsCanBePromotedToErrors() throws {
         let decoder = JSONDecoder()
+        let permissive = try decoder.decode(RiveCatalogConfiguration.self,
+            from: Data(#"{"unexpected":false,"configurationWarningsAsErrors":false}"#.utf8))
+        #expect(!permissive.configurationWarningsAsErrors)
+        #expect(permissive.configurationWarnings == [#"Unknown catalog configuration keys: "unexpected""#])
         for json in [
-            #"{"resourceDirectories":["Resources"]}"#,
-            #"{"paths":["Resources"]}"#,
-            #"{"paths":null}"#,
-            #"{"assets":{"hello":{"identifier":"world"}}}"#,
-            #"{"phases":{}}"#,
-            #"{"unexpected":true}"#,
+            #"{"configurationWarningsAsErrors":true,"unexpected":true}"#,
+            #"{"unexpected":true,"configurationWarningsAsErrors":true}"#,
+            #"{"configurationWarningsAsErrors":true,"includeMetadata":false}"#,
         ] {
             #expect(throws: RiveMetadataError.self) {
                 try decoder.decode(RiveCatalogConfiguration.self, from: Data(json.utf8))
             }
         }
-        for json in [#"{"aliases":null}"#] {
+    }
+
+    @Test func configurationRejectsInvalidJSONAndKnownTypes() throws {
+        let decoder = JSONDecoder()
+        for json in [
+            "{", "[]", "null", "true",
+            #"{"aliases":null}"#,
+            #"{"aliases":[]}"#,
+            #"{"aliases":{"panel":1}}"#,
+            #"{"configurationWarningsAsErrors":null}"#,
+            #"{"configurationWarningsAsErrors":"true"}"#,
+            #"{"configurationWarningsAsErrors":1}"#,
+            #"{"configurationWarningsAsErrors":false,"aliases":null,"unexpected":true}"#,
+            #"{"configurationWarningsAsErrors":true,"aliases":[],"unexpected":true}"#,
+        ] {
             #expect(throws: DecodingError.self) {
                 try decoder.decode(RiveCatalogConfiguration.self, from: Data(json.utf8))
             }
@@ -225,8 +250,15 @@ struct MetadataTests {
         let decoder = JSONDecoder()
         let empty = try decoder.decode(RiveCatalogConfiguration.self, from: Data("{}".utf8))
         #expect(empty == .init())
+        #expect(empty.configurationWarnings.isEmpty)
         let aliases = try decoder.decode(RiveCatalogConfiguration.self, from: Data(#"{"aliases":{"panel":"welcome"}}"#.utf8))
         #expect(aliases == .init(aliases: ["panel": "welcome"]))
+        let strict = try decoder.decode(RiveCatalogConfiguration.self,
+            from: Data(#"{"configurationWarningsAsErrors":true,"aliases":{"panel":"welcome"}}"#.utf8))
+        #expect(strict == .init(aliases: ["panel": "welcome"], configurationWarningsAsErrors: true))
+        #expect(strict.configurationWarnings.isEmpty)
+        let encoded = try JSONEncoder().encode(strict)
+        #expect(try decoder.decode(RiveCatalogConfiguration.self, from: encoded) == strict)
     }
 
     @Test func metadataIsAlwaysIncludedWithOrWithoutConfiguration() throws {
@@ -264,7 +296,8 @@ struct MetadataTests {
         let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(custom)) as? [String: Any])
         #expect(json["aliases"] as? [String: String] == ["opening_panel": "welcomePanel"])
 
-        #expect(Set(json.keys) == ["aliases"])
+        #expect(Set(json.keys) == ["aliases", "configurationWarningsAsErrors"])
+        #expect(json["configurationWarningsAsErrors"] as? Bool == false)
         #expect(Set(defaultsJSON[0].keys) == ["resource", "identifier", "metadata"])
         #expect(full.map(\.metadata) == defaults.map(\.metadata))
         let aliasOnly = try builder.build(files: files, configuration: .init(aliases: ["opening_panel": "customPanel"]))

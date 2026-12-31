@@ -78,6 +78,9 @@ let package = Package(name: "RiveRuntime",
 example = fixture / "Examples/iOS"
 shutil.copytree(repo / "Examples/iOS", example,
                 ignore=shutil.ignore_patterns(".build", ".swiftpm", "DerivedData", "xcuserdata", "*.xcuserstate"))
+# Only the disposable example package has this intentionally unknown key.
+# Check that Xcode surfaces the generator diagnostic without failing the build.
+(example / "BindingExampleAssets/RiveCatalog.json").write_text('{"configurationProbe":true}\n')
 
 PYTHON
 
@@ -92,7 +95,11 @@ xcodebuild \
     -clonedSourcePackagesDirPath "$fixture/SourcePackages" \
     -skipPackagePluginValidation \
     ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-    -parallel-testing-enabled NO build-for-testing
+    -parallel-testing-enabled NO build-for-testing 2>&1 | tee "$fixture/xcode-build.log"
+if ! sed -E $'s/\033\\[[0-9;]*m//g' "$fixture/xcode-build.log" | grep -F 'warning: Unknown catalog configuration keys: "configurationProbe"'; then
+    echo "Missing configuration warning in Xcode build output" >&2; exit 1
+fi
+echo "Xcode configuration warning: PASS"
 
 app="$fixture/DerivedData/Build/Products/Debug-iphonesimulator/RiveBindingExample.app"
 resource="$app/BindingExampleAssets_BindingExampleAssets.bundle/rating_animation_all.riv"
