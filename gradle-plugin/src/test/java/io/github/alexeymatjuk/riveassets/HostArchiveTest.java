@@ -8,6 +8,7 @@ import org.junit.rules.TemporaryFolder;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -25,6 +26,44 @@ public class HostArchiveTest {
         assertTrue(result.canExecute());
         assertArrayEquals(expected, Files.readAllBytes(result.toPath()));
         assertFalse(new File(result.getParentFile(), "LICENSE.Rive").exists());
+    }
+
+    @Test public void installsFreshExecutableInodeEvenWhenStagingWriterRemainsOpen() throws Exception {
+        // Linux refuses exec while any process holds a writable descriptor to
+        // the inode. Deliberately retain one here: no scheduling-dependent race.
+        File out = tmp.newFolder("held-writer");
+        Path staging = tmp.newFile("staging-binary").toPath();
+        Path destination = out.toPath().resolve("rive-catalog");
+        byte[] binary = Files.readAllBytes(Path.of("/bin/true"));
+        try (var writer = Files.newOutputStream(staging)) {
+            writer.write(binary);
+            writer.flush();
+            assertTrue(staging.toFile().setExecutable(true, true));
+            if (System.getProperty("os.name").equals("Linux")) {
+                IOException busy = assertThrows(IOException.class,
+                    () -> new ProcessBuilder(staging.toString()).start());
+                assertTrue(busy.getMessage(), busy.getMessage().contains("error=26")
+                    || busy.getMessage().contains("Text file busy"));
+            }
+            HostArchive.installExecutable(staging, destination);
+            assertArrayEquals(binary, Files.readAllBytes(destination));
+            assertTrue(destination.toFile().canExecute());
+            assertEquals(0, new ProcessBuilder(destination.toString()).start().waitFor());
+            assertArrayEquals(new String[]{"rive-catalog"}, out.list());
+        }
+    }
+
+    @Test public void failedCopyDoesNotReplaceExistingExecutableOrLeakTemporaryDirectory() throws IOException {
+        File out = tmp.newFolder("copy-failure");
+        Path destination = out.toPath().resolve("rive-catalog");
+        byte[] original = {1, 2, 3};
+        Files.write(destination, original);
+        Path missing = out.toPath().resolve("missing-validated-staging");
+        GradleException error = assertThrows(GradleException.class,
+            () -> HostArchive.installExecutable(missing, destination));
+        assertTrue(error.getMessage().contains("Could not copy rive-catalog executable (exit"));
+        assertArrayEquals(original, Files.readAllBytes(destination));
+        assertArrayEquals(new String[]{"rive-catalog"}, out.list());
     }
 
     @Test public void acceptsArchiveWithAllLicenseNotices() throws IOException {
