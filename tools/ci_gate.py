@@ -12,9 +12,8 @@ def required_matrix(scope, event):
     # matrix by asking the same planning function which produced it.
     mac = {"runner": "macos-26", "host": "macos-aarch64"}
     linux = {"runner": "ubuntu-24.04", "host": "linux-x86_64"}
-    intel = {"runner": "macos-26-intel", "host": "macos-x86_64"}
     if event == "workflow_dispatch":
-        return {"include": [mac, intel, linux]}
+        return {"include": [mac, linux]}
     return {"include": {DOCS: [], AUTOMATION: [], APPLE: [mac], ANDROID: [linux],
                         FULL: [mac, linux]}.get(scope, [mac, linux])}
 

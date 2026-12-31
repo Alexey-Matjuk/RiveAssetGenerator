@@ -36,7 +36,7 @@ to both platforms.
 | Apple | Only Apple runtime, iOS example/tests and Apple-only smoke tests | macOS arm64; native tests, Apple integration and iOS UI |
 | Android | Only Kotlin libraries, Gradle plugin, Android example/tests and Android-only smoke tests | Linux x86_64; native host tests, Kotlin/Android integration and Android UI |
 | Standard (both) | Common generator, metadata/native runtime, SwiftPM Core/plugin, shared dependencies/fixtures, CI rules, unknown paths, or mixed platform changes | macOS arm64 and Linux x86_64; both platform suites |
-| Full | Manual CI | macOS arm64, macOS x86_64 and Linux x86_64; both platform suites |
+| Full | Manual CI | macOS arm64 and Linux x86_64; both platform suites plus source-backed SwiftPM consumers |
 
 The classifier routes only explicitly platform-owned paths, never individual
 tests. Shared files include the Swift CLI, C++ runtime, Package.swift, the
@@ -47,7 +47,8 @@ mixed with platform code requires Standard validation. Docs alongside
 platform code do not broaden the selected platform. Both old and new sides
 of a rename are classified.
 
-Every CI run checks documentation links, Python tests and the classifier.
+Every CI run checks tracked relative Markdown links (not external links),
+Python tests for the CI/release tools, and the classifier.
 The tests execute the actual workflow scope shell and gate using real temporary
 Git histories for Fast, Apple, Android, shared and manual changes. Fast also
 checks diff whitespace. The final required `CI` job validates the exact
@@ -63,9 +64,10 @@ If the runner can finish its reporting step, UI failures include instructions
 for finding the seven-day diagnostic artifact and the precise job log.
 For a runner that disappears before reporting, the final gate still reports
 incomplete/cancelled validation and links to the run. No raw step output or
-credentials are copied into the summary.
+credentials are copied into the summary. Android consumer builds include
+Gradle stack traces in the job log for underlying packaging and compiler errors.
 
-Release artifact preparation remains an independent comprehensive three-host
+Release artifact preparation remains an independent comprehensive two-host
 build and consumer/package validation, with no classifier or compiler cache.
 Run full manual CI (including both UI suites) before publishing a release.
 
@@ -99,21 +101,31 @@ repeat-run benchmark, without writing a main cache. Fork and manual
 validation restore only. No Swift build directory, credentials or public
 release artifacts are cached.
 
-### Smoke tests
+### Test matrix
 
 Consumer smoke tests use disposable consumers and synthetic .riv fixtures.
-Example UI tests exercise the real authored Rive samples.
+Example UI tests exercise the real authored Rive samples. The two supported
+generator hosts are macOS arm64 (Apple Silicon) and Linux x86_64 (Intel/AMD).
 
-| Test | Verifies |
-| --- | --- |
-| [SwiftPM resources](../Tests/Smoke/swiftpm-resources.sh) | Declared resources, generated source and incremental builds; CI uses the freshly built executable, manual validation also tests the source dependency |
-| [SwiftPM binary](../Tests/Smoke/swiftpm-binary.sh) | A consuming app compiles and runs against the staged or released binary plugin |
-| [Apple bindings](../Tests/Smoke/apple-bindings.sh) | Shared runtime, generated typed bindings, and actual pinned SDK compatibility across its supported platform slices |
-| [iOS example](../Tests/Smoke/ios-example.sh) | One app/test build; separate actual simulator cases for rating binding and layout, with failure result bundle |
-| [Gradle JVM](../gradle-plugin/smoke/run.sh) | Maven plugin resolution, generated Kotlin API, configuration cache and resource changes |
-| [Gradle KMP](../gradle-plugin/smoke/kmp.sh) | Shared resource discovery and compiled multiplatform catalog |
-| [Android](../gradle-plugin/smoke/android.sh) | Native raw/asset ownership, Compose compilation and APK packaging (no device rendering) |
-| [Android example UI](../gradle-plugin/smoke/android-ui.sh) | Actual Android example on an API 36 hosted Linux emulator using the freshly published local test runtime |
+| Test group | macOS arm64 | Linux x86_64 | Verifies |
+| --- | :---: | :---: | --- |
+| CI tools and documentation | — | ✓ (every run) | Python tests for scope, gate, cache, toolchain setup, release packaging and publication; tracked relative Markdown links |
+| Generator unit tests | ✓ | ✓ | Swift Testing: metadata reader, typed source emitters, CLI |
+| [SwiftPM resources](../Tests/Smoke/swiftpm-resources.sh) | ✓ | ✓ | Declared resources, generated source and incremental builds using the freshly built executable; manual CI also exercises source-backed SwiftPM |
+| Release-mode generator | ✓ | ✓ | Build and run the CLI and validate host architecture, size and dynamic dependencies (static Linux binary) |
+| [Apple bindings](../Tests/Smoke/apple-bindings.sh) | ✓ | — | Typed binding and Trigger behavior, isolated resources and positive/negative compiler checks against the pinned SDK |
+| [Apple target compilation](../Tests/Smoke/apple-platforms.sh) | ✓ | — | iOS, macOS, tvOS, visionOS and Mac Catalyst API availability at their deployment floors; device and simulator SDK slices where applicable |
+| [iOS example](../Tests/Smoke/ios-example.sh) | ✓ | — | Build the example/test bundle, then run four XCTest simulator cases covering SwiftUI Binding, Observation, UIKit and layout |
+| Kotlin and Gradle unit tests | — | ✓ | Kotlin Core, Android Runtime and Gradle plugin tests; plugin validation |
+| [Gradle JVM](../gradle-plugin/smoke/run.sh) and [KMP](../gradle-plugin/smoke/kmp.sh) | — | ✓ | Local Maven plugin resolution, Kotlin generation, resource discovery, compilation and configuration-cache reuse |
+| [Android Compose](../gradle-plugin/smoke/android.sh) | — | ✓ | Raw/asset ownership, typed API compilation, binding checks and APK packaging |
+| Android example package | — | ✓ | Build the debug APK and verify the exact Rive sample bytes and notice |
+| [Android example UI](../gradle-plugin/smoke/android-ui.sh) | — | ✓ | Three real instrumentation cases: initial/two-way binding and independent playback, natural sizing and Trigger delivery on a hosted API 36 emulator |
+| [SwiftPM binary](../Tests/Smoke/swiftpm-binary.sh) | Release / local | Release / local | Compile and run a consumer against the staged or published binary plugin |
+
+The Apple SDK compilation checks are not UI executions on each target OS.
+The release artifact workflow additionally stages both host binaries and
+verifies the complete SwiftPM distribution and matching Maven package inventory.
 
 The iOS example builds for testing once and runs the UI cases without
 rebuilding. A failure retains the XCTest result bundle (including
@@ -123,11 +135,13 @@ render-dependent iOS test; deterministic layout checks do not need Metal.
 The Android UI check discovers the hosted runner's SDK tools (even if they
 are not on PATH), provisions missing official tools and an API 36 image, and
 verifies KVM before expensive native compilation. It later boots a disposable
-API 36 x86_64 emulator on that same runner using Google's supported
+API 36 x86_64 AOSP emulator on that same runner using Google's supported
 [`swangle` graphics mode](https://developer.android.com/studio/run/emulator-acceleration)
 (SwiftShader with ANGLE), installs the example and its instrumentation test APK,
 and retains per-test screenshots, sampled pixel diagnostics and logs for seven
-days. This mode was selected by actual hosted rendering comparisons; direct and
+days. The AOSP image omits unused Google Play services and passed all three
+unchanged tests in a same-APK comparison at the same API and viewport.
+This graphics mode was selected by actual hosted rendering comparisons; direct and
 deprecated indirect SwiftShader both produced blank Rive scenes in the stock
 SDK and generated adapter on the tested runner. Neither UI suite requires a
 personal Mac or phone; emulator/simulator results are not physical-device claims.
@@ -156,14 +170,14 @@ active. The repository owner runs these workflows on protected `main`:
 | Check Maven Signing Key | None (weekly or manual) | Open a reminder issue before the signing key expires |
 
 Use **Build and Publish Release** for new versions after configuring Maven
-credentials below. All three host builds must pass before publication.
+credentials below. Both host builds must pass before publication.
 Ordinary CI never publishes releases or uses the publishing credentials.
 The hosted workflows do not require a local Mac. Android SDK 36 is required for the compiled Kotlin runtime AAR release staging (provided by hosted Linux Actions).
 
 For separate GitHub publication, use the successful build's run ID and exact
 reviewed source SHA, not the current main SHA. Both GitHub publication paths
 verify the same kit, create or verify the exact protected source tag first,
-upload all eight assets to a draft at the exact thin commit, publish once,
+upload all verified assets to a draft at the exact thin commit, publish once,
 verify the immutable release and signed attestations, then remove the
 temporary release branch only after confirming the stable tag.
 

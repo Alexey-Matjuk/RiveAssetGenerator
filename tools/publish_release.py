@@ -369,7 +369,7 @@ def publish(api, root, version, source, run_id):
     expect(type(release_id) is int and release_id > 0, "Invalid draft release identifier")
     verify_release(api, release_id, version, distribution, draft=True)
     require_absent(api, stable_tag)
-    print(f"Draft release {release_id}; uploading all eight verified assets", flush=True)
+    print(f"Draft release {release_id}; uploading {len(expected)} verified assets", flush=True)
     for name, (digest, size) in expected.items():
         uploaded = api.json(f"/releases/{release_id}/assets?name={quote(name, safe='')}", "POST", upload=root / "assets" / name)
         expect(uploaded["name"] == name and uploaded["state"] == "uploaded" and
@@ -418,7 +418,7 @@ def verify_attestation(api, version, source, distribution, release_id):
             time.sleep(10)
         for name in sorted(asset_names(version)):
             gh("verify-asset", version, str(directory / name), check=True)
-    print("Signed release and all eight asset attestations verified")
+    print("Signed release and all asset attestations verified")
 
 
 def main():

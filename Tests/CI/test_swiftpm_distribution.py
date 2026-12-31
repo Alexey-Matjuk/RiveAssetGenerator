@@ -15,7 +15,6 @@ from zipfile import ZipFile
 REPO = Path(__file__).resolve().parents[2]
 HOSTS = {
     "macos-aarch64": ("os(macOS) && arch(arm64)", ["arm64-apple-macosx"]),
-    "macos-x86_64": ("os(macOS) && arch(x86_64)", ["x86_64-apple-macosx"]),
     "linux-x86_64": ("os(Linux) && arch(x86_64)", ["x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"]),
 }
 PLUGIN = "Plugins/RiveCatalogPlugin/plugin.swift"
@@ -39,7 +38,7 @@ def binary(host):
     data = bytearray(40)
     if host.startswith("macos"):
         data[:4] = b"\xcf\xfa\xed\xfe"
-        struct.pack_into("<I", data, 4, 0x0100000C if host.endswith("aarch64") else 0x01000007)
+        struct.pack_into("<I", data, 4, 0x0100000C)
     else:
         data[:6] = b"\x7fELF\x02\x01"
         struct.pack_into("<H", data, 18, 62)
@@ -166,7 +165,7 @@ class SwiftPMDistributionTests(unittest.TestCase):
         match = re.search(r"Swift version (\d+)\.(\d+)", output)
         if not match or tuple(map(int, match.groups())) < (6, 2):
             return
-        host = {("Darwin", "arm64"): "macos-aarch64", ("Darwin", "x86_64"): "macos-x86_64",
+        host = {("Darwin", "arm64"): "macos-aarch64",
                 ("Linux", "x86_64"): "linux-x86_64"}.get((platform.system(), platform.machine()))
         args = [swift, "package", "--package-path", str(kit / "package"), "--cache-path", str(self.root / "cache"),
                 "--disable-dependency-cache", "--disable-netrc"]
@@ -187,8 +186,8 @@ class SwiftPMDistributionTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("no prebuilt tool for this build host", result.stderr)
 
-    def test_stable_distribution_all_three_host_branches(self):
-        version = "0.1.1"
+    def test_stable_distribution_both_host_branches(self):
+        version = "0.2.0"
         kit = self.build("release", version)
         record = self.assert_kit(kit, version, list(HOSTS))
         self.assert_manifest_selection(kit, record)
@@ -203,6 +202,20 @@ class SwiftPMDistributionTests(unittest.TestCase):
         self.assertIn("Single-host smoke requires a prerelease version", self.pack("build", "--archives", self.archives,
                       "--output", self.root / "bad-version", "--version", "0.1.1", "--test-host", "macos-aarch64",
                       success=False).stderr)
+
+    def test_retired_macos_host_and_wrong_macho_architecture_are_rejected(self):
+        path = self.root / "intel"
+        executable = bytearray(binary("macos-aarch64"))
+        struct.pack_into("<I", executable, 4, 0x01000007)
+        path.write_bytes(executable)
+        output = self.root / "rejected-host"
+        failure = self.pack("host", "--host", "macos-x86_64", "--binary", path,
+                            "--output", output, success=False)
+        self.assertIn("invalid choice", failure.stderr)
+        failure = self.pack("host", "--host", "macos-aarch64", "--binary", path,
+                            "--output", output, success=False)
+        self.assertIn("Incorrect Mach-O host", failure.stderr)
+        self.assertFalse(output.exists())
 
     def test_tampered_host_archive_cannot_be_repackaged(self):
         path = self.archives / "rive-catalog-macos-aarch64.zip"

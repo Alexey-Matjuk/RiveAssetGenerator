@@ -1,6 +1,10 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
+#if os(macOS) && !arch(arm64)
+#error("RiveAssetGenerator requires an Apple Silicon Mac.")
+#endif
+
 // The app-side SDK is available on Apple build hosts only. The Linux host
 // CLI and neutral generated resource product never link the Apple runtime.
 #if os(macOS)

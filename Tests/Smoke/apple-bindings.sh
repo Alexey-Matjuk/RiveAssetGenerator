@@ -2,8 +2,8 @@
 # Test emitted source against the actual pinned Apple SDK, not a hand-written
 # fake SDK. No Metal device is needed for the channel/resource tests.
 set -euo pipefail
+[[ "$(uname -s):$(uname -m)" == Darwin:arm64 ]] || { echo "Apple SDK checks require an Apple Silicon Mac." >&2; exit 1; }
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
-test "$(uname -s)" = Darwin
 cli="${RIVE_CI_SMOKE_EXECUTABLE:?Supply the built rive-catalog executable}"
 test -x "$cli"
 fixture="$(mktemp -d)"

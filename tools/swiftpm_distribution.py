@@ -16,12 +16,10 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 REPO = Path(__file__).resolve().parents[1]
 HOSTS = {
     "macos-aarch64": ["arm64-apple-macosx"],
-    "macos-x86_64": ["x86_64-apple-macosx"],
     "linux-x86_64": ["x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"],
 }
 HOST_CONDITIONS = {
     "macos-aarch64": "os(macOS) && arch(arm64)",
-    "macos-x86_64": "os(macOS) && arch(x86_64)",
     "linux-x86_64": "os(Linux) && arch(x86_64)",
 }
 NOTICES = {"LICENSE": 64 * 1024, "LICENSE.Rive": 64 * 1024,
@@ -137,9 +135,10 @@ def notice_names(host):
 
 
 def verify_binary(host, data):
+    expect(host in HOSTS, f"Unsupported host: {host}")
     expect(0 < len(data) <= MAX_BINARY, f"Invalid executable size: {host}")
-    if host.startswith("macos-"):
-        cpu = 0x0100000C if host == "macos-aarch64" else 0x01000007
+    if host == "macos-aarch64":
+        cpu = 0x0100000C
         expect(len(data) >= 8 and data[:4] == b"\xcf\xfa\xed\xfe" and
                struct.unpack_from("<I", data, 4)[0] == cpu, f"Incorrect Mach-O host: {host}")
     else:

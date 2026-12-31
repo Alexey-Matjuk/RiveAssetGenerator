@@ -95,7 +95,7 @@ fun RatingView() {
 | Mac Catalyst | 14+ | 17+ |
 
 - Rive Apple SDK 6.32.1 (provided by the runtime product); UIKit facade on UIKit platforms, AppKit-backed SwiftUI on macOS. See [Apple platform support](docs/apple-platform-support.md) for compile verification and limitations.
-- Build tools: Swift 6.2+, [Xcode 26+](https://developer.apple.com/documentation/xcode-release-notes/xcode-26-release-notes) for Apple apps. Xcode 26 requires macOS 15.6+ on its **host** (later versions have their own host requirements); this is separate from the app deployment floors above. Verified with Xcode 27.3. Released generator CLI hosts: macOS arm64/x86_64 and Linux x86_64.
+- Build tools: Swift 6.2+, [Xcode 26+](https://developer.apple.com/documentation/xcode-release-notes/xcode-26-release-notes) for Apple apps. Xcode 26 requires macOS 15.6+ on its **host** (later versions have their own host requirements); this is separate from the app deployment floors above. Verified with Xcode 27.3. Released generator CLI hosts: macOS arm64 and Linux x86_64.
 
 #### SwiftPM / Xcode
 
@@ -125,7 +125,7 @@ Use a published release version and Xcode's normal plugin approval.
 
 - App: Android 5.0+ (API 21; [Rive Android 11.17.2 SDK](https://github.com/rive-app/rive-android/blob/11.17.2/kotlin/build.gradle.kts#L53-L55)). API 21 consumer build/package verified; the runnable rating example sets minSdk 23 and was exercised on an API 36 emulator. Separate trigger delivery tests also ran there. No device-rendering claim at API 21.
 - Build tools: JDK 17+; tested Gradle 8.14.1, AGP 8.13.2, Kotlin Android/Compose 2.1.20, compileSdk 36, JDK 21. Kotlin JVM/KMP metadata-only generation tested with Kotlin 2.2.21.
-- Generator CLI hosts: macOS arm64/x86_64 or Linux x86_64. JVM/KMP metadata-only catalogs do not link the Rive SDK (KMP JVM target verified; Native, JS and Wasm variants are not published). See [Android compatibility](docs/android.md#compatibility) for the verified Kotlin targets.
+- Generator CLI hosts: macOS arm64 or Linux x86_64. JVM/KMP metadata-only catalogs do not link the Rive SDK (KMP JVM target verified; Native, JS and Wasm variants are not published). See [Android compatibility](docs/android.md#compatibility) for the verified Kotlin targets.
 
 #### Gradle / Maven Central
 

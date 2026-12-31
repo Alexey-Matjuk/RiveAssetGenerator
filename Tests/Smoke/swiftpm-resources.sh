@@ -24,8 +24,9 @@ repo, package, executable = map(Path, sys.argv[1:])
 sys.path.insert(0, str(repo / "tools"))
 from swiftpm_distribution import HOSTS
 host = {("Darwin", "arm64"): "macos-aarch64",
-        ("Darwin", "x86_64"): "macos-x86_64",
-        ("Linux", "x86_64"): "linux-x86_64"}[(platform.system(), platform.machine())]
+        ("Linux", "x86_64"): "linux-x86_64"}.get((platform.system(), platform.machine()))
+if host is None:
+    raise SystemExit("Unsupported build host. Use macOS arm64 or Linux x86_64.")
 root = package / "RiveCatalog.artifactbundle"
 binary = root / host / "bin/rive-catalog"
 binary.parent.mkdir(parents=True)

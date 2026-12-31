@@ -30,11 +30,19 @@ class CompiledMavenArtifacts(unittest.TestCase):
             Path(str(stem) + f"-{host}.zip").write_bytes(host.encode())
         return release, module
 
-    def test_legacy_kit_remains_exactly_ten_artifacts(self):
+    def test_plugin_and_cli_only_kit_requires_nine_artifacts(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             record, _ = self.fixture(root, "0.1.1")
-            self.assertEqual(len(central.publication(root, record, complete=True)), 10)
+            self.assertEqual(len(central.publication(root, record, complete=True)), 9)
+
+    def test_retired_host_is_rejected_before_maven_staging(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            record, _ = self.fixture(root, "0.2.0")
+            record["hosts"]["macos-x86_64"] = {"archiveSHA256": "a" * 64}
+            with self.assertRaisesRegex(ValueError, "Unknown or missing hosts"):
+                central.publication(root, record, complete=True)
 
     def test_new_kit_requires_all_compiled_libraries_and_matching_versions(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -49,7 +57,7 @@ class CompiledMavenArtifacts(unittest.TestCase):
             metadata = {"variants":[{"available-at":{"group":central.GROUP,"module":central.CORE_JVM,"version":"0.2.0","url":f"../../{central.CORE_JVM}/0.2.0/{central.CORE_JVM}-0.2.0.module"}}]}
             metadata_file.write_text(json.dumps(metadata))
             files = central.publication(root, record, complete=True)
-            self.assertEqual(len(files), 26)
+            self.assertEqual(len(files), 25)
             manifest = central.artifact_manifest(root, files)
             self.assertIn(b"rive-asset-runtime-0.2.0.aar", manifest)
             self.assertIn(b"rive-asset-core-jvm-0.2.0.jar", manifest)

@@ -23,7 +23,7 @@ CAP = 1536 * 1024 * 1024
 MAX_SIZE = "1G"
 SCHEMA = "rive-cxx-objects-v1"
 REPO = Path(__file__).resolve().parents[1]
-HOSTS = ("macos-aarch64", "macos-x86_64", "linux-x86_64")
+HOSTS = ("macos-aarch64", "linux-x86_64")
 # Index output is not a compilation product needed by CI; disabling it makes
 # compiler caching safe. Keep debug information, with a canonical debug cwd.
 # SwiftBuild does not send Clang compilations through CC in the hosted

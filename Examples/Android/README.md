@@ -61,7 +61,7 @@ RIVE_CATALOG_EXECUTABLE="$PWD/.build/release/rive-catalog" \
   -PriveExampleUiTests=true :app:connectedDebugAndroidTest
 ```
 
-CI provisions a fresh accelerated Linux x86_64 API 36 emulator using the
+CI provisions a fresh accelerated Linux x86_64 API 36 AOSP emulator using the
 supported `swangle` graphics backend (SwiftShader with ANGLE), uses the
 actual local-test Maven publication, and requires all three instrumentation test
 cases to execute and pass. On failure it preserves per-test screenshots,

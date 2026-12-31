@@ -95,8 +95,11 @@ prepare_android_sdk() {
 }
 
 prepare_android_image() {
-    image="system-images;android-36;google_apis;x86_64"
-    local image_dir="$sdk/system-images/android-36/google_apis/x86_64"
+    # The examples do not depend on Google Play services. Use the official
+    # AOSP image proven to render and pass the same three instrumentation
+    # tests at the same API, architecture and viewport as Google APIs.
+    image="system-images;android-36;default;x86_64"
+    local image_dir="$sdk/system-images/android-36/default/x86_64"
     if [[ ! -f "$image_dir/system.img" ]]; then
         if ! "$sdkmanager" --sdk_root="$sdk" --install "$image" > "$artifacts/sdkmanager.txt" 2>&1; then
             android_sdk_failure "Required system image provisioning failed; inspect sdkmanager.txt"; return 1

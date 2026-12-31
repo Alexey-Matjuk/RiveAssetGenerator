@@ -273,7 +273,7 @@ jobs:
           set -euo pipefail
           mkdir -p host-stage
           case "$HOST:$(uname -m)" in
-            macos-aarch64:arm64|macos-x86_64:x86_64|linux-x86_64:x86_64) ;;
+            macos-aarch64:arm64|linux-x86_64:x86_64) ;;
             *) echo "Incorrect runner architecture"; exit 1 ;;
           esac
           build_args=(-c release)
@@ -413,7 +413,7 @@ jobs:
           for config in debug release; do
             enabled="$DEBUG_ENABLED"
             [[ "$config" == release ]] && enabled="$RELEASE_ENABLED"
-            # Each cache has a 1.5 GiB raw cap: six host/config entries <=9 GiB.
+            # Each cache has a 1.5 GiB raw cap: four host/config entries <=6 GiB.
             result="$(mktemp "$RUNNER_TEMP/rive-cache-size.XXXXXX")"
             GITHUB_OUTPUT="$result" python3 tools/ci_compiler_cache.py eligible --enabled "$enabled" \
               --cache "$RUNNER_TEMP/rive-objects-$config" --disabled "$RUNNER_TEMP/rive-objects-$config-disabled"

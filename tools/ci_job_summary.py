@@ -48,7 +48,6 @@ STAGES = {
 HOSTS = {
     "classification": "Change scope and documentation",
     "macos-aarch64": "Apple · macOS arm64",
-    "macos-x86_64": "Apple · macOS x86_64",
     "linux-x86_64": "Android / Linux · x86_64",
 }
 

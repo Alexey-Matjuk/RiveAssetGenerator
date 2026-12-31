@@ -106,7 +106,7 @@ class FakeGitHub:
             return self.assets
         if path == f"/releases/{RELEASE_ID}":
             if method == "PATCH":
-                assert payload == {"draft": False} and len(self.assets) == 8
+                assert payload == {"draft": False} and len(self.assets) == 6
                 assert "tags/" + VERSION not in self.refs and self.refs["tags/source/" + VERSION] == SOURCE
                 self.refs["tags/" + VERSION] = DIST
                 self.release.update(draft=False, immutable=True)
@@ -534,7 +534,7 @@ class CompleteKitTests(unittest.TestCase):
                         zipped.write(path, path.relative_to(kit).as_posix())
             args = ("--kit", archive, "--outer-sha256", hashlib.sha256(archive.read_bytes()).hexdigest(),
                     "--checkout", repo, "--source", source, "--version", VERSION)
-            self.assertIn(f"8 release assets, {7 + len(LIBRARY_SOURCES)} thin package files, 10 Maven artifacts", run("verify_release_kit.py", *args).stdout)
+            self.assertIn(f"6 release assets, {7 + len(LIBRARY_SOURCES)} thin package files, 9 Maven artifacts", run("verify_release_kit.py", *args).stdout)
             library = kit / "package" / LIBRARY_SOURCES[0]
             original_library = library.read_bytes()
             library.write_bytes(original_library + b"\n// tampered source")

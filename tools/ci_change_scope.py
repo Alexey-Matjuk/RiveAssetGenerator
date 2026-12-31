@@ -61,13 +61,12 @@ ANDROID_PATHS = frozenset({
 SHARED_PATHS = frozenset({"gradle-plugin/smoke/fixture.py"})
 
 APPLE_HOST = {"runner": "macos-26", "host": "macos-aarch64"}
-INTEL_HOST = {"runner": "macos-26-intel", "host": "macos-x86_64"}
 ANDROID_HOST = {"runner": "ubuntu-24.04", "host": "linux-x86_64"}
 
 
 def validation_matrix(scope, event):
     if event not in {"pull_request", "push"}:
-        return {"include": [APPLE_HOST, INTEL_HOST, ANDROID_HOST]}
+        return {"include": [APPLE_HOST, ANDROID_HOST]}
     if scope in {DOCS, AUTOMATION}:
         return {"include": []}
     if scope == APPLE:

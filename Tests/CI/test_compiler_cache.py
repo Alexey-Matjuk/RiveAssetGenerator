@@ -135,7 +135,7 @@ python3() {
 swift() { printf '%s\n' "$RUNNER_TEMP/bin"; }
 cp() { printf 'cp <%s>\n' "$@"; }
 '''
-        for host, architecture in (("macos-aarch64", "arm64"), ("macos-x86_64", "x86_64"), ("linux-x86_64", "x86_64")):
+        for host, architecture in (("macos-aarch64", "arm64"), ("linux-x86_64", "x86_64")):
             env = {**os.environ, "HOST": host, "TEST_ARCH": architecture, "RUNNER_TEMP": str(self.root),
                    "STATIC_SDK_CHECKSUM": "a" * 64, "CACHE_ENABLED": "true"}
             for script, option in ((probe, "--sdk"), (build, "--swift-sdk")):

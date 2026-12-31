@@ -113,7 +113,11 @@ providers.gradleProperty("cliArtifactsDir").orNull?.let { artifactsDir ->
         artifactId = "rive-catalog-cli"
         // This module consists of classified host ZIPs, not a Java library.
         pom { packaging = "pom" }
-        val hosts = providers.gradleProperty("cliHosts").orElse("macos-aarch64,macos-x86_64,linux-x86_64").get().split(",")
+        val supportedHosts = setOf("macos-aarch64", "linux-x86_64")
+        val hosts = providers.gradleProperty("cliHosts").orElse(supportedHosts.joinToString(",")).get().split(",")
+        require(hosts.isNotEmpty() && hosts.toSet().size == hosts.size && hosts.all { it in supportedHosts }) {
+            "Unsupported or duplicate CLI host: ${hosts.joinToString()}"
+        }
         for (host in hosts) {
             artifact(file("$artifactsDir/rive-catalog-$host.zip")) {
                 classifier = host
