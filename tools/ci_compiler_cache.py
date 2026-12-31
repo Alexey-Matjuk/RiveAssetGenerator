@@ -22,7 +22,7 @@ import time
 
 CAP = 1536 * 1024 * 1024
 MAX_SIZE = "1G"
-SCHEMA = "rive-cxx-objects-v1"
+SCHEMA = "rive-cxx-objects-v2"
 REPO = Path(__file__).resolve().parents[1]
 HOSTS = ("macos-aarch64", "linux-x86_64")
 # Index output is not a compilation product needed by CI; disabling it makes
@@ -46,6 +46,21 @@ def toolchain_clang():
     return clang
 
 
+def platform_identity():
+    # Hosted Linux runners can use different cloud VMs and kernel builds
+    # for the *same* runner image. The kernel release is not a C/C++ compile
+    # input for our user-space runtime. Keep OS ABI, distribution, machine,
+    # exact image, compiler, SDK, build recipe and ccache's content checks.
+    if platform.system() != "Linux":
+        return platform.platform()
+    distro = platform.freedesktop_os_release()
+    libc, version = platform.libc_ver()
+    values = ("Linux", platform.machine(), distro.get("ID"), distro.get("VERSION_ID"), libc, version)
+    if not all(values):
+        raise ValueError("Missing Linux distribution or libc ABI identity")
+    return json.dumps(values, separators=(",", ":"))
+
+
 def cache_key(host, config, sdk, sdk_checksum, clang, repo=REPO):
     # The Runtime commit and the compilation recipe are stable across unrelated
     # generator changes. ccache itself hashes individual compiler inputs.
@@ -64,7 +79,7 @@ def cache_key(host, config, sdk, sdk_checksum, clang, repo=REPO):
             raise ValueError("Static SDK requires its exact archive checksum")
         toolchain.append(capture("swift", "sdk", "list"))
     fingerprint = hashlib.sha256()
-    for part in [SCHEMA.encode(), host.encode(), config.encode(), platform.platform().encode(),
+    for part in [SCHEMA.encode(), host.encode(), config.encode(), platform_identity().encode(),
                  os.environ.get("ImageOS", "").encode(), os.environ.get("ImageVersion", "").encode(),
                  sdk.encode(), sdk_checksum.encode(), json.dumps(BUILD_FLAGS).encode(),
                  Path(__file__).read_bytes(), source, *toolchain]:
@@ -160,6 +175,9 @@ def prepare(args):
     try:
         clang = toolchain_clang()
         key = cache_key(args.host, args.config, args.sdk, args.sdk_checksum, clang)
+        print(f"Compiler cache identity: host={args.host}; config={args.config}; "
+              f"platform={platform_identity()}; image={os.environ.get('ImageOS', '')}/"
+              f"{os.environ.get('ImageVersion', '')}; key={key}")
         if not probe(args.config, args.sdk, clang):
             raise ValueError("Compiler object-cache probe did not demonstrate a warm hit")
         args.cache.mkdir(parents=True, exist_ok=True)
