@@ -126,6 +126,12 @@ class WorkflowSelectionTests(unittest.TestCase):
         self.assertNotIn("riveCatalogExecutable", smoke)
         self.assertNotIn("sdkmanager", smoke)
 
+    def test_ios_ui_does_not_prevent_independent_host_validation(self):
+        self.assertLess(WORKFLOW.index("        id: release-host\n"), WORKFLOW.index("        id: ios-ui\n"))
+        self.assertLess(WORKFLOW.index("        id: macos-gradle-host\n"), WORKFLOW.index("        id: ios-ui\n"))
+        ui = WORKFLOW.split("      - name: Test iOS example UI on the preinstalled simulator\n", 1)[1].split("      - ", 1)[0]
+        self.assertIn("!cancelled() && runner.os == 'macOS' && steps.ios-build.outcome == 'success'", ui)
+
     def test_release_workflow_builds_only_supported_hosts(self):
         release = (ROOT / ".github/workflows/release-artifacts.yml").read_text()
         rows = re.findall(r"^          - runner: ([^\n]+)\n            host: ([^\n]+)$",

@@ -109,9 +109,10 @@ fi # build or all
 if [[ "$phase" == test || ( "$phase" == all && "${RIVE_IOS_EXAMPLE_UI_TEST:-0}" == 1 ) ]]; then
     # Test only the already-built .xctestrun. A CI run asking for UI tests
     # must not silently substitute a compile-only pass.
-    device="$(python3 "$repo/tools/select_ios_simulator.py")"
     runs="$(find "$fixture/DerivedData/Build/Products" -maxdepth 1 -name '*.xctestrun' -type f)"
     [[ -n "$runs" && "$runs" != *$'\n'* ]] || { echo "Expected exactly one built .xctestrun" >&2; exit 1; }
+    python3 "$repo/tools/verify_ios_test_capture.py" "$runs"
+    device="$(python3 "$repo/tools/select_ios_simulator.py")"
     result="${RIVE_IOS_EXAMPLE_RESULT_BUNDLE:-$fixture/BindingExample.xcresult}"
     [[ ! -e "$result" ]] || { echo "Result bundle already exists: $result" >&2; exit 1; }
     echo "Running iOS example UI tests from prebuilt test bundle."

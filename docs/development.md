@@ -133,8 +133,11 @@ Xcode 27.3 explicitly for Swift Testing UI support, independently of the
 application/library deployment floors. The iOS example builds for testing
 once, then selects an ordinary iPhone on standard iOS 27.3 (or standard 27.2
 when 27.3 is unavailable), waits for boot readiness and runs all four UI cases
-without rebuilding. The result bundle is
-checked for the exact named passing cases; missing/failed/skipped tests
+without rebuilding. Xcode captures diagnostic screenshots rather than video:
+its screen-recording stop waiter was interrupting the next Swift Testing UI
+case after 30 seconds. CI checks the generated test configuration for the
+screenshot setting and retains the cases’ own PNG attachments. The result
+bundle is checked for the exact named passing cases; missing/failed/skipped tests
 (including a missing Metal device) do not count as a pass. Diagnostic
 screenshots and result bundles are retained for seven days. The independent
 layout probe does not require Metal and checks both SwiftUI geometry and

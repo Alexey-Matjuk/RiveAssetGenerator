@@ -228,28 +228,6 @@ jobs:
           RIVE_IOS_EXAMPLE_FIXTURE: ${{ runner.temp }}/rive-ios-example
           RIVE_IOS_EXAMPLE_PHASE: build
         run: ./Tests/Smoke/ios-example.sh
-      - name: Test iOS example UI on the preinstalled simulator
-        if: runner.os == 'macOS'
-        id: ios-ui
-        timeout-minutes: 15
-        env:
-          RIVE_CI_SMOKE_EXECUTABLE: ${{ steps.native-debug.outputs.executable }}
-          RIVE_APPLE_SDK: ${{ runner.temp }}/rive-apple-sdk/RiveRuntime.xcframework
-          RIVE_IOS_EXAMPLE_FIXTURE: ${{ runner.temp }}/rive-ios-example
-          RIVE_IOS_EXAMPLE_PHASE: test
-          RIVE_IOS_EXAMPLE_RESULT_BUNDLE: ${{ runner.temp }}/rive-ios-example/BindingExample.xcresult
-        run: ./Tests/Smoke/ios-example.sh
-      - name: Preserve iOS UI result bundle on failure
-        id: ios-artifact
-        if: failure() && steps.ios-ui.outcome == 'failure'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: ios-ui-failure-${{ matrix.host }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/rive-ios-example/BindingExample.xcresult
-            ${{ runner.temp }}/rive-ios-example/ui-test-results.json
-          retention-days: 7
-          if-no-files-found: warn
       - name: Verify source-backed SwiftPM plugin on full manual validation
         id: source-plugin
         if: github.event_name == 'workflow_dispatch'
@@ -364,6 +342,28 @@ jobs:
             publishAllPublicationsToLocalTestRepository
           ./gradle-plugin/smoke/run.sh "file://$PWD/gradle-plugin/build/test-repository" "$version" \
             --host-archive "$PWD/host-stage/rive-catalog-macos-aarch64.zip"
+      - name: Test iOS example UI on the preinstalled simulator
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.ios-build.outcome == 'success' }}
+        id: ios-ui
+        timeout-minutes: 15
+        env:
+          RIVE_CI_SMOKE_EXECUTABLE: ${{ steps.native-debug.outputs.executable }}
+          RIVE_APPLE_SDK: ${{ runner.temp }}/rive-apple-sdk/RiveRuntime.xcframework
+          RIVE_IOS_EXAMPLE_FIXTURE: ${{ runner.temp }}/rive-ios-example
+          RIVE_IOS_EXAMPLE_PHASE: test
+          RIVE_IOS_EXAMPLE_RESULT_BUNDLE: ${{ runner.temp }}/rive-ios-example/BindingExample.xcresult
+        run: ./Tests/Smoke/ios-example.sh
+      - name: Preserve iOS UI result bundle on failure
+        id: ios-artifact
+        if: failure() && steps.ios-ui.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-ui-failure-${{ matrix.host }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/rive-ios-example/BindingExample.xcresult
+            ${{ runner.temp }}/rive-ios-example/ui-test-results.json
+          retention-days: 7
+          if-no-files-found: warn
       - name: Compile Kotlin consumer using the actual Linux host artifact
         id: kotlin-consumer
         if: runner.os == 'Linux'
