@@ -57,3 +57,6 @@ The example intentionally creates a ready worker once at app startup so initiali
 errors (including a simulator with no Metal device) can be surfaced explicitly.
 Most apps can omit the worker parameter to use the runtime-wide lazy shared worker.
 For a dedicated worker use `worker: .custom { try await Worker() }`.
+
+The UI tests additionally exercise authored natural sizing and flexible width/height
+proposals using a dedicated layout probe that does not require a Metal device.

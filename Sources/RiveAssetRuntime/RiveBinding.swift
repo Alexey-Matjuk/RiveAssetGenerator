@@ -420,15 +420,17 @@ final class RiveAssetSession {
     private var fit: RiveRuntime.Fit = .contain(alignment: .center)
     private var backgroundColor: RiveRuntime.Color = .init(red: 0, green: 0, blue: 0, alpha: 0)
     private var onRive: (@MainActor (RiveRuntime.Rive?) -> Void)?
-    private var onError: (@MainActor (Error) -> Void)?
+    private var onFailure: (@MainActor (Error) -> Void)?
+    private var onDiagnostic: (@MainActor (Error) -> Void)?
 
     func update(_ plan: RiveBindingPlan, worker: RiveRuntime.Worker,
                 fit: RiveRuntime.Fit, backgroundColor: RiveRuntime.Color,
                 onRive: @escaping @MainActor (RiveRuntime.Rive?) -> Void,
-                onError: @escaping @MainActor (Error) -> Void) {
+                onFailure: @escaping @MainActor (Error) -> Void,
+                onDiagnostic: @escaping @MainActor (Error) -> Void) {
         let identity = plan.mountID()
         self.fit = fit; self.backgroundColor = backgroundColor
-        self.onRive = onRive; self.onError = onError
+        self.onRive = onRive; self.onFailure = onFailure; self.onDiagnostic = onDiagnostic
         if identity == gate.identity {
             self.plan = plan
             for (channel, descriptor) in zip(channels, plan.bindings) { channel.replaceDestination(descriptor) }
@@ -461,7 +463,7 @@ final class RiveAssetSession {
                     let channels = pending.map { binding in
                         binding.make(vm) { [weak self] error in
                             guard self?.isCurrent(token) == true else { return }
-                            self?.onError?(error)
+                            self?.onDiagnostic?(error)
                         }
                     }
                     self?.channels = channels
@@ -504,7 +506,7 @@ final class RiveAssetSession {
             } catch is CancellationError {} catch {
                 guard let self, self.isCurrent(token) else { return }
                 self.channels.forEach { $0.stop() }; self.channels.removeAll()
-                self.onError?(error)
+                self.onFailure?(error)
             }
         }
     }
@@ -521,7 +523,7 @@ final class RiveAssetSession {
     func cancel() {
         invalidate()
         onRive?(nil)
-        onRive = nil; onError = nil
+        onRive = nil; onFailure = nil; onDiagnostic = nil
     }
 
     deinit { loading?.cancel() }

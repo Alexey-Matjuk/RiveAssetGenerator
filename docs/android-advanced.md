@@ -114,6 +114,78 @@ ownership; keep that worker alive yourself (for example with the stock
 to take an explicit worker. Sharing is not an unmanaged process-global worker
 and does not cross independent generated catalog packages.
 
+### Presentation and layout
+
+`RiveAssetView` uses the authored artboard width and height as its default
+Compose dp size, including during loading or an error. The caller's ordinary
+`Modifier` and parent constraints override that natural size: use
+`Modifier.size(...)`, `fillMaxWidth().aspectRatio(...)`, or other Compose
+layout modifiers to resize it. In a scroll container an unbounded axis keeps
+the corresponding natural dimension. If an artboard has no positive finite
+dimensions, the parent supplies the layout constraints instead.
+The standalone `Rive(..., worker)` overload continues to leave layout entirely
+to its caller.
+
+On the API 36 emulator using ANGLE/SwiftShader, resizing a settled rating
+animation reproduced stale/cropped pixels in both `RiveAssetView` and the
+stock SDK 11.17.2 `Rive` composable. A fit or value change redrew the
+surface. This renderer/backend behavior was not verified on physical Android
+hardware; the adapter does not replace the native renderer or recreate the
+session as a resize workaround.
+
+The native Rive frame-rate policy, fit, background color, pointer-input mode,
+semantics and focus modes pass through to the SDK. The default frame rate is
+`RiveFrameRate.Unbounded`; `RiveFrameRate.Capped(30f)` limits frame production
+but does not slow animation time. The SDK's experimental semantics and focus
+modes require its native opt-in annotations when enabled. Its default
+`RivePointerInputMode.Consume` can consume scrolling gestures; use
+`RivePointerInputMode.Observe` if a scrollable parent also needs them.
+
+```kotlin
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import app.rive.RiveFrameRate
+import rive.generated.LocalRiveFrameRate
+import rive.generated.LocalRivePaused
+import rive.generated.LocalRiveRespectReducedMotion
+import rive.generated.RiveAssetView
+import rive.generated.RiveAssets
+
+@Composable
+fun PanelAnimations() {
+    CompositionLocalProvider(
+        LocalRiveFrameRate provides RiveFrameRate.Capped(30f),
+        LocalRivePaused provides false,
+        LocalRiveRespectReducedMotion provides true
+    ) {
+        RiveAssetView(RiveAssets.OpeningPanel.Panel.MainControls)
+        RiveAssetView(
+            RiveAssets.OpeningPanel.Panel.MainControls,
+            modifier = Modifier.size(160.dp, 90.dp),
+            frameRate = RiveFrameRate.Unbounded,
+            playing = true,
+            respectReducedMotion = false
+        )
+    }
+}
+```
+
+The default inherited pause and reduced-motion policy are both off.
+An explicit `playing` or `frameRate` overrides the inherited value. Opting
+into `respectReducedMotion` (locally or through the inherited policy) observes
+Android's global animator-duration-scale setting, with live observation and a
+refresh on resume: zero pauses time-based
+advancement, while the native SDK can still apply input and bindings at zero
+elapsed time. Local `respectReducedMotion = false` bypasses that policy.
+This does not change animation speed or claim to detect every manufacturer-
+specific accessibility setting or battery-saver mode; if the setting cannot
+be read the view does not force a pause. An opted-in reduced-motion pause
+overrides `playing = true`. Neither presentation controls nor resizing
+replace the loaded file, artboard, state machine, view-model instance or worker.
+
 For known unqualified `raw/*.riv`, the generated path holds a direct namespace-qualified `R.raw` reference, visible to Android resource tooling. Main `assets/**/*.riv` use their generated relative asset path with the Android `AssetManager` read on the IO dispatcher and SDK `RiveFileSource.Bytes`; Compose cancels the read when the source changes or leaves composition. No caller-supplied resource ID is paired with a generated path.
 
 JVM, KMP, and Android metadata-only modules keep the ordinary dependency-free catalog when `androidCompose` is off.

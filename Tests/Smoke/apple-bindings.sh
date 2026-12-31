@@ -77,6 +77,17 @@ import UIKit
     _ = RiveAssetView(.chest.panel.main, worker: .shared)
     _ = RiveAssetView(.chest.panel.main, worker: .custom(worker))
     _ = RiveAssetView(.chest.panel.main, worker: .custom { try await Worker() })
+    _ = RiveAssetView(.chest.panel.main)
+        .resizable().fit(.cover(alignment: .center))
+        .backgroundColor(.init(red: 0, green: 0, blue: 0, alpha: 0))
+        .frameRate(.range(minimum: 15, maximum: 60, preferred: nil))
+        .paused(false).respectReducedMotion()
+        .keyboardFocused(true, onResult: { _, _ in })
+        .placeholder { ProgressView() }
+        .onFailure { _ in }.onDiagnostic { _ in }.onLoadStateChange { _ in }
+        .scaledToFit().frame(width: 150)
+        .riveFrameRate(.fps(24)).rivePaused().riveRespectReducedMotion()
+
     let path = RiveAssets.chest.panel.main
     precondition(path.artboardName == "Panel" && path.stateMachineName == "Main")
     precondition(path.resourceName == "chest" && path.size.width == 320)

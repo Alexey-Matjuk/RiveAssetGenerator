@@ -164,7 +164,7 @@ final class AndroidBindingCatalog {
             @Composable
             private fun RenderBoundRive(
                 file: RiveFile, board: Artboard, machine: StateMachine, configuration: RiveConfiguration<*>,
-                worker: CommandQueue, modifier: Modifier, playing: Boolean, fit: Fit,
+                worker: CommandQueue, presentation: RivePresentation,
                 loading: @Composable () -> Unit, error: @Composable (Throwable) -> Unit
             ) {
                 when (val result = rememberViewModelInstanceResult(file, configuration.source)) {
@@ -181,8 +181,7 @@ final class AndroidBindingCatalog {
                         when {
                             failure != null -> error(failure.throwable)
                             statuses.any { it is Result.Loading } -> loading()
-                            else -> NativeRive(file, modifier = modifier, playing = playing, artboard = board,
-                                stateMachine = machine, viewModelInstance = instance, fit = fit)
+                            else -> RenderNativeRive(file, presentation, board, machine, instance)
                         }
                     }
                 }
