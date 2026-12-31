@@ -11,19 +11,21 @@ public class KotlinPathsTest {
             board("Panel", "Main controls"), board("Other", "Other machine"));
         var unrelated = asset("unrelated", "unrelated", board("Panel", "Main controls"));
         String source = KotlinCatalog.render("sample.generated", List.of(opening, unrelated));
-        assertTrue(source.contains("val asset_openingPanel: RiveAsset"));
+        assertFalse(source.contains("val asset_"));
+        assertTrue(source.contains("object OpeningPanel : RiveAsset"));
+        assertTrue(source.contains("listOf(RiveAssets.OpeningPanel, RiveAssets.Unrelated)"));
         assertTrue(source.contains("val entries: List<RiveAsset>"));
-        assertTrue(source.contains("object OpeningPanel : RivePath {\n" +
-            "        override val resource: String = \"opening_panel\"\n" +
-            "        override val artboardName: String? = null\n" +
-            "        override val stateMachineName: String? = null"));
-        assertTrue(source.contains("object Panel : RivePath {\n" +
-            "            override val resource: String get() = RiveAssets.OpeningPanel.resource\n" +
-            "            override val artboardName: String = \"Panel\"\n" +
-            "            override val stateMachineName: String? = null"));
-        assertTrue(source.contains("get() = RiveAssets.OpeningPanel.Panel.artboardName"));
-        assertTrue(source.contains("override val stateMachineName: String = \"Main controls\""));
-        assertTrue(source.contains("get() = RiveAssets.Unrelated.Panel.artboardName"));
+        assertTrue(source.contains("override val resource: String = \"opening_panel\""));
+        assertTrue(source.contains("override val identifier: String = \"openingPanel\""));
+        assertTrue(source.contains("override val metadata: RiveMetadata by lazy {"));
+        assertTrue(source.contains("object Panel : RivePath {"));
+        assertTrue(source.contains("val asset: RiveAssets.OpeningPanel get() = RiveAssets.OpeningPanel"));
+        assertTrue(source.contains("val metadata: RiveArtboard get() = asset.metadata.artboards[0]"));
+        assertTrue(source.contains("override val artboardName: String get() = metadata.name"));
+        assertTrue(source.contains("val artboard: RiveAssets.OpeningPanel.Panel get() = RiveAssets.OpeningPanel.Panel"));
+        assertTrue(source.contains("val metadata: RiveStateMachine get() = artboard.metadata.stateMachines[0]"));
+        assertTrue(source.contains("override val stateMachineName: String get() = metadata.name"));
+        assertTrue(source.contains("val artboard: RiveAssets.Unrelated.Panel get() = RiveAssets.Unrelated.Panel"));
     }
 
     @Test public void allSelectionLevelsExposeNonoptionalSizeFromTheirOwningArtboard() {
@@ -32,9 +34,10 @@ public class KotlinPathsTest {
         String source = KotlinCatalog.render("sample.generated", List.of(opening));
         assertTrue(source.contains("data class RiveSize(val width: Double, val height: Double)"));
         assertTrue(source.contains("val size: RiveSize"));
-        assertTrue(source.contains("override val size: RiveSize get() = RiveAssets.asset_openingPanel.metadata.artboards[0].size"));
-        assertTrue(source.contains("override val size: RiveSize get() = RiveAssets.asset_openingPanel.metadata.artboards[1].size"));
-        assertTrue(source.contains("override val size: RiveSize get() = RiveAssets.OpeningPanel.Other.size"));
+        assertTrue(source.contains("override val size: RiveSize get() = metadata.artboards[0].size"));
+        assertTrue(source.contains("val metadata: RiveArtboard get() = asset.metadata.artboards[1]"));
+        assertTrue(source.contains("override val size: RiveSize get() = artboard.size"));
+        assertTrue(source.contains("override val size: RiveSize get() = metadata.size"));
         assertFalse(source.contains("artboardSize"));
     }
 
@@ -52,7 +55,7 @@ public class KotlinPathsTest {
         assertFalse(source.contains("object Same : RivePath"));
         assertTrue(source.contains("object MainControls : RivePath"));
         assertTrue(source.contains("object MainControls_2 : RivePath"));
-        assertTrue(source.contains("RiveAssets.asset_sample.metadata.artboards[2].size"));
+        assertTrue(source.contains("asset.metadata.artboards[2]"));
     }
 
     @Test public void collisionsAndUnusualNamesAreDeterministicAndOwnerScoped() {
@@ -61,33 +64,33 @@ public class KotlinPathsTest {
             asset("second", "Example", board("Panel", "Main"), board("123", "雪")));
         String first = KotlinCatalog.render("sample.generated", assets);
         assertEquals(first, KotlinCatalog.render("sample.generated", assets));
-        assertTrue(first.contains("object Example : RivePath"));
-        assertTrue(first.contains("object Example_2 : RivePath"));
+        assertTrue(first.contains("object Example : RiveAsset"));
+        assertTrue(first.contains("object Example_2 : RiveAsset"));
         assertTrue(first.contains("object PANEL : RivePath"));
         assertTrue(first.contains("object Panel_2 : RivePath"));
         assertTrue(first.contains("object RivePath_2 : RivePath"));
         assertTrue(first.contains("object Item123 : RivePath"));
         assertTrue(first.contains("object _u96EA_ : RivePath"));
-        assertTrue(first.contains("get() = RiveAssets.Example_2.Panel.artboardName"));
+        assertTrue(first.contains("get() = RiveAssets.Example_2.Panel"));
     }
 
     @Test public void generatedTypesAndAnnotationNamesCannotBeShadowedAtAnyScope() {
         var assets = List.of(
             asset("string", "string", board("String", "String", "Deprecated", "DeprecationLevel", "Size", "RiveSize"),
                 board("Deprecated", "RiveAsset"), board("DeprecationLevel", "List"), board("Size", "Size"), board("RiveSize", "RiveSize")),
-            asset("rive-asset", "riveAsset", board("RiveMetadata", "RiveArtboard")),
+            asset("rive-asset", "riveAsset", board("RiveMetadata", "RiveArtboard"), board("Metadata", "Asset", "Artboard", "Identifier")),
             asset("list", "list", board("List", "Map")),
             asset("case-collision", "String", board("String", "String")));
         String source = KotlinCatalog.render("sample.generated", assets);
         for (String reserved : List.of("String", "Deprecated", "DeprecationLevel", "RiveAsset",
-            "RiveMetadata", "RiveArtboard", "List", "Map", "RiveSize", "Size")) {
-            assertTrue(source, source.contains("object " + reserved + "_2 : RivePath"));
-            assertFalse(source, source.contains("object " + reserved + " : RivePath"));
+            "RiveMetadata", "RiveArtboard", "List", "Map", "RiveSize", "Size", "Metadata", "Asset", "Artboard", "Identifier")) {
+            assertTrue(source, source.contains("object " + reserved + "_2 : RivePath") || source.contains("object " + reserved + "_2 : RiveAsset"));
+            assertFalse(source, source.contains("object " + reserved + " : RivePath") || source.contains("object " + reserved + " : RiveAsset"));
         }
-        assertTrue(source.contains("object String_3 : RivePath"));
-        assertTrue(source.contains("get() = RiveAssets.String_2.String_2.artboardName"));
-        assertTrue(source.contains("override val stateMachineName: String = \"Deprecated\""));
-        assertTrue(source.contains("val asset_riveAsset: RiveAsset"));
+        assertTrue(source.contains("object String_3 : RiveAsset"));
+        assertTrue(source.contains("get() = RiveAssets.String_2.String_2"));
+        assertTrue(source.contains("RiveStateMachine(\"Deprecated\")"));
+        assertTrue(source.contains("object RiveAsset_2 : RiveAsset"));
         assertTrue(source.contains("val entries: List<RiveAsset>"));
     }
 
@@ -95,12 +98,12 @@ public class KotlinPathsTest {
         var entry = asset("opening_panel", "panelAlias",
             board("Panel", "Main"), board("Other", "Alternate"));
         String source = KotlinCatalog.render("sample.generated", List.of(entry));
-        assertTrue(source.contains("object PanelAlias : RivePath {\n" +
-            "        override val resource: String = \"opening_panel\"\n" +
-            "        override val artboardName: String? = null\n" +
-            "        override val stateMachineName: String? = null"));
-        assertTrue(source.contains("get() = RiveAssets.PanelAlias.Panel.artboardName"));
-        assertFalse(source.contains("object OpeningPanel : RivePath"));
+        assertTrue(source.contains("object PanelAlias : RiveAsset {"));
+        assertTrue(source.contains("override val resource: String = \"opening_panel\""));
+        assertTrue(source.contains("override val identifier: String = \"panelAlias\""));
+        assertTrue(source.contains("val asset: RiveAssets.PanelAlias get() = RiveAssets.PanelAlias"));
+        assertTrue(source.contains("get() = RiveAssets.PanelAlias.Panel"));
+        assertFalse(source.contains("object OpeningPanel : RiveAsset"));
     }
 
     @Test public void androidAdapterBindsAliasesAndChildrenToTheirActualPackagedSource() {
@@ -109,12 +112,12 @@ public class KotlinPathsTest {
         var source = KotlinCatalog.render("sample.generated", assets, "sample.feature",
             Map.of("opening_panel", new AndroidSources.Source(true, "opening_panel")));
         assertTrue(source.contains("import `sample`.`feature`.R as AndroidResourceIds"));
-        assertTrue(source.contains("object Opening : AndroidRivePath"));
+        assertTrue(source.contains("object Opening : RiveAsset, AndroidRivePath"));
         assertTrue(source.contains("AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)"));
-        assertTrue(source.contains("get() = RiveAssets.Opening.androidSource"));
-        assertTrue(source.contains("get() = RiveAssets.Opening.Panel.androidSource"));
-        assertTrue(source.contains("object Custom : RivePath"));
-        assertFalse(source.contains("object Custom : AndroidRivePath"));
+        assertTrue(source.contains("get() = asset.androidSource"));
+        assertTrue(source.contains("val artboard: RiveAssets.Opening.Panel"));
+        assertTrue(source.contains("object Custom : RiveAsset"));
+        assertFalse(source.contains("object Custom : RiveAsset, AndroidRivePath"));
         var generic = KotlinCatalog.render("sample.generated", assets);
         assertFalse(generic.contains("AndroidResourceIds"));
         assertFalse(generic.contains("AndroidRivePath"));
@@ -160,7 +163,9 @@ public class KotlinPathsTest {
         assertTrue(source.contains("class ChestProperties internal constructor()"));
         assertTrue(source.contains("val progress = RiveBindingKey.number(\"Progress\")"));
         assertTrue(source.contains("val childVisible = RiveBindingKey.boolean(\"Child/Visible\")"));
-        assertTrue(source.contains("val closed = RivePreset(\"Closed\")"));
+        assertTrue(source.contains("val closed = RivePreset(RiveAssets.Chest.metadata.viewModels[0].instances[0])"));
+        assertTrue(source.contains("RiveModel(RiveAssets.Chest.metadata.viewModels[0], ChestProperties(), ChestInstances())"));
+        assertTrue(source.contains("get() = RiveAssets.Chest.BindingSchemas.ChestViewModels.shared"));
         assertTrue(source.contains("val mode = RiveBindingKey.enumeration(\"Mode\""));
         assertFalse(source.contains("Child/Parent/Progress"));
         var generic = KotlinCatalog.render("sample.generated", List.of(asset));
@@ -171,19 +176,19 @@ public class KotlinPathsTest {
     @Test public void renderOnlyCatalogDoesNotReserveUnusedBindingNames() {
         var assets = List.of(asset("binding_schemas", "bindingSchemas", board("View Models", "RiveBindablePath")));
         var generic = KotlinCatalog.render("sample.generated", assets);
-        assertTrue(generic.contains("object BindingSchemas : RivePath"));
+        assertTrue(generic.contains("object BindingSchemas : RiveAsset"));
         assertTrue(generic.contains("object ViewModels : RivePath"));
         assertTrue(generic.contains("object RiveBindablePath : RivePath"));
         var android = KotlinCatalog.render("sample.generated", assets, "sample.feature",
             Map.of("binding_schemas", new AndroidSources.Source(true, "binding_schemas")));
-        assertTrue(android.contains("object BindingSchemas : AndroidRivePath"));
+        assertTrue(android.contains("object BindingSchemas : RiveAsset, AndroidRivePath"));
         assertTrue(android.contains("object ViewModels : AndroidRivePath"));
         assertTrue(android.contains("object RiveBindablePath : AndroidRivePath"));
     }
 
     @Test public void boundViewUsesOneConfirmedInstanceAndRefreshesBindingDestinations() {
         var source = AndroidComposeCatalog.render("sample.generated");
-        assertTrue(source.contains("key(configuration.path, configuration.source, worker)"));
+        assertTrue(source.contains("key(configuration.path, configuration.source, resolved)"));
         assertTrue(source.contains("rememberViewModelInstanceResult(file, configuration.source)"));
         assertTrue(source.contains("viewModelInstance = instance"));
         assertTrue(source.contains("rememberUpdatedState(this)"));
@@ -192,6 +197,19 @@ public class KotlinPathsTest {
         assertTrue(source.contains("instance.setNumber(path, value)"));
         assertTrue(source.contains("instance.getNumberFlow(path)"));
         assertTrue(source.contains("statuses.any { it is Result.Loading } -> loading()"));
+    }
+
+    @Test public void assetViewWorkerIsSharedOnlyByDefaultAndCommittedLifecycle() {
+        var source = AndroidComposeCatalog.render("sample.generated");
+        assertEquals(2, occurrences(source, "worker: CommandQueue? = null"));
+        assertTrue(source.contains("worker: CommandQueue,"));
+        assertTrue(source.contains("WithAssetWorker(worker, loading, error)"));
+        assertTrue(source.contains("DisposableEffect(lifecycle)"));
+        assertTrue(source.contains("LocalLifecycleOwner.current.lifecycle"));
+        assertTrue(source.contains("IdentityHashMap<K, Entry<W>>()"));
+        assertTrue(source.contains("key(supplied) { content(supplied) }"));
+        assertTrue(source.contains("onDispose { lease?.close() }"));
+        assertFalse(source.contains(".withLifecycle("));
     }
 
     @SafeVarargs

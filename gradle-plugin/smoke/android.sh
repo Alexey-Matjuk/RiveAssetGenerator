@@ -67,7 +67,7 @@ android {
     }
     defaultConfig {
         applicationId = "sample.demo"
-        minSdk = 23
+        minSdk = 21
         targetSdk = 36
     }
     buildFeatures { compose = true }
@@ -120,7 +120,9 @@ import sample.feature.R
          fit = Fit.Contain(Alignment.Center), loading = {}, error = { throw it })
     Rive(RiveAssets.AssetAlias.Panel.Main, worker)
 }
-fun fullMetadata() = RiveAssets.asset_openingPanel.metadata.artboards.first().timelines.first().duration
+fun fullMetadata() = RiveAssets.OpeningPanel.metadata.artboards.first().timelines.first().duration
+fun sameMetadata() = RiveAssets.OpeningPanel.Panel.Main.artboard.metadata.stateMachines.first() ===
+    RiveAssets.OpeningPanel.Panel.Main.metadata
 KTS
 cat > src/main/kotlin/BoundConsumer.kt <<'KTS'
 package sample
@@ -138,7 +140,10 @@ import rive.generated.viewModel
 @Composable fun BoundPaths() {
     val worker = rememberRiveWorker()
     val progress = remember { mutableFloatStateOf(0.5f) }
-    RiveAssetView(RiveAssets.Chest, worker)
+    RiveAssetView(RiveAssets.Chest)
+    RiveAssetView(RiveAssets.Chest, worker = worker)
+    RiveAssetView(RiveAssets.Chest.Panel.Main.viewModel(ChestViewModels::chest)
+        .bind(ChestProperties::progress, to = progress))
     RiveAssetView(RiveAssets.Chest.Panel.Main.viewModel(ChestViewModels::chest,
         instance = ChestInstances::closed).bind(ChestProperties::progress, to = progress), worker)
     RiveAssetView(RiveAssets.Chest.Panel.viewModel(ChestViewModels::chest)
@@ -211,6 +216,117 @@ class BindingSyncTest {
     }
 }
 KTS
+cat > src/test/kotlin/CatalogIdentityTest.kt <<'KTS'
+package sample
+import org.junit.Test
+import org.junit.Assert.*
+import rive.generated.RiveAssets
+
+class CatalogIdentityTest {
+    @Test fun typedObjectsAndDescriptorsShareTheirMetadataInventory() {
+        val file = RiveAssets.Chest
+        val board = RiveAssets.Chest.Panel
+        val machine = RiveAssets.Chest.Panel.Main
+        assertTrue(RiveAssets.entries.any { it === file })
+        assertSame(file, board.asset)
+        assertSame(board, machine.artboard)
+        assertSame(file, machine.asset)
+        assertSame(file.metadata.artboards[0], board.metadata)
+        assertSame(board.metadata.stateMachines[0], machine.metadata)
+        assertSame(file.viewModels, board.viewModels)
+        assertSame(board.viewModels, machine.viewModels)
+        val model = machine.viewModels.chest
+        assertSame(file.metadata.viewModels[0], model.metadata)
+        assertSame(model.metadata.instances[0], model.instances.closed.metadata)
+        assertNotSame(file.viewModels, RiveAssets.ChestOther.viewModels)
+    }
+}
+KTS
+cat > src/test/kotlin/SharedWorkerPoolTest.kt <<'KTS'
+package sample
+
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import org.junit.Assert.*
+import org.junit.Test
+import rive.generated.RiveWorkerPool
+import rive.generated.watchRiveWorkerLifecycle
+
+class SharedWorkerPoolTest {
+    private class Owner : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry.createUnsafe(this)
+        fun resume() {
+            lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+            lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+    }
+    private class Worker
+
+    @Test fun sharedViewsReleaseOnlyTheirOwnLeaseAndAudioScope() {
+        var audioReferences = 1 // Another SDK-owned worker has its own active audio reference.
+        val released = mutableListOf<Worker>()
+        val pool = RiveWorkerPool<Lifecycle, Worker>({ Worker() }, { released.add(it) }) { lifecycle, retire ->
+            watchRiveWorkerLifecycle(lifecycle, { audioReferences++ }, { audioReferences-- }, retire)
+        }
+        val owner = Owner().also { it.resume() }
+        val first = pool.acquire(owner.lifecycle)
+        val second = pool.acquire(owner.lifecycle)
+        assertSame(first.worker, second.worker)
+        assertEquals(2, audioReferences) // Registering in RESUMED must not double-acquire.
+        first.close()
+        first.close()
+        assertTrue(released.isEmpty())
+        assertEquals(2, audioReferences)
+        owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        assertEquals(1, audioReferences)
+        owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        assertEquals(2, audioReferences)
+        second.close()
+        assertEquals(listOf(first.worker), released)
+        assertEquals(1, audioReferences)
+        // Reentry creates a fresh native worker; the stale lease cannot affect it.
+        val reentered = pool.acquire(owner.lifecycle)
+        assertNotSame(first.worker, reentered.worker)
+        first.close()
+        assertEquals(1, released.size)
+        val otherOwner = Owner().also { it.resume() }
+        val independent = pool.acquire(otherOwner.lifecycle)
+        assertNotSame(reentered.worker, independent.worker)
+        assertEquals(3, audioReferences)
+        owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        assertEquals(2, audioReferences)
+        assertEquals(1, released.size) // The surviving mounted lease still owns the worker.
+        reentered.close()
+        independent.close()
+        assertEquals(3, released.size)
+        assertEquals(1, audioReferences) // The external SDK worker is untouched.
+    }
+
+    @Test fun creationAndObserverFailureDoNotLeaveStaleEntries() {
+        var failCreate = true
+        var failObserve = true
+        val released = mutableListOf<Worker>()
+        val pool = RiveWorkerPool<Any, Worker>(
+            { if (failCreate) { failCreate = false; error("create failed") }; Worker() },
+            { released.add(it) }
+        ) { _, _ ->
+            if (failObserve) { failObserve = false; error("observe failed") }
+            ({})
+        }
+        val scope = Any()
+        assertThrows(IllegalStateException::class.java) { pool.acquire(scope) }
+        assertTrue(released.isEmpty())
+        assertThrows(IllegalStateException::class.java) { pool.acquire(scope) }
+        assertEquals(1, released.size)
+        val lease = pool.acquire(scope)
+        assertNotSame(released.single(), lease.worker)
+        lease.close()
+        assertEquals(2, released.size)
+    }
+}
+KTS
 run() { "${GRADLE:-gradle}" --configuration-cache --console=plain "$@"; }
 fail() {
     logfile="$1"; reason="$2"; shift 2
@@ -228,10 +344,17 @@ from xml.etree import ElementTree
 result = ElementTree.parse(Path("build/test-results/testDebugUnitTest/TEST-sample.BindingSyncTest.xml")).getroot()
 assert result.get("tests") == "3" and result.get("failures") == "0" and result.get("errors") == "0" and result.get("skipped") == "0"
 print("Binding synchronization: 3/3 passed")
+identity = ElementTree.parse(Path("build/test-results/testDebugUnitTest/TEST-sample.CatalogIdentityTest.xml")).getroot()
+assert identity.get("tests") == "1" and identity.get("failures") == "0" and identity.get("errors") == "0" and identity.get("skipped") == "0"
+print("Unified catalog identity: PASS")
+workers = ElementTree.parse(Path("build/test-results/testDebugUnitTest/TEST-sample.SharedWorkerPoolTest.xml")).getroot()
+assert workers.get("tests") == "2" and workers.get("failures") == "0" and workers.get("errors") == "0" and workers.get("skipped") == "0"
+print("Shared worker lifecycle: 2/2 passed")
 PYTEST
 grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"
 grep -F 'AndroidRiveSource.Asset("characters/asset_panel.riv")' "$generated"
-grep -F 'object AssetAlias : AndroidRivePath' "$generated"
+grep -F 'object AssetAlias : RiveAsset, AndroidRivePath' "$generated"
+if grep -F 'val asset_' "$generated"; then exit 1; fi
 if grep -E 'object (NotDeclared|OldDefault|OldAssets|IgnoredAsset|IgnoredAsset2|QualifierOnly|DebugOnly)' "$generated"; then exit 1; fi
 grep -F 'rememberRiveFile(source, worker)' "$adapter"
 # This compiles the real SDK, while packaging confirms the nested asset survived.
@@ -283,7 +406,7 @@ ln -s "$work/custom-res/raw/opening_panel.riv" src/debug/res/raw/opening_panel.r
 fail symlink.log 'Android Rive catalog cannot prove packaged resource ownership through a symbolic link' "$@" generateRiveCatalog
 rm src/debug/res/raw/opening_panel.riv
 # Removing bindable resources leaves ordinary playback paths unchanged.
-rm src/main/kotlin/BoundConsumer.kt src/test/kotlin/BindingSyncTest.kt custom-res/raw/chest.riv custom-assets/characters/chest_other.riv
+rm src/main/kotlin/BoundConsumer.kt src/test/kotlin/BindingSyncTest.kt src/test/kotlin/CatalogIdentityTest.kt src/test/kotlin/SharedWorkerPoolTest.kt custom-res/raw/chest.riv custom-assets/characters/chest_other.riv
 echo '{"aliases":{"asset_panel":"assetAlias"}}' > RiveCatalog.json
 run "$@" compileDebugKotlin | tee render-only.log
 grep -F 'AndroidRiveSource.Raw(AndroidResourceIds.raw.`opening_panel`)' "$generated"
@@ -330,7 +453,7 @@ p = Path("build.gradle.kts")
 p.write_text(p.read_text().replace('    namespace = "sample.feature"', '    namespace = "sample.feature"\n    androidResources { ignoreAssetsPatterns.add("skip*") }'))
 PY2
 run "$@" compileDebugKotlin mergeDebugAssets | tee custom-ignore.log
-grep -F 'object KeepThis : RivePath' "$generated"
+grep -F 'object KeepThis : RiveAsset' "$generated"
 if grep -F 'object SkipThis' "$generated"; then exit 1; fi
 test "$(find build/intermediates -name 'skip_this.riv' -type f | wc -l | tr -d ' ')" -eq 0
 test "$(find build/intermediates -name 'keep_this.riv' -type f | wc -l | tr -d ' ')" -gt 0

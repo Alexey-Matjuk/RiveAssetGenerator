@@ -14,9 +14,14 @@ final class KotlinCatalog {
     );
 
     private static final String TYPES = """
-        data class RiveAsset(
-            val resource: String, val identifier: String, val metadata: RiveMetadata
-        )
+        /** The generated file singleton is also its metadata entry. */
+        sealed interface RiveAsset : RivePath {
+            val identifier: String
+            val metadata: RiveMetadata
+            override val artboardName: String? get() = null
+            override val stateMachineName: String? get() = null
+            override val size: RiveSize get() = metadata.artboards[0].size
+        }
         data class RiveMetadata(
             val majorVersion: Int, val minorVersion: Int, val artboards: List<RiveArtboard>,
             val unknownObjectTypes: List<Int>, val viewModels: List<RiveViewModel>,
@@ -87,22 +92,12 @@ final class KotlinCatalog {
             if (!validIdentifier(id) || !ids.add(id)) {
                 throw new GradleException("Invalid or duplicate Rive asset identifier: " + id);
             }
-            // A fixed prefix avoids Kotlin keywords, JVM accessor names and catalog helper collisions.
-            String symbol = "asset_" + id;
-            symbols.add("RiveAssets." + symbol);
-            source.append("    val ").append(symbol).append(": RiveAsset by lazy {\n        ")
-                .append(asset(asset)).append("\n    }\n");
         }
-        source.append(KotlinPaths.render(assets, androidSources));
+        source.append(KotlinPaths.render(assets, androidSources, this::metadata, symbols));
         source.append("    val entries: List<RiveAsset> by lazy { ")
             .append(sequence("RiveAsset", symbols, Object::toString)).append(" }\n}\n");
         helpers.forEach(helper -> source.append("\n").append(helper).append("\n"));
         return source.toString();
-    }
-
-    private String asset(Map<?,?> value) {
-        return call("RiveAsset", quote(string(value,"resource")), quote(string(value,"identifier")),
-            metadata(map(value.get("metadata"))));
     }
 
     private String metadata(Map<?,?> value) {

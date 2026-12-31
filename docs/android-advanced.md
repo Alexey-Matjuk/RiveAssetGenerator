@@ -9,12 +9,12 @@ Inspect runtime-decoded metadata without starting playback.
 ```kotlin
 import rive.generated.RiveAssets
 
-val metadata = RiveAssets.asset_openingPanel.metadata
+val metadata = RiveAssets.OpeningPanel.metadata
 metadata.artboards.first().timelines.forEach { println(it.name to it.duration) }
 metadata.viewModels.forEach { println(it.name to it.properties.map { property -> property.name }) }
 ```
 
-Use `RiveAssets.entries` for all generated assets.
+Use `RiveAssets.entries` for all generated file selections; each is the same concrete singleton accepted by playback.
 
 See [catalog metadata](catalog.md#metadata-inventory) for field meanings and limitations.
 
@@ -30,7 +30,7 @@ val board = RiveAssets.OpeningPanel.Panel              // default state machine 
 val machine = RiveAssets.OpeningPanel.Panel.MainControls
 ```
 
-Each is an immutable `RivePath` with `resource`, `artboardName` and `stateMachineName`. The names are scoped to their owner; omitted selections are `null`, so the runtime chooses its authored defaults. Distinct names that normalize to the same Kotlin symbol, or that collide with a reserved Kotlin/catalog name, get deterministic numeric suffixes (for example `String_2`). Ambiguous identical names in the same owner remain in metadata, but their named path is unavailable with a compile-time diagnostic. Rename those objects in Rive to select them by name.
+Each is an immutable `RivePath` with `resource`, `artboardName` and `stateMachineName`. Each concrete object exposes its own `metadata`; the board and state machine refer to their owning `asset`, and the state machine also refers to its `artboard`. The names are scoped to their owner; omitted selections are `null`, so the runtime chooses its authored defaults. Distinct names that normalize to the same Kotlin symbol, or that collide with a reserved Kotlin/catalog name, get deterministic numeric suffixes (for example `String_2`). Ambiguous identical names in the same owner remain in metadata, but their named path is unavailable with a compile-time diagnostic. Rename those objects in Rive to select them by name.
 
 ## Artboard size
 
@@ -78,6 +78,41 @@ fun OpeningPanel() {
 ```
 
 The raw-ID overload uses authored defaults. Generated paths keep their own packaged file and optionally select its artboard and state machine. `playing`, `modifier` and `fit` forward to the stock Rive composable; alignment is part of `Fit`. Optional `loading` and `error` composable slots handle asynchronous resource loading, including explicit artboard/state-machine failures. Loading is empty by default; the default error slot throws the underlying failure rather than hiding it. Supply your own UI if preferred. Render-time errors follow the stock SDK.
+
+### Default shared Worker
+
+The generated view is available with or without an explicit worker:
+
+```kotlin
+import rive.generated.RiveAssetView
+import rive.generated.RiveAssets
+
+@Composable
+fun OpeningPanel() {
+    RiveAssetView(RiveAssets.OpeningPanel.Panel.MainControls)
+}
+
+@Composable
+fun OpeningPanelOnWorker(worker: app.rive.core.CommandQueue) {
+    RiveAssetView(RiveAssets.OpeningPanel.Panel.MainControls, worker = worker)
+}
+```
+
+The same optional worker parameter applies to typed binding configurations.
+By default the view lazily leases one shared Rive worker for active
+`RiveAssetView` calls in the same Android lifecycle owner and generated
+catalog package. The last mounted view releases the shared worker's ownership
+reference; SDK resources retain their own references until disposed. Reentering
+after all views have left creates a fresh worker. Audio follows the owner's
+resumed/paused lifecycle, without stopping audio owned by another SDK worker.
+Each view still creates its own artboard, state machine and view-model instance,
+so playback and binding values are independent.
+
+Passing an explicit worker borrows it without changing its lifecycle or
+ownership; keep that worker alive yourself (for example with the stock
+`rememberRiveWorker()`). The standalone `Rive(..., worker)` overloads continue
+to take an explicit worker. Sharing is not an unmanaged process-global worker
+and does not cross independent generated catalog packages.
 
 For known unqualified `raw/*.riv`, the generated path holds a direct namespace-qualified `R.raw` reference, visible to Android resource tooling. Main `assets/**/*.riv` use their generated relative asset path with the Android `AssetManager` read on the IO dispatcher and SDK `RiveFileSource.Bytes`; Compose cancels the read when the source changes or leaves composition. No caller-supplied resource ID is paired with a generated path.
 

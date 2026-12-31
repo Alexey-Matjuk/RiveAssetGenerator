@@ -32,7 +32,8 @@ public class KotlinCatalogTest {
             }]
             """);
         var source = KotlinCatalog.render("test.assets", catalog);
-        assertTrue(source.contains("val asset_when: RiveAsset"));
+        assertTrue(source.contains("object When : RiveAsset"));
+        assertFalse(source.contains("val asset_"));
         assertTrue(source.contains("rocket-\\$1"));
         assertTrue(source.contains("RiveTimeline(\"Flight\", 48, 24, 1.0, 1, 0, 48, 2.0)"));
         assertFalse(source.contains("RiveSelection"));
@@ -75,7 +76,7 @@ public class KotlinCatalogTest {
     @Test public void coreMetadataStillProvidesScopedPaths() {
         var source = KotlinCatalog.render("test.assets", List.of(coreAsset()));
         assertTrue(source.contains("RiveArtboard(\"Panel\", 320.0, 540.0, null, emptyList(), listOf(RiveStateMachine(\"Main\")))"));
-        assertTrue(source.contains("RiveAsset(\"sample\", \"sample\""));
+        assertTrue(source.contains("object Sample : RiveAsset"));
         assertTrue(source.contains("object Main : RivePath"));
         assertFalse(source.contains("RiveTimeline(\""));
     }
@@ -128,7 +129,7 @@ public class KotlinCatalogTest {
                     "timelines", List.of(), "stateMachines", List.of())),
                 "unknownObjectTypes", List.of(), "viewModels", List.of())));
         var source = KotlinCatalog.render("test.assets", assets);
-        assertTrue(source.contains("RiveAssets.asset_example59"));
+        assertTrue(source.contains("RiveAssets.Example59"));
         assertTrue(source.contains("private fun catalogList"));
     }
 

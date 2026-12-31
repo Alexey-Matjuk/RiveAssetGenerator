@@ -1,6 +1,7 @@
 package io.github.alexeymatjuk.riveassets;
 
 import java.util.*;
+import java.util.function.Function;
 
 import static io.github.alexeymatjuk.riveassets.KotlinCatalog.*;
 
@@ -14,6 +15,7 @@ final class KotlinPaths {
         "rivestatemachine", "riveviewmodel", "riveproperty", "riveviewmodelinstance", "riveenumdefinition",
         "string", "int", "double", "list", "map", "deprecated", "deprecationlevel",
         "companion", "resource", "artboardname", "statemachinename", "size", "entries",
+        "identifier", "metadata", "asset", "artboard",
         "lazy", "listof", "emptylist", "mapof", "emptymap", "buildlist", "addall", "to",
         "androidrivepath", "androidrivesource", "androidresourceids", "androidsource"
     );
@@ -21,7 +23,8 @@ final class KotlinPaths {
         "bindingschemas", "rivebindablepath", "rivemodel", "rivepreset", "rivebindingkey", "viewmodels", "riveconfiguration"
     );
 
-    static String render(List<?> assets, Map<String, AndroidSources.Source> androidSources) {
+    static String render(List<?> assets, Map<String, AndroidSources.Source> androidSources,
+                         Function<Map<?,?>, String> metadataRenderer, List<String> entries) {
         var out = new StringBuilder();
         var names = occupied();
         // Preserve every pre-existing render-only/JVM/KMP symbol unless a typed
@@ -35,27 +38,28 @@ final class KotlinPaths {
             var identifier = string(asset, "identifier");
             String file = unique(capitalize(identifier), names);
             var owner = "RiveAssets." + file;
+            entries.add(owner);
             out.append("\n");
             var source = androidSources.get(string(asset, "resource"));
             var metadata = map(asset.get("metadata"));
+            // Validate and render the full inventory before selecting its default board.
+            var metadataValue = metadataRenderer.apply(metadata);
             var boards = list(metadata.get("artboards"));
             var schemas = new KotlinBindingSchemas(owner, metadata, source != null);
             String selector = schemas.selector(map(boards.get(0)));
-            open(out, 1, file, source != null, selector);
+            open(out, 1, file, source != null, selector, true);
             property(out, 2, "resource", "String", quote(string(asset, "resource")));
+            property(out, 2, "identifier", "String", quote(identifier));
+            line(out, 2, "override val metadata: RiveMetadata by lazy { " + metadataValue + " }");
             if (source != null) property(out, 2, "androidSource", "AndroidRiveSource", source.kotlin());
-            property(out, 2, "artboardName", "String?", "null");
-            property(out, 2, "stateMachineName", "String?", "null");
-            var boardMetadata = "RiveAssets.asset_" + identifier + ".metadata.artboards";
-            getter(out, 2, "size", "RiveSize", boardMetadata + "[0].size");
-            emitBoards(out, owner, boardMetadata, boards, source != null, schemas);
+            emitBoards(out, owner, boards, source != null, schemas);
             schemas.emit(out);
             close(out, 1);
         }
         return out.toString();
     }
 
-    private static void emitBoards(StringBuilder out, String owner, String boardMetadata, List<?> boards, boolean android, KotlinBindingSchemas schemas) {
+    private static void emitBoards(StringBuilder out, String owner, List<?> boards, boolean android, KotlinBindingSchemas schemas) {
         var names = occupied();
         if (schemas.isEmitted()) names.addAll(BINDING_RESERVED);
         for (var group : groupByName(boards).entrySet()) {
@@ -66,12 +70,14 @@ final class KotlinPaths {
             }
             var board = group.getValue().get(0);
             String selector = schemas.selector(board);
-            open(out, 2, symbol, android, selector);
-            inherit(out, 3, owner, "resource", "String");
-            if (android) inherit(out, 3, owner, "androidSource", "AndroidRiveSource");
-            property(out, 3, "artboardName", "String", quote(raw));
+            open(out, 2, symbol, android, selector, false);
+            own(out, 3, "asset", owner, owner);
+            own(out, 3, "metadata", "RiveArtboard", "asset.metadata.artboards[" + boards.indexOf(board) + "]");
+            getter(out, 3, "resource", "String", "asset.resource");
+            if (android) getter(out, 3, "androidSource", "AndroidRiveSource", "asset.androidSource");
+            getter(out, 3, "artboardName", "String", "metadata.name");
             property(out, 3, "stateMachineName", "String?", "null");
-            getter(out, 3, "size", "RiveSize", boardMetadata + "[" + boards.indexOf(board) + "].size");
+            getter(out, 3, "size", "RiveSize", "metadata.size");
             emitMachines(out, owner + "." + symbol, list(board.get("stateMachines")), android, selector);
             close(out, 2);
         }
@@ -86,12 +92,16 @@ final class KotlinPaths {
                 unavailable(out, 3, symbol, "State machine", raw);
                 continue;
             }
-            open(out, 3, symbol, android, selector);
-            inherit(out, 4, owner, "resource", "String");
-            if (android) inherit(out, 4, owner, "androidSource", "AndroidRiveSource");
-            inherit(out, 4, owner, "artboardName", "String");
-            property(out, 4, "stateMachineName", "String", quote(raw));
-            inherit(out, 4, owner, "size", "RiveSize");
+            open(out, 3, symbol, android, selector, false);
+            own(out, 4, "artboard", owner, owner);
+            // Inferred type keeps the concrete owner without introducing another path type.
+            line(out, 4, "val asset get() = artboard.asset");
+            own(out, 4, "metadata", "RiveStateMachine", "artboard.metadata.stateMachines[" + machines.indexOf(group.getValue().get(0)) + "]");
+            getter(out, 4, "resource", "String", "asset.resource");
+            if (android) getter(out, 4, "androidSource", "AndroidRiveSource", "asset.androidSource");
+            getter(out, 4, "artboardName", "String", "artboard.artboardName");
+            getter(out, 4, "stateMachineName", "String", "metadata.name");
+            getter(out, 4, "size", "RiveSize", "artboard.size");
             close(out, 3);
         }
     }
@@ -105,9 +115,11 @@ final class KotlinPaths {
         return result;
     }
 
-    private static void open(StringBuilder out, int depth, String symbol, boolean android, String selector) {
-        line(out, depth, "object " + symbol + " : " + (selector != null ? "RiveBindablePath<" + selector + ">" : android ? "AndroidRivePath" : "RivePath") + " {");
-        if (selector != null) property(out, depth + 1, "viewModels", selector, selector + "()");
+    private static void open(StringBuilder out, int depth, String symbol, boolean android, String selector, boolean asset) {
+        String path = selector != null ? "RiveBindablePath<" + selector + ">" : android ? "AndroidRivePath" : "RivePath";
+        String types = asset ? "RiveAsset" + (android ? ", " + path : "") : path;
+        line(out, depth, "object " + symbol + " : " + types + " {");
+        if (selector != null) getter(out, depth + 1, "viewModels", selector, selector + ".shared");
     }
 
     private static void close(StringBuilder out, int depth) { line(out, depth, "}"); }
@@ -116,8 +128,8 @@ final class KotlinPaths {
         line(out, depth, "override val " + key + ": " + type + " = " + value);
     }
 
-    private static void inherit(StringBuilder out, int depth, String owner, String key, String type) {
-        getter(out, depth, key, type, owner + "." + key);
+    private static void own(StringBuilder out, int depth, String key, String type, String expression) {
+        line(out, depth, "val " + key + ": " + type + " get() = " + expression);
     }
 
     private static void getter(StringBuilder out, int depth, String key, String type, String expression) {

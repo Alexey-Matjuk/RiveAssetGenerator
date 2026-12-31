@@ -64,7 +64,7 @@ KTS
 run() { "${GRADLE:-gradle}" --configuration-cache --console=plain "$@" jvmJar; }
 generated=build/generated/riveCatalog/kotlin/RiveAssets.kt
 run "$@" | tee first.log
-grep -F 'object Panel : RivePath' "$generated"
+grep -F 'object Panel : RiveAsset' "$generated"
 if grep -E 'object (NotPackaged|PlatformOnly|OldDefault|TestOnly)' "$generated"; then exit 1; fi
 jar tf "$(find build/libs -name '*.jar' | head -1)" > contents.log
 grep -x 'panel.riv' contents.log
@@ -75,7 +75,7 @@ grep -F 'Reusing configuration cache.' repeat.log
 grep -F ':generateRiveCatalog UP-TO-DATE' repeat.log
 python3 "$here/fixture.py" common-res/new.riv
 run "$@" | tee added.log
-grep -F 'object New : RivePath' "$generated"
+grep -F 'object New : RiveAsset' "$generated"
 rm common-res/new.riv
 run "$@" | tee removed.log
 if grep -F 'object New' "$generated"; then exit 1; fi
