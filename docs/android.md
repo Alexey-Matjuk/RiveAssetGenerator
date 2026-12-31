@@ -63,7 +63,6 @@ See [Android Advanced](android-advanced.md) for catalog access, playback, resour
 The plugin resolves `io.github.alexey-matjuk:rive-catalog-cli:<plugin-version>:<host>@zip` for:
 
 - `macos-aarch64`
-- `macos-x86_64`
 - `linux-x86_64`
 
 For an executable override, see [Gradle options](configuration.md#gradle-options).

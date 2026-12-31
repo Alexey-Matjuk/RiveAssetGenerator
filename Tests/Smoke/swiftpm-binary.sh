@@ -32,8 +32,9 @@ assert hashlib.sha256((package / "Plugins/RiveCatalogPlugin/plugin.swift").read_
 for name, checksum in record["librarySourceSHA256"].items():
     assert hashlib.sha256((package / name).read_bytes()).hexdigest() == checksum
 host = {("Darwin", "arm64"): "macos-aarch64",
-        ("Darwin", "x86_64"): "macos-x86_64",
-        ("Linux", "x86_64"): "linux-x86_64"}[(platform.system(), platform.machine())]
+        ("Linux", "x86_64"): "linux-x86_64"}.get((platform.system(), platform.machine()))
+if host is None:
+    raise SystemExit("Unsupported build host. Use macOS arm64 or Linux x86_64.")
 entry = record["hosts"][host]
 archive_name = entry["swiftPMArchive"]
 assert Path(archive_name).name == archive_name

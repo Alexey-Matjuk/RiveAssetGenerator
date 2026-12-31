@@ -1,6 +1,7 @@
 """Exercise the actual Actions classification shell and required gate in real Git repos."""
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -98,7 +99,25 @@ class WorkflowSelectionTests(unittest.TestCase):
 
     def test_manual_full_even_for_docs(self):
         self.verify(self.select(["README.md"], "workflow_dispatch"), "full",
-                    ["macos-aarch64", "macos-x86_64", "linux-x86_64"], "workflow_dispatch")
+                    ["macos-aarch64", "linux-x86_64"], "workflow_dispatch")
+
+    def test_release_workflow_builds_only_supported_hosts(self):
+        release = (ROOT / ".github/workflows/release-artifacts.yml").read_text()
+        rows = re.findall(r"^          - runner: ([^\n]+)\n            host: ([^\n]+)$",
+                          release, re.M)
+        self.assertEqual(rows, [("macos-26", "macos-aarch64"),
+                                ("ubuntu-24.04", "linux-x86_64")])
+
+    def test_gate_rejects_obsolete_intel_runner_in_manual_plan(self):
+        selected = self.select(["README.md"], "workflow_dispatch")
+        matrix = json.loads(selected["matrix"])
+        matrix["include"].append({"runner": "macos-26-intel", "host": "macos-x86_64"})
+        result = subprocess.run(
+            ["python3", "tools/ci_gate.py", "--classify", "success",
+             "--scope", selected["scope"], "--matrix", json.dumps(matrix),
+             "--event", "workflow_dispatch", "--native", "success"],
+            cwd=self.repo, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
 
     def test_main_push_uses_same_safe_platform_rules(self):
         self.verify(self.select(["gradle-plugin/build.gradle.kts"], "push"), "android",

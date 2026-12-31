@@ -2,6 +2,7 @@
 # Compile the exact generated source and an independent consumer against every
 # Apple SDK slice supported by Rive. No device, simulator runtime or GPU needed.
 set -euo pipefail
+[[ "$(uname -s):$(uname -m)" == Darwin:arm64 ]] || { echo "Apple SDK checks require an Apple Silicon Mac." >&2; exit 1; }
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 sdk="${1:?RiveRuntime.xcframework directory}"
 generated="${2:?Generated Swift file}"
@@ -139,20 +140,14 @@ probe() {
     echo "Apple platform typecheck: $label ($target) PASS"
 }
 
-# Device slices are arm64; universal slices use the runner architecture.
-# The full manual CI runs on Apple Silicon and Intel, covering both arches.
-# To exercise both universal architectures locally, set RIVE_APPLE_ALL_ARCHES=1.
+# Device slices and the supported Apple build host are arm64.
 probe ios-device iphoneos arm64-apple-ios14.0 ios-arm64 yes
 probe tvos-device appletvos arm64-apple-tvos16.0 tvos-arm64 yes
 probe vision-device xros arm64-apple-xros1.0 xros-arm64 yes
 
-arches=("$(uname -m)")
-if [[ "${RIVE_APPLE_ALL_ARCHES:-0}" == 1 ]]; then arches=(arm64 x86_64); fi
-for arch in "${arches[@]}"; do
-    probe "ios-simulator-$arch" iphonesimulator "$arch-apple-ios14.0-simulator" ios-arm64_x86_64-simulator yes
-    probe "macos-$arch" macosx "$arch-apple-macos13.1" macos-arm64_x86_64 no
-    probe "tvos-simulator-$arch" appletvsimulator "$arch-apple-tvos16.0-simulator" tvos-arm64_x86_64-simulator yes
-    probe "vision-simulator-$arch" xrsimulator "$arch-apple-xros1.0-simulator" xros-arm64_x86_64-simulator yes
-    probe "catalyst-$arch" macosx "$arch-apple-ios14.0-macabi" ios-arm64_x86_64-maccatalyst yes
-done
+probe ios-simulator-arm64 iphonesimulator arm64-apple-ios14.0-simulator ios-arm64_x86_64-simulator yes
+probe macos-arm64 macosx arm64-apple-macos13.1 macos-arm64_x86_64 no
+probe tvos-simulator-arm64 appletvsimulator arm64-apple-tvos16.0-simulator tvos-arm64_x86_64-simulator yes
+probe vision-simulator-arm64 xrsimulator arm64-apple-xros1.0-simulator xros-arm64_x86_64-simulator yes
+probe catalyst-arm64 macosx arm64-apple-ios14.0-macabi ios-arm64_x86_64-maccatalyst yes
 echo "Apple SDK platform coverage: PASS"

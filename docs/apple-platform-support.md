@@ -30,7 +30,7 @@ modules.
 
 ## Build host versus app deployment
 
-The build tool requires Swift 6.2+ and a host supported by that toolchain.
+The Apple build host must be an Apple Silicon Mac with Swift 6.2+.
 For Xcode integration, use Xcode 26 or newer: the
 [Xcode 26 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-26-release-notes)
 confirm Swift 6.2 and minimum host macOS Sequoia 15.6. Later Xcode versions
@@ -48,10 +48,9 @@ requirements.
 The Apple smoke suite compiles the actual generated source and a separate
 consumer against the checksum-verified SDK binary slices for iOS/tvOS/visionOS
 device and simulator, native macOS and Mac Catalyst at the listed playback
-floors, and checks guarded Observation convenience calls. Ordinary macOS
-CI tests the runner architecture for universal slices; the full manual CI
-also tests Intel. These are compilation, API-availability and
-resource-bundle checks, not evidence of on-device rendering or simulator
+floors, and checks guarded Observation convenience calls. Apple CI compiles
+these slices for arm64 on Apple Silicon. These are compilation,
+API-availability and resource-bundle checks, not evidence of on-device rendering or simulator
 UI behavior for each OS.
 
 

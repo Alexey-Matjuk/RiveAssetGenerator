@@ -157,7 +157,7 @@ class ChangeScopeTests(unittest.TestCase):
         self.assertEqual(hosts(ANDROID), ["linux-x86_64"])
         self.assertEqual(hosts(FULL), ["macos-aarch64", "linux-x86_64"])
         self.assertEqual(hosts(FULL, "workflow_dispatch"),
-                         ["macos-aarch64", "macos-x86_64", "linux-x86_64"])
+                         ["macos-aarch64", "linux-x86_64"])
 
     def test_example_readme_modes_and_links_fail_closed(self):
         name = "Examples/iOS/README.md"

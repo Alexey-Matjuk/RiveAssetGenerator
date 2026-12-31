@@ -47,9 +47,8 @@ cd "$repo"
 if [[ "$mode" == build ]]; then
     case "$(uname -s):$(uname -m)" in
         Darwin:arm64) host=macos-aarch64 ;;
-        Darwin:x86_64) host=macos-x86_64 ;;
         Linux:x86_64) host=linux-x86_64 ;;
-        *) die "Unsupported host architecture." ;;
+        *) die "Unsupported build host. Use macOS arm64 or Linux x86_64." ;;
     esac
     # Build mode produces a local-only prerelease; CI builds the portable
     # Linux static binary and all host architectures for a real release.

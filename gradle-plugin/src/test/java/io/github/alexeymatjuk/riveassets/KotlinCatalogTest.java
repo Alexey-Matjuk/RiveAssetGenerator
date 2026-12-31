@@ -136,8 +136,11 @@ public class KotlinCatalogTest {
     @Test public void invalidPackageAndHostFailClearly() {
         assertThrows(GradleException.class, () -> KotlinCatalog.render("x.class", List.of()));
         assertEquals("macos-aarch64", RiveAssetsPlugin.hostClassifier("Mac OS X","arm64"));
-        assertEquals("macos-x86_64", RiveAssetsPlugin.hostClassifier("Mac OS X","x86_64"));
+        assertEquals("macos-aarch64", RiveAssetsPlugin.hostClassifier("Darwin","aarch64"));
+        assertThrows(GradleException.class, () -> RiveAssetsPlugin.hostClassifier("Mac OS X","x86_64"));
+        assertThrows(GradleException.class, () -> RiveAssetsPlugin.hostClassifier("Darwin","amd64"));
         assertEquals("linux-x86_64", RiveAssetsPlugin.hostClassifier("Linux","amd64"));
+        assertEquals("linux-x86_64", RiveAssetsPlugin.hostClassifier("Linux","x86_64"));
         assertThrows(GradleException.class, () -> RiveAssetsPlugin.hostClassifier("Windows","amd64"));
     }
 }

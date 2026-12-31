@@ -68,7 +68,7 @@ class CIGateTests(unittest.TestCase):
         self.assertTrue(gate.evaluate("success", "full", "success", manual, "workflow_dispatch")[0])
         self.assertFalse(gate.evaluate("success", "apple", "success", manual, "workflow_dispatch")[0])
         self.assertFalse(gate.evaluate("success", "full", "success",
-                                       gate.required_matrix("full", "push"), "workflow_dispatch")[0])
+                                       gate.required_matrix("apple", "push"), "workflow_dispatch")[0])
 
 
 class SwiftDownloadRetryTests(unittest.TestCase):

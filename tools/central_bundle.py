@@ -30,7 +30,7 @@ def compiled_libraries(version):
     return tuple(map(int, version.split("-", 1)[0].split("."))) >= (0, 2, 0)
 
 
-def expected_artifact_count(version, hosts=3):
+def expected_artifact_count(version, hosts=len(HOSTS)):
     return 7 + hosts + (16 if compiled_libraries(version) else 0)
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 REPO_URL = "https://github.com/Alexey-Matjuk/RiveAssetGenerator"

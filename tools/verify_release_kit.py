@@ -156,7 +156,7 @@ def verify(root, checkout, source_sha, version):
            "Unexpected release record fields")
     expect(all(record[k] == v for k, v in identity.items()) and record["version"] == version,
            "Release source/tree/runtime/version mismatch")
-    expect(set(record["hosts"]) == set(distribution.HOSTS), "All three hosts required")
+    expect(set(record["hosts"]) == set(distribution.HOSTS), "All supported hosts required")
     expected_package = {"Package.swift", "README.md", "RELEASE.json", distribution.PLUGIN, *distribution.NOTICES, *distribution.LIBRARY_SOURCES}
     expect(tree(package) == expected_package, "Unexpected thin package files")
     notices = {name: source_bytes(name) for name in distribution.NOTICES}
@@ -243,7 +243,7 @@ def verify(root, checkout, source_sha, version):
                 expect(distribution.read_entry(zipped, entries[notice], distribution.NOTICES[notice], 0o100644) == notices[notice],
                        f"Maven license mismatch: {host}/{notice}")
         print("Verified host:", host, entry["swiftPMArchiveSHA256"], f"({len(executable)} executable bytes)")
-    expect(tree(assets) == expected_assets and len(expected_assets) == 8, "Unexpected release asset files")
+    expect(tree(assets) == expected_assets and len(expected_assets) == 2 + 2 * len(distribution.HOSTS), "Unexpected release asset files")
 
     maven_files = central.publication(repository, record, complete=True)
     expect(len(maven_files) == central.expected_artifact_count(version), "Incorrect number of Maven publication artifacts")
@@ -287,7 +287,7 @@ def verify(root, checkout, source_sha, version):
         "assets/" + p for p in expected_assets} | {"maven/" + p for p in maven_tree}
     expect(all_files == expected_all, f"Unexpected kit files: {all_files - expected_all}")
     print(f"PASS: source {source_sha} / tree {source_tree} / runtime {gitlink[2]}")
-    print(f"8 release assets, {len(expected_package)} thin package files, {len(maven_files)} Maven artifacts; all three host digests, app library digests and notices match.")
+    print(f"{len(expected_assets)} release assets, {len(expected_package)} thin package files, {len(maven_files)} Maven artifacts; all host digests, app library digests and notices match.")
     print("Static structure/integrity check only; not a native runtime, signature or release authenticity test.")
     return record
 

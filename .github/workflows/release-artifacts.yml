@@ -85,8 +85,6 @@ jobs:
         include:
           - runner: macos-26
             host: macos-aarch64
-          - runner: macos-26-intel
-            host: macos-x86_64
           - runner: ubuntu-24.04
             host: linux-x86_64
     runs-on: ${{ matrix.runner }}
@@ -142,7 +140,7 @@ jobs:
             if grep -q NEEDED "$stage"/dynamic-section.txt; then exit 1; fi
           else
             case "$HOST:$(uname -m)" in
-              macos-aarch64:arm64|macos-x86_64:x86_64) ;;
+              macos-aarch64:arm64) ;;
               *) echo "Incorrect runner architecture"; exit 1 ;;
             esac
             swift build -c release --product rive-catalog

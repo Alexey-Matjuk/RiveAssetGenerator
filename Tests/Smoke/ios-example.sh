@@ -3,6 +3,7 @@
 # or downloading RiveRuntime again. CI supplies the freshly built executable
 # and the checksum-verified official SDK used by apple-bindings.sh.
 set -euo pipefail
+[[ "$(uname -s):$(uname -m)" == Darwin:arm64 ]] || { echo "Apple SDK checks require an Apple Silicon Mac." >&2; exit 1; }
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 : "${RIVE_CI_SMOKE_EXECUTABLE:?Supply the freshly built rive-catalog executable}"
 : "${RIVE_APPLE_SDK:?Supply the verified official RiveRuntime.xcframework directory}"
@@ -26,8 +27,10 @@ import shutil
 import sys
 
 repo, fixture, executable, sdk = map(Path, sys.argv[1:])
-host = {"arm64": "macos-aarch64", "x86_64": "macos-x86_64"}[platform.machine()]
-triple = {"macos-aarch64": "arm64-apple-macosx", "macos-x86_64": "x86_64-apple-macosx"}[host]
+if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
+    raise SystemExit("The iOS example requires an Apple Silicon Mac.")
+host = "macos-aarch64"
+triple = "arm64-apple-macosx"
 
 # Use the exact same plugin source and executable as the main CI job, packaged
 # the way the released SwiftPM binary distribution is packaged.
