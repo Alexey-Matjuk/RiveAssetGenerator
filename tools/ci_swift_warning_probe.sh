@@ -16,9 +16,13 @@ source=Sources/WarningProbe/WarningProbe.swift
 printf '%s\n' '#warning("RIVE_CI_SWIFT_WARNING_PROBE")' 'public let value = 42' > "$source"
 contains_diagnostic() {
     # SwiftBuild colors severity and text independently, including when its
-    # output is redirected in hosted CI. Keep raw logs for failure diagnosis,
-    # but remove ANSI SGR sequences for the exact marker check.
-    sed -E $'s/\033\\[[0-9;]*m//g' "$2" | grep -F "$1: RIVE_CI_SWIFT_WARNING_PROBE" >/dev/null
+    # output is redirected in hosted CI. Xcode's SwiftBuild also puts the
+    # severity before the source location; the native frontend puts it after.
+    # Match the full diagnostic line for this fixture, not its command/source.
+    local location='(/[^[:cntrl:]]*/)?Sources/WarningProbe/WarningProbe\.swift:1:[0-9]+'
+    local marker='RIVE_CI_SWIFT_WARNING_PROBE'
+    local diagnostic="^[[:space:]]*(${location}: $1: ${marker}|$1: ${location} ${marker})[[:space:]]*$"
+    sed -E $'s/\033\\[[0-9;]*m//g' "$2" | grep -E "$diagnostic" >/dev/null
 }
 check_warning_policy() {
     local label="$1"; shift

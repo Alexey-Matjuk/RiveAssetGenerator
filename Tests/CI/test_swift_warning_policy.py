@@ -44,22 +44,36 @@ class SwiftWarningPolicyTests(unittest.TestCase):
     def test_probe_requires_real_failure_and_diagnostic(self):
         with tempfile.TemporaryDirectory() as folder:
             bin_dir = Path(folder)
-            stub = '''#!/bin/bash
+            stub = r'''#!/bin/bash
 strict=0
 for arg in "$@"; do [[ "$arg" != -warnings-as-errors ]] || strict=1; done
 if ! grep -Fq RIVE_CI_SWIFT_WARNING_PROBE Sources/WarningProbe/WarningProbe.swift; then exit 0; fi
-if [[ "$strict" == 0 ]]; then
-    if [[ "${COLOR_DIAGNOSTIC:-0}" == 1 ]]; then
-        printf '\033[1;33mwarning: \033[1;39mRIVE_CI_SWIFT_WARNING_PROBE\033[0;0m\n'
-    else echo 'warning: RIVE_CI_SWIFT_WARNING_PROBE'; fi
-    exit 0
+if [[ "$strict" == 1 && "${ACCEPT_WARNING:-0}" == 1 ]]; then exit 0; fi
+severity=warning
+if [[ "$strict" == 1 ]]; then severity=error; fi
+source='Sources/WarningProbe/WarningProbe.swift:1:10'
+marker=RIVE_CI_SWIFT_WARNING_PROBE
+if [[ "$strict" == 1 && ( "${WRONG_TOOL:-any}" == any || "${0##*/}" == "$WRONG_TOOL" ) ]]; then
+    case "${WRONG_DIAGNOSTIC:-0}" in
+        1) marker=unrelated ;;
+        missing-source) printf '%s: %s\n' "$severity" "$marker"; exit 1 ;;
+        other-source) source='Sources/Other.swift:1:10' ;;
+        command-line) printf 'swiftc -D "%s: %s: %s"\n' "$source" "$severity" "$marker"; exit 1 ;;
+        wrong-severity) severity=warning ;;
+    esac
 fi
-if [[ "${ACCEPT_WARNING:-0}" == 1 ]]; then exit 0; fi
-if [[ "${WRONG_DIAGNOSTIC:-0}" == 1 ]]; then echo 'error: unrelated'; exit 1; fi
+if [[ "${FORMAT:-native}" == xcode && "${0##*/}" == swift ]]; then
+    line="$severity: /private/var/folders/tmp/fixture with spaces/$source $marker"
+else
+    line="$source: $severity: $marker"
+fi
 if [[ "${COLOR_DIAGNOSTIC:-0}" == 1 ]]; then
-    printf '\033[1;31merror: \033[1;39mRIVE_CI_SWIFT_WARNING_PROBE\033[0;0m\n'
-else echo 'error: RIVE_CI_SWIFT_WARNING_PROBE'; fi
-exit 1
+    # Severity and marker are separately colored as observed in hosted SwiftBuild.
+    line="${line/"$severity"/$'\033[1;33m'"$severity"$'\033[0m'}"
+    line="${line/"$marker"/$'\033[1;39m'"$marker"$'\033[0;0m'}"
+fi
+printf '%s\n' "$line"
+exit "$strict"
 '''
             for name in ("swift", "swiftc"):
                 tool = bin_dir / name
@@ -68,12 +82,18 @@ exit 1
             env = {**os.environ, "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"], POLICY: "1"}
             args = ["bash", str(ROOT / "tools/ci_swift_warning_probe.sh")]
             for color in ("0", "1"):
-                good = subprocess.run(args, env={**env, "COLOR_DIAGNOSTIC": color}, text=True, capture_output=True)
-                self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
-                self.assertIn("Swift warning enforcement: PASS", good.stdout)
-                self.assertNotIn("error: RIVE_CI_SWIFT_WARNING_PROBE", good.stdout + good.stderr)
-            for override in ({"ACCEPT_WARNING": "1"}, {"WRONG_DIAGNOSTIC": "1"}, {POLICY: "0"}):
+                for format in ("native", "xcode"):
+                    good = subprocess.run(args, env={**env, "COLOR_DIAGNOSTIC": color, "FORMAT": format}, text=True, capture_output=True)
+                    self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
+                    self.assertIn("Swift warning enforcement: PASS", good.stdout)
+                    self.assertNotIn("RIVE_CI_SWIFT_WARNING_PROBE", good.stdout + good.stderr)
+            incorrect_diagnostics = [{"WRONG_DIAGNOSTIC": mode} for mode in
+                                     ("1", "missing-source", "other-source", "command-line", "wrong-severity")]
+            for override in ({"ACCEPT_WARNING": "1"}, {POLICY: "0"}, *incorrect_diagnostics):
                 result = subprocess.run(args, env={**env, **override}, text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            for override in incorrect_diagnostics:
+                result = subprocess.run(args, env={**env, **override, "WRONG_TOOL": "swift", "FORMAT": "xcode"}, text=True, capture_output=True)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_workflow_scope_and_negative_compiler_contracts(self):

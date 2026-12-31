@@ -172,8 +172,10 @@ def prepare(args):
 # Match the Swift frontend's source-located timing diagnostics, not arbitrary
 # compiler/tool failures. See debug_long_function_body, debug_long_closure_body
 # and debug_long_expression in Swift's DiagnosticsSema.def.
+SWIFT_SOURCE_LOCATION = rb"(?:/|(?:Sources|Tests|Plugins)/)[^\r\n]+\.swift:\d+:\d+"
 SWIFT_TIMING_ERROR = re.compile(
-    rb"\.swift:\d+:\d+: error: [^\r\n]+ took \d+ms to type-check \(limit: 150ms\)"
+    rb"^\s*(?:" + SWIFT_SOURCE_LOCATION + rb": error: |error: " + SWIFT_SOURCE_LOCATION + rb" )"
+    rb"[^\r\n]+ took \d+ms to type-check \(limit: 150ms\)\s*$"
 )
 ANSI_ESCAPE = re.compile(rb"\x1b\[[0-9;]*m")
 

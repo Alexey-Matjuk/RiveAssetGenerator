@@ -150,6 +150,7 @@ class CompilerCacheTests(unittest.TestCase):
         candidates = (
             b"/repo/Source.swift:1:2: error: instance method 'load()' took 162ms to type-check (limit: 150ms)",
             b"/repo/Source.swift:1:2: error: closure took 200ms to type-check (limit: 150ms)",
+            b"error: /repo/Sources with spaces/Source.swift:1:2 expression took 200ms to type-check (limit: 150ms)",
         )
         for line in candidates:
             self.assertIsNotNone(cache.SWIFT_TIMING_ERROR.search(line))
@@ -158,6 +159,8 @@ class CompilerCacheTests(unittest.TestCase):
             b"/repo/Source.swift:1:2: warning: expression took 200ms to type-check (limit: 150ms)",
             b"/repo/Source.swift:1:2: error: expression took 200ms to type-check (limit: 100ms)",
             b"/repo/Source.swift:1:2: error: unknown compiler command",
+            b"warning: /repo/Source.swift:1:2 expression took 200ms to type-check (limit: 150ms)",
+            b"swiftc -D /repo/Source.swift:1:2: error: expression took 200ms to type-check (limit: 150ms)",
         ):
             self.assertIsNone(cache.SWIFT_TIMING_ERROR.search(line))
 
