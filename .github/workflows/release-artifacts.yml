@@ -121,7 +121,7 @@ jobs:
           python3 tools/check_rive_runtime.py
           stage="$RUNNER_TEMP/host-stage"
           mkdir -p "$stage"
-          swift test
+          swift test --disable-xctest
           if [ "$HOST" = linux-x86_64 ]; then
             test "$(uname -m)" = x86_64
             swift sdk install https://download.swift.org/swift-6.4.4-release/static-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz --checksum 3360d7f1266fa76c74dd5ab91faab000486d536b3fcebea7166e36580c398e2c

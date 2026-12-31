@@ -63,6 +63,18 @@ class JobSummaryTests(unittest.TestCase):
                 self.assertIn("FAILED", summary)
                 self.assertNotIn("PASSED", summary)
 
+    def test_android_consumer_java_heap_classification_requires_verified_marker(self):
+        for kind in ("gradle_java_heap_exhausted", "unknown", ""):
+            summary = render("linux-x86_64", "failure",
+                             {"android-consumer": item("failure", failure_kind=kind)})
+            self.assertIn("FAILED", summary)
+            self.assertEqual("Gradle JVM heap exhausted (Java heap space)" in summary,
+                             kind == "gradle_java_heap_exhausted")
+            self.assertNotIn("PASSED", summary)
+        summary = render("linux-x86_64", "success",
+                         {"android-consumer": item("success", failure_kind="gradle_java_heap_exhausted")})
+        self.assertNotIn("Gradle JVM heap exhausted", summary)
+
     def test_early_android_preflight_and_verified_artifact_link(self):
         url = "https://github.com/example/repo/actions/runs/42"
         steps = {"android-sdk": item("failure", failure_kind="android_sdk_setup_failed"),

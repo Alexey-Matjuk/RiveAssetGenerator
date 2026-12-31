@@ -1,5 +1,7 @@
-// Compiled with the shared runtime implementation with the real Rive Apple SDK.
+// Compiled as Swift Testing against the shared runtime and pinned real Rive Apple SDK.
 import Foundation
+import Testing
+@testable import RiveAssetRuntime
 import RiveAssetCore
 import SwiftUI
 import Observation
@@ -56,12 +58,12 @@ private final class Port {
 }
 
 @MainActor
-private func eventual(_ description: String, _ test: () -> Bool) async {
+private func eventual(_ description: Comment, _ test: () -> Bool) async throws {
     for _ in 0..<500 {
         if test() { return }
         try? await Task.sleep(nanoseconds: 10_000_000)
     }
-    fatalError(description)
+    try #require(test(), description)
 }
 
 @MainActor
@@ -98,10 +100,13 @@ private struct LayoutFixture: RiveAssetFileSelection {
     }
 }
 
-@main
-enum BindingChannelTest {
-    @MainActor
-    static func main() async throws {
+@MainActor
+@Suite(.serialized)
+struct BindingChannelTests {
+    private enum TestError: Error, Equatable { case failed, unexpectedFactory }
+
+    @Test
+    func sharedWorkerLifecycle() async throws {
         // Two independent waiters share one lazy async initialization; canceling
         // one waiter does not cancel that initialization.
         let shared = RiveAsyncValue<Int>()
@@ -113,24 +118,30 @@ enum BindingChannelTest {
                 return await withCheckedContinuation { pending = $0 }
             }
         }
-        await eventual("shared initialization did not start") { pending != nil }
+        try await eventual("shared initialization did not start") { pending != nil }
         let two = Task { @MainActor in
-            try await shared.resolve { fatalError("duplicate worker factory") }
+            try await shared.resolve {
+                Issue.record("duplicate worker factory")
+                throw TestError.unexpectedFactory
+            }
         }
         one.cancel()
         pending?.resume(returning: 7); pending = nil
         let sharedValue = try await two.value
         _ = try await one.value
-        precondition(sharedValue == 7 && starts == 1 && shared.value == 7)
-        let cached = try await shared.resolve { fatalError("worker recreated") }
-        precondition(cached == 7)
+        #expect(sharedValue == 7 && starts == 1 && shared.value == 7)
+        let cached = try await shared.resolve {
+            Issue.record("worker recreated")
+            throw TestError.unexpectedFactory
+        }
+        #expect(cached == 7)
 
-        enum TestError: Error { case failed }
         let retry = RiveAsyncValue<Int>()
-        do { _ = try await retry.resolve { throw TestError.failed }; fatalError("expected failure") }
-        catch TestError.failed {}
+        await #expect(throws: TestError.failed) {
+            _ = try await retry.resolve { throw TestError.failed }
+        }
         let recovered = try await retry.resolve { 9 }
-        precondition(recovered == 9)
+        #expect(recovered == 9)
 
         // The view's original custom source is captured once. Retrying a
         // failed initialization must not substitute a closure from a later
@@ -138,24 +149,32 @@ enum BindingChannelTest {
         let resolver = RiveWorkerResolver()
         var attempts = 0
         resolver.capture(.custom { attempts += 1; throw TestError.failed })
-        resolver.capture(.custom { fatalError("worker source replaced") })
+        resolver.capture(.custom {
+            Issue.record("worker source replaced")
+            throw TestError.unexpectedFactory
+        })
         for _ in 0..<2 {
-            do { _ = try await resolver.resolve(); fatalError("expected failure") }
-            catch TestError.failed {}
+            await #expect(throws: TestError.failed) {
+                _ = try await resolver.resolve()
+            }
         }
-        precondition(attempts == 2 && resolver.ready == nil)
-        print("Shared/custom worker lifecycle: PASS")
+        #expect(attempts == 2 && resolver.ready == nil)
+    }
 
-        precondition(!RivePlaybackPolicy.paused(local: nil, inherited: false,
+    @Test
+    func playbackPolicy() {
+        #expect(!RivePlaybackPolicy.paused(local: nil, inherited: false,
             respectReducedMotion: nil, inheritedPolicy: false, accessibilityReduceMotion: true))
-        precondition(RivePlaybackPolicy.paused(local: false, inherited: true,
+        #expect(RivePlaybackPolicy.paused(local: false, inherited: true,
             respectReducedMotion: true, inheritedPolicy: false, accessibilityReduceMotion: true))
-        precondition(!RivePlaybackPolicy.paused(local: false, inherited: true,
+        #expect(!RivePlaybackPolicy.paused(local: false, inherited: true,
             respectReducedMotion: false, inheritedPolicy: true, accessibilityReduceMotion: true))
-        precondition(RivePlaybackPolicy.paused(local: nil, inherited: true,
+        #expect(RivePlaybackPolicy.paused(local: nil, inherited: true,
             respectReducedMotion: false, inheritedPolicy: false, accessibilityReduceMotion: false))
-        print("Rive playback policy: PASS")
+    }
 
+    @Test
+    func mountOwnershipAndLoadFailure() async throws {
         // Ownership is per native mount, including a retained SwiftUI state
         // object that is dismantled and later remounted.
         let presentation = RivePresentationState()
@@ -168,12 +187,12 @@ enum BindingChannelTest {
         presentation.publish(.loading, owner: newOwner)
         presentation.deactivate(oldOwner)
         await Task.yield()
-        precondition(failures == 0 && presentation.isOwner(newOwner))
-        if case .loading = presentation.visibleContent {} else { fatalError("stale load state") }
+        #expect(failures == 0 && presentation.isOwner(newOwner))
+        if case .loading = presentation.visibleContent {} else { Issue.record("stale load state") }
         presentation.publish(.failed(TestError.failed), owner: newOwner)
-        await eventual("current failure was not reported") { failures == 1 }
+        try await eventual("current failure was not reported") { failures == 1 }
         presentation.deactivate(newOwner)
-        if case .loading = presentation.visibleContent {} else { fatalError("dismantled state visible") }
+        if case .loading = presentation.visibleContent {} else { Issue.record("dismantled state visible") }
 
         // A failure before a native Rive configuration exists belongs only to
         // the load callback. A view update must not spin on a failed factory.
@@ -191,18 +210,20 @@ enum BindingChannelTest {
             onDiagnostic: { _ in diagnostics += 1 })
         }
         attemptLoad()
-        await eventual("load failure did not arrive") { loadFailures == 1 }
+        try await eventual("load failure did not arrive") { loadFailures == 1 }
         attemptLoad()
         try? await Task.sleep(nanoseconds: 40_000_000)
-        precondition(loadAttempts == 1 && loadFailures == 1 && diagnostics == 0)
+        #expect(loadAttempts == 1 && loadFailures == 1 && diagnostics == 0)
         failedSession.cancel()
         attemptLoad()
-        await eventual("explicit remount did not retry the original worker source") { loadFailures == 2 }
-        precondition(loadAttempts == 2 && diagnostics == 0)
+        try await eventual("explicit remount did not retry the original worker source") { loadFailures == 2 }
+        #expect(loadAttempts == 2 && diagnostics == 0)
         failedSession.cancel()
-        print("Mount ownership / load failure distinction: PASS")
+    }
 
-        #if canImport(AppKit)
+    #if canImport(AppKit)
+    @Test
+    func actualSwiftUILayout() {
         // The native SwiftUI layout engine, not just arithmetic, must honor
         // authored natural size and both unconstrained one-axis proposals.
         _ = NSApplication.shared
@@ -211,20 +232,22 @@ enum BindingChannelTest {
         func layout<V: View>(_ view: V, expected: CGSize) {
             let host = NSHostingView(rootView: view)
             let size = host.fittingSize
-            precondition(size.width.isFinite && size.height.isFinite)
-            precondition(abs(size.width - expected.width) <= 1 && abs(size.height - expected.height) <= 1,
+            #expect(size.width.isFinite && size.height.isFinite)
+            #expect(abs(size.width - expected.width) <= 1 && abs(size.height - expected.height) <= 1,
                          "Expected layout \(expected), got \(size)")
         }
-        precondition(animation.size == CGSize(width: 320, height: 540))
+        #expect(animation.size == CGSize(width: 320, height: 540))
         layout(animation, expected: .init(width: 320, height: 540))
         layout(animation.resizable().scaledToFit().frame(width: 160), expected: .init(width: 160, height: 270))
         layout(animation.resizable().scaledToFit().frame(height: 270), expected: .init(width: 160, height: 270))
         layout(animation.resizable().frame(width: 160, height: 100), expected: .init(width: 160, height: 100))
         layout(animation.resizable().scaledToFill().frame(width: 160, height: 100).clipped(),
                expected: .init(width: 160, height: 100))
-        print("Actual SwiftUI authored/resizable layout: PASS")
-        #endif
+    }
+    #endif
 
+    @Test
+    func typedTriggerSubscriptionLifecycle() async throws {
         // Typed trigger subscriptions are edge events, not values. The path
         // inventory and latest closures are independent of the native mount.
         let triggerBase = RiveBindingConfiguration(properties: TestTriggerProperties(),
@@ -233,8 +256,8 @@ enum BindingChannelTest {
         let firstTrigger = triggerBase.onTrigger(\.first) { originalEvents += 1 }
         let latestTrigger = firstTrigger.onTrigger(\.first) { replacementEvents += 1 }
         let nestedTrigger = latestTrigger.onTrigger(\.nested) { nestedEvents += 1 }
-        precondition(latestTrigger.plan.triggers.count == 1 && nestedTrigger.plan.triggers.count == 2)
-        precondition(triggerBase.plan.mountID() == nestedTrigger.plan.mountID())
+        #expect(latestTrigger.plan.triggers.count == 1 && nestedTrigger.plan.triggers.count == 2)
+        #expect(triggerBase.plan.mountID() == nestedTrigger.plan.mountID())
         let triggerHarness = TriggerHarness()
         let triggerSubscriptions = RiveTriggerSubscriptions()
         var triggerCurrent = true
@@ -244,43 +267,43 @@ enum BindingChannelTest {
         }
         updateTriggers(firstTrigger)
         await Task.yield()
-        precondition(originalEvents == 0 && triggerHarness.openings["First"] == 1)
+        #expect(originalEvents == 0 && triggerHarness.openings["First"] == 1)
         triggerHarness.emit("First"); triggerHarness.emit("First")
-        await eventual("two trigger emissions were not delivered") { originalEvents == 2 }
+        try await eventual("two trigger emissions were not delivered") { originalEvents == 2 }
         updateTriggers(latestTrigger)
         updateTriggers(nestedTrigger)
-        precondition(triggerHarness.openings == ["First": 1, "Nested/Click": 1])
+        #expect(triggerHarness.openings == ["First": 1, "Nested/Click": 1])
         triggerHarness.emit("First"); triggerHarness.emit("Nested/Click")
-        await eventual("latest or nested trigger callback missing") { replacementEvents == 1 && nestedEvents == 1 }
-        precondition(originalEvents == 2)
+        try await eventual("latest or nested trigger callback missing") { replacementEvents == 1 && nestedEvents == 1 }
+        #expect(originalEvents == 2)
         updateTriggers(latestTrigger)
-        await eventual("removed path did not cancel its stream") { triggerHarness.terminations["Nested/Click"] == 1 }
+        try await eventual("removed path did not cancel its stream") { triggerHarness.terminations["Nested/Click"] == 1 }
         triggerHarness.emit("Nested/Click")
         triggerHarness.emit("First")
-        await eventual("retained trigger did not emit") { replacementEvents == 2 }
-        precondition(nestedEvents == 1 && triggerHarness.openings["First"] == 1)
+        try await eventual("retained trigger did not emit") { replacementEvents == 2 }
+        #expect(nestedEvents == 1 && triggerHarness.openings["First"] == 1)
         let stale = triggerHarness.events["First"]
         triggerCurrent = false
         stale?.yield(())
         triggerSubscriptions.stop()
-        await eventual("old mount stream did not terminate") { triggerHarness.terminations["First"] == 1 }
+        try await eventual("old mount stream did not terminate") { triggerHarness.terminations["First"] == 1 }
         triggerCurrent = true
         updateTriggers(latestTrigger)
-        precondition(triggerHarness.openings["First"] == 2)
+        #expect(triggerHarness.openings["First"] == 2)
         stale?.yield(())
         triggerHarness.emit("First")
-        await eventual("replacement mount did not emit") { replacementEvents == 3 }
+        try await eventual("replacement mount did not emit") { replacementEvents == 3 }
         triggerHarness.fail("First", TestError.failed)
-        await eventual("trigger stream error not reported") { triggerErrors == 1 }
+        try await eventual("trigger stream error not reported") { triggerErrors == 1 }
         triggerSubscriptions.stop()
-        await eventual("active trigger stream did not terminate") { triggerHarness.terminations["First"] == 2 }
+        try await eventual("active trigger stream did not terminate") { triggerHarness.terminations["First"] == 2 }
         triggerHarness.emit("First")
         try? await Task.sleep(nanoseconds: 30_000_000)
-        precondition(replacementEvents == 3 && triggerErrors == 1)
-        print("Typed trigger subscription lifecycle: PASS")
+        #expect(replacementEvents == 3 && triggerErrors == 1)
+    }
 
-        let first = Storage(0.75)
-        let native = Port()
+    @Test
+    func mountGateInvalidatesABA() {
         // ABA replacement must invalidate old asynchronous load results even
         // when the final asset/worker/configuration equal the original.
         func mount(_ label: String) -> RiveAssetMountID {
@@ -291,16 +314,21 @@ enum BindingChannelTest {
         let oldA = gate.begin(mount("A"))
         let oldB = gate.begin(mount("B"))
         let newA = gate.begin(mount("A"))
-        precondition(!gate.contains(oldA) && !gate.contains(oldB) && gate.contains(newA))
+        #expect(!gate.contains(oldA) && !gate.contains(oldB) && gate.contains(newA))
         gate.invalidate()
-        precondition(!gate.contains(newA))
+        #expect(!gate.contains(newA))
+    }
 
+    @Test
+    func bindingDestinationAndStaleNativeEvents() async throws {
+        let first = Storage(0.75)
+        let native = Port()
         let channel = RiveValueChannel(port: native.port, destination: first.destination,
-            initial: .binding, onError: { fatalError(String(describing: $0)) })
+            initial: .binding, onError: { Issue.record("Unexpected binding error: \($0)") })
 
         // Initial app value overwrites the authored default before exposing view.
         try await channel.initialize()
-        precondition(native.value == 0.75 && native.writes == [0.75])
+        #expect(native.value == 0.75 && native.writes == [0.75])
         channel.observe()
 
         // Same-value Binding replacement writes the next native value only to
@@ -308,11 +336,14 @@ enum BindingChannelTest {
         let second = Storage(0.75)
         let replacement = RiveAnyBinding(
             identity: .init(path: "Progress", type: ObjectIdentifier(Float.self), initial: .binding),
-            destination: second.destination, track: {}, make: { _, _ in fatalError("must reuse channel") })
+            destination: second.destination, track: {}, make: { _, _ in
+                Issue.record("must reuse channel")
+                return channel
+            })
         channel.replaceDestination(replacement)
         native.native(0.4)
-        await eventual("native change didn't reach current target") { second.value == 0.4 }
-        precondition(first.value == 0.75)
+        try await eventual("native change didn't reach current target") { second.value == 0.4 }
+        #expect(first.value == 0.75)
 
         // A late callback representing an earlier app write is not a new
         // native value: re-read the current property, don't replay the payload.
@@ -324,69 +355,84 @@ enum BindingChannelTest {
         native.continuation.yield(0.8)
         // The stream listener is serial. Handling the next event proves the
         // preceding echo completed, so an intermediate rewind cannot escape.
-        await eventual("stream event never handled") { native.readCount > count + 1 }
-        precondition(second.value == 0.8 && native.value == 0.8)
-        precondition(!second.received.dropFirst(receivedBeforeEcho).contains(0.2))
+        try await eventual("stream event never handled") { native.readCount > count + 1 }
+        #expect(second.value == 0.8 && native.value == 0.8)
+        #expect(!second.received.dropFirst(receivedBeforeEcho).contains(0.2))
 
         // During a suspended native read, an external edit supersedes it.
         native.holdRead = true
         native.native(0.3)
-        await eventual("expected suspended read") { native.pendingRead != nil }
+        try await eventual("expected suspended read") { native.pendingRead != nil }
         second.value = 0.9; channel.synchronize()
         let receivedBeforeRead = second.received.count
         let suspendedReadCount = native.readCount
         native.pendingRead?.resume(returning: 0.3); native.pendingRead = nil
         native.continuation.yield(0.9)
-        await eventual("listener never finished stale read") { native.readCount > suspendedReadCount }
-        precondition(second.value == 0.9 && native.value == 0.9)
-        precondition(!second.received.dropFirst(receivedBeforeRead).contains(0.3))
+        try await eventual("listener never finished stale read") { native.readCount > suspendedReadCount }
+        #expect(second.value == 0.9 && native.value == 0.9)
+        #expect(!second.received.dropFirst(receivedBeforeRead).contains(0.3))
 
         channel.stop()
         native.native(0.1)
         try await Task.sleep(nanoseconds: 30_000_000)
-        precondition(second.value == 0.9)
+        #expect(second.value == 0.9)
+    }
 
+    @Test
+    func externalEditWinsInitialization() async throws {
         // An external mutation during initialization must win the first render.
         let initial = Storage(0.5)
         let loadingPort = Port(); loadingPort.holdRead = true
         let loading = RiveValueChannel(port: loadingPort.port, destination: initial.destination,
-            initial: .binding, onError: { fatalError(String(describing: $0)) })
+            initial: .binding, onError: { Issue.record("Unexpected binding error: \($0)") })
         let task = Task { @MainActor in try await loading.initialize() }
-        await eventual("initial read didn't suspend") { loadingPort.pendingRead != nil }
+        try await eventual("initial read didn't suspend") { loadingPort.pendingRead != nil }
         initial.value = 0.6
         loadingPort.pendingRead?.resume(returning: 0.5); loadingPort.pendingRead = nil
         try await task.value
         try await loading.flush()
-        precondition(loadingPort.value == 0.6)
+        #expect(loadingPort.value == 0.6)
         loading.stop()
+    }
 
+    @Test
+    func authoredPresetAndDestinationReplacement() async throws {
         // Rive-authoritative startup uses preset value instead of app storage.
         let receiver = Storage(0.75)
         let authored = Port(); authored.value = 0.25
         let rive = RiveValueChannel(port: authored.port, destination: receiver.destination,
-            initial: .rive, onError: { fatalError(String(describing: $0)) })
+            initial: .rive, onError: { Issue.record("Unexpected binding error: \($0)") })
         try await rive.initialize()
-        precondition(receiver.value == 0.75 && authored.writes.isEmpty)
+        #expect(receiver.value == 0.75 && authored.writes.isEmpty)
         try await rive.flush()
         let newReceiver = Storage(0.75)
         rive.replaceDestination(.init(
             identity: .init(path: "Progress", type: ObjectIdentifier(Float.self), initial: .rive),
-            destination: newReceiver.destination, track: {}, make: { _, _ in fatalError("must reuse channel") }))
+            destination: newReceiver.destination, track: {}, make: { _, _ in
+                Issue.record("must reuse channel")
+                return rive
+            }))
         rive.publishInitial()
-        precondition(receiver.value == 0.75 && newReceiver.value == 0.25 && authored.writes.isEmpty)
+        #expect(receiver.value == 0.75 && newReceiver.value == 0.25 && authored.writes.isEmpty)
         rive.stop()
+    }
 
+    @Test
+    func canceledMountDoesNotPublishPreset() async throws {
         // A canceled/failed mount that read its authored preset but never
         // completed preparation must not modify external application state.
         let cancelledReceiver = Storage(0.9)
         let cancelledPort = Port(); cancelledPort.value = 0.1
         let cancelled = RiveValueChannel(port: cancelledPort.port, destination: cancelledReceiver.destination,
-            initial: .rive, onError: { fatalError(String(describing: $0)) })
+            initial: .rive, onError: { Issue.record("Unexpected binding error: \($0)") })
         try await cancelled.initialize()
         cancelled.stop()
         cancelled.publishInitial()
-        precondition(cancelledReceiver.value == 0.9 && cancelledPort.writes.isEmpty)
+        #expect(cancelledReceiver.value == 0.9 && cancelledPort.writes.isEmpty)
+    }
 
+    @Test
+    func observationRearms() async throws {
         // Actual Swift Observation: re-arm after each edit; no UIKit opt-in.
         let model = ObservableStorage()
         let tracked = Port()
@@ -396,16 +442,15 @@ enum BindingChannelTest {
                 withObservationTracking { _ = model.value } onChange: { callback() }
             })
         let observing = RiveValueChannel(port: tracked.port, destination: destination,
-            initial: .binding, onError: { fatalError(String(describing: $0)) })
+            initial: .binding, onError: { Issue.record("Unexpected binding error: \($0)") })
         try await observing.initialize()
         observing.observe()
         model.value = 0.25
-        await eventual("first Observation update missed") { tracked.value == 0.25 }
+        try await eventual("first Observation update missed") { tracked.value == 0.25 }
         model.value = 0.9
-        await eventual("Observation did not re-arm") { tracked.value == 0.9 }
+        try await eventual("Observation did not re-arm") { tracked.value == 0.9 }
         tracked.native(0.7)
-        await eventual("native value didn't update observable model") { model.value == 0.7 }
+        try await eventual("native value didn't update observable model") { model.value == 0.7 }
         observing.stop()
-        print("Apple binding channel lifecycle: PASS")
     }
 }

@@ -109,29 +109,26 @@ fi # build or all
 if [[ "$phase" == test || ( "$phase" == all && "${RIVE_IOS_EXAMPLE_UI_TEST:-0}" == 1 ) ]]; then
     # Test only the already-built .xctestrun. A CI run asking for UI tests
     # must not silently substitute a compile-only pass.
-    device="$(python3 - <<'PYTHON'
-import json
-import re
-import subprocess
-data = json.loads(subprocess.check_output(
-    ["xcrun", "simctl", "list", "devices", "available", "-j"], timeout=30))
-for runtime, devices in sorted(data["devices"].items(),
-        key=lambda entry: tuple(map(int, re.findall(r"\d+", entry[0]))), reverse=True):
-    if ".iOS-" not in runtime:
-        continue
-    for device in devices:
-        if device.get("isAvailable") and device["name"].startswith("iPhone"):
-            print(device["udid"])
-            raise SystemExit(0)
-raise SystemExit("No available preinstalled iPhone simulator for requested UI validation")
-PYTHON
-)"
     runs="$(find "$fixture/DerivedData/Build/Products" -maxdepth 1 -name '*.xctestrun' -type f)"
     [[ -n "$runs" && "$runs" != *$'\n'* ]] || { echo "Expected exactly one built .xctestrun" >&2; exit 1; }
+    python3 "$repo/tools/verify_ios_test_capture.py" "$runs"
+    device="$(python3 "$repo/tools/select_ios_simulator.py")"
     result="${RIVE_IOS_EXAMPLE_RESULT_BUNDLE:-$fixture/BindingExample.xcresult}"
     [[ ! -e "$result" ]] || { echo "Result bundle already exists: $result" >&2; exit 1; }
     echo "Running iOS example UI tests from prebuilt test bundle."
+    status=0
     xcodebuild -xctestrun "$runs" -destination "platform=iOS Simulator,id=$device" \
-        -resultBundlePath "$result" -parallel-testing-enabled NO test-without-building
+        -resultBundlePath "$result" -parallel-testing-enabled NO test-without-building || status=$?
+    # Preserve the actual result tree even when a UI test fails; the original
+    # xcodebuild failure stays fatal and successful runs must pass the gate.
+    if [[ -d "$result" ]]; then
+        xcrun xcresulttool get test-results tests --path "$result" > "$fixture/ui-test-results.json" || {
+            echo "Could not extract the UI test result tree" >&2
+            [[ "$status" != 0 ]] || exit 1
+        }
+    fi
+    [[ "$status" == 0 ]] || exit "$status"
+    python3 "$repo/tools/check_swift_test_results.py" --xcresult "$fixture/ui-test-results.json" \
+        testSwiftUIBinding testSwiftUIObservationBinding testUIKitObservationBinding testImageLikeSizingWithoutMetal
     echo "iOS example UI cases: PASS"
 fi

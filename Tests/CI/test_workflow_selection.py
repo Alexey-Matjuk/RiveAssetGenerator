@@ -101,6 +101,37 @@ class WorkflowSelectionTests(unittest.TestCase):
         self.verify(self.select(["README.md"], "workflow_dispatch"), "full",
                     ["macos-aarch64", "linux-x86_64"], "workflow_dispatch")
 
+    def test_apple_ui_runner_requires_xcode_27(self):
+        selected = self.select(["Examples/iOS/RiveBindingExampleUITests/Test.swift"])
+        matrix = json.loads(selected["matrix"])
+        self.assertEqual(matrix["include"], [{"runner": "xcode-27", "host": "macos-aarch64"}])
+        matrix["include"][0]["runner"] = "macos-26"
+        result = subprocess.run(
+            ["python3", "tools/ci_gate.py", "--classify", "success", "--scope", "apple",
+             "--matrix", json.dumps(matrix), "--event", "pull_request", "--native", "success"],
+            cwd=self.repo, text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+
+    def test_macos_gradle_host_smoke_is_full_scope_only(self):
+        for step_id in ("java-setup", "gradle-setup", "macos-gradle-host"):
+            step = WORKFLOW.split(f"        id: {step_id}\n", 1)[1].split("      - ", 1)[0]
+            expected = "runner.os == 'macOS' && needs.classify.outputs.scope == 'full'"
+            condition = (f"runner.os == 'Linux' || ({expected})"
+                         if step_id != "macos-gradle-host" else expected)
+            self.assertIn(f"        if: {condition}\n", step)
+        smoke = WORKFLOW.split("        id: macos-gradle-host\n", 1)[1].split("      - ", 1)[0]
+        self.assertIn(":rive-asset-core:publishAllPublicationsToLocalTestRepository", smoke)
+        self.assertIn("-PcliHosts=macos-aarch64", smoke)
+        self.assertIn('--host-archive "$PWD/host-stage/rive-catalog-macos-aarch64.zip"', smoke)
+        self.assertNotIn("riveCatalogExecutable", smoke)
+        self.assertNotIn("sdkmanager", smoke)
+
+    def test_ios_ui_does_not_prevent_independent_host_validation(self):
+        self.assertLess(WORKFLOW.index("        id: release-host\n"), WORKFLOW.index("        id: ios-ui\n"))
+        self.assertLess(WORKFLOW.index("        id: macos-gradle-host\n"), WORKFLOW.index("        id: ios-ui\n"))
+        ui = WORKFLOW.split("      - name: Test iOS example UI on the preinstalled simulator\n", 1)[1].split("      - ", 1)[0]
+        self.assertIn("!cancelled() && runner.os == 'macOS' && steps.ios-build.outcome == 'success'", ui)
+
     def test_release_workflow_builds_only_supported_hosts(self):
         release = (ROOT / ".github/workflows/release-artifacts.yml").read_text()
         rows = re.findall(r"^          - runner: ([^\n]+)\n            host: ([^\n]+)$",

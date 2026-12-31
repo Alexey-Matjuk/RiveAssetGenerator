@@ -13,6 +13,7 @@ STAGES = {
     "scope": ("Select validation scope", "classification / configuration"),
     "docs-check": ("Check Markdown and offline CI tests", "validation / test"),
     "whitespace": ("Check diff whitespace", "validation"),
+    "xcode-setup": ("Select and verify Xcode 27.3 (Swift Testing UI)", "infrastructure / toolchain"),
     "swift-keys": ("Import pinned Swift signing keys", "toolchain setup (cause unclassified)"),
     "swift-setup": ("Set up pinned Swift toolchain", "toolchain setup (cause unclassified)"),
     "swift-retry": ("Retry Swift download", "toolchain setup (cause unclassified)"),
@@ -35,6 +36,7 @@ STAGES = {
     "java-setup": ("Set up pinned Java", "toolchain setup (cause unclassified)"),
     "android-sdk": ("Prepare hosted Android SDK and emulator", "Android SDK / emulator setup (cause unclassified)"),
     "gradle-setup": ("Set up Gradle", "toolchain setup (cause unclassified)"),
+    "macos-gradle-host": ("Resolve macOS Gradle host CLI and compile Kotlin consumer", "build / integration / test"),
     "kotlin-consumer": ("Compile Kotlin consumer and test libraries", "build / integration / test"),
     "android-consumer": ("Compile Android Compose consumer and test bindings", "build / integration / test"),
     "android-example": ("Build and package Android rating example", "build / package validation"),
@@ -94,6 +96,8 @@ def render(host, status, steps, run_url=None, attempt="1"):
         if state.get("outcome") == "failure":
             if name == "swift-retry" and output(steps, name, "transfer_interruption") == "true":
                 category = "verified Swift download interruption; bounded retry exhausted"
+            if name == "android-consumer" and output(steps, name, "failure_kind") == "gradle_java_heap_exhausted":
+                category = "Gradle JVM heap exhausted (Java heap space)"
             if name in {"android-sdk", "android-ui"}:
                 category = {
                     "emulator_acceleration_unavailable": "emulator infrastructure; KVM acceleration unavailable",
@@ -131,7 +135,7 @@ def render(host, status, steps, run_url=None, attempt="1"):
 
     if outcome(steps, "ios-ui") == "failure":
         result = artifact_reference("ios-artifact", f"ios-ui-failure-{host}-{attempt}")
-        lines += [f"iOS diagnostic: download {result}; open the XCTest result bundle "
+        lines += [f"iOS diagnostic: download {result}; open the Xcode result bundle "
                   "to see assertions and screenshots.", ""]
     if any(outcome(steps, name) == "failure" for name in ("android-sdk", "android-ui")):
         result = artifact_reference("android-artifact", f"android-ui-failure-{host}-{attempt}")

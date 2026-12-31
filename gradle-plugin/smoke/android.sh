@@ -81,7 +81,12 @@ dependencies {
 }
 KTS
 printf 'sdk.dir=%s\n' "$sdk" > local.properties
-echo android.useAndroidX=true > gradle.properties
+# AGP packages the native SDK and two generated catalogs in this consumer;
+# use the same bounded build heap as the Android library and example.
+cat > gradle.properties <<'PROPERTIES'
+android.useAndroidX=true
+org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+PROPERTIES
 mkdir -p src/main/kotlin
 echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application /></manifest>' > src/main/AndroidManifest.xml
 cat > RiveCatalog.json <<'JSON'
@@ -255,6 +260,19 @@ KTS
 # Retain the nested AGP worker exception for packaging/compilation failures,
 # while preserving the configuration-cache checks and original exit status.
 run() { "${GRADLE:-gradle}" --configuration-cache --console=plain --stacktrace "$@"; }
+run_consumer_build() {
+    local logfile="$1"; shift
+    if run "$@" compileDebugKotlin mergeDebugAssets testDebugUnitTest assembleDebug 2>&1 | tee "$logfile"; then
+        return 0
+    else
+        local status=$?
+        if [[ -n "${GITHUB_OUTPUT:-}" ]] &&
+            grep -Fq 'Caused by: java.lang.OutOfMemoryError: Java heap space' "$logfile"; then
+            printf '%s\n' 'failure_kind=gradle_java_heap_exhausted' >> "$GITHUB_OUTPUT"
+        fi
+        return "$status"
+    fi
+}
 fail() {
     logfile="$1"; reason="$2"; shift 2
     if run "$@" > "$logfile" 2>&1; then
@@ -266,7 +284,7 @@ fail() {
 }
 generated=build/generated/riveCatalog/kotlin/RiveAssets.kt
 adapter=build/generated/riveCatalog/kotlin/RiveCompose.kt
-run "$@" compileDebugKotlin mergeDebugAssets testDebugUnitTest assembleDebug 2>&1 | tee first.log
+run_consumer_build first.log "$@"
 python3 - <<'PYTEST'
 from pathlib import Path
 from xml.etree import ElementTree
@@ -295,7 +313,7 @@ with ZipFile(apk) as archive:
     assert any(name.endswith("/librive-android.so") for name in names), "Native Rive SDK missing"
 print("Two independent catalogs packaged against the same published runtime")
 PYAPK
-run "$@" compileDebugKotlin mergeDebugAssets testDebugUnitTest assembleDebug 2>&1 | tee repeat.log
+run_consumer_build repeat.log "$@"
 grep -F 'Reusing configuration cache.' repeat.log
 grep -F ':generateRiveCatalog UP-TO-DATE' repeat.log
 python3 "$here/fixture.py" custom-res/raw/extra.riv

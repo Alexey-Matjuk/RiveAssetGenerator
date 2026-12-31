@@ -169,7 +169,24 @@ struct LayoutProbeView: View {
                 LayoutMeasurement("fill") {
                     animation.resizable().scaledToFill().frame(width: 120, height: 90).clipped()
                 }
+                UIKitIntrinsicSizeProbe()
             }
         }
+    }
+}
+
+/// Exercise the native UIKit binding view without a renderer, in the layout-only screen.
+@MainActor
+private struct UIKitIntrinsicSizeProbe: View {
+    var body: some View {
+        let animation = RiveAssetUIView(
+            RiveAssets.ratingAnimationAll.simple.stateMachine1
+                .viewModel(\.ratingAnimation)
+                .bind(\.numberStar, to: Binding.constant(Float(2))),
+            worker: .custom { throw LayoutProbeError.expected }
+        )
+        let size = animation.intrinsicContentSize
+        Text(verbatim: "\(size.width)x\(size.height)")
+            .accessibilityIdentifier("layout.uikitIntrinsic")
     }
 }

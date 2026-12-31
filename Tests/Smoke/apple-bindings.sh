@@ -97,8 +97,10 @@ import UIKit
         .riveFrameRate(.fps(24)).rivePaused().riveRespectReducedMotion()
 
     let path = RiveAssets.chest.panel.main
-    precondition(path.artboardName == "Panel" && path.stateMachineName == "Main")
-    precondition(path.resourceName == "chest" && path.size.width == 320)
+    let _: String? = path.artboardName
+    let _: String? = path.stateMachineName
+    let _: String = path.resourceName
+    let _: CGFloat = path.size.width
 }
 
 @available(iOS 17, *)
@@ -169,7 +171,9 @@ func uiKitBinding(model: AppModel, worker: Worker) -> UIView {
     return view
 }
 SWIFT
+echo "Checking valid generated selections, SwiftUI bindings, UIKit playback and Observation API"
 "${swiftc_sim[@]}" -disable-sandbox -I "$fixture" -typecheck Caller.swift
+echo "Positive compiler checks PASS - valid generated selections and Apple API usage typecheck"
 
 # Explicit wrong-owner property paths and incorrect value types must fail
 # typechecking, rather than silently writing a string-named property.
@@ -177,63 +181,113 @@ cat > Incorrect.swift <<'SWIFT'
 import SwiftUI
 import AssetTypes
 import RiveAssetRuntime
-@MainActor func wrongOwner() {
+@MainActor func rejectsPropertyKeyFromDifferentAsset() {
     let first = \RiveAssets.ChestAsset.Model0Properties.progress
     _ = RiveAssets.second.viewModel(\.chest).bind(first, to: Binding.constant(Float(0.5)))
 }
 SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-owner.log 2>&1; then
-    echo "Incorrect owner compiled"; exit 1
+    echo "FAIL [wrong-owner]: Binding a property key owned by another asset unexpectedly compiled" >&2; exit 1
 fi
 if ! grep -q -E 'cannot convert|conflicting arguments|requires the types' wrong-owner.log; then
-    cat wrong-owner.log; echo "Unexpected compiler rejection: wrong-owner.log" >&2; exit 1
+    cat wrong-owner.log; echo "FAIL [wrong-owner]: Binding a property key owned by another asset was rejected for an unexpected reason (see wrong-owner.log)" >&2; exit 1
 fi
-echo "Expected compiler rejection: wrong-owner PASS"
+echo "Expected compiler rejection: wrong-owner PASS - Binding a property key owned by another asset"
 cat > Incorrect.swift <<'SWIFT'
 import SwiftUI
 import AssetTypes
 import RiveAssetRuntime
-@MainActor func wrongBoardModel() {
+@MainActor func rejectsViewModelFromDifferentArtboard() {
     _ = RiveAssets.chest.other.otherMachine.viewModel(\.chest)
 }
 SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-board-model.log 2>&1; then
-    echo "Wrong same-file board/model pair compiled"; exit 1
+    echo "FAIL [wrong-board-model]: Selecting a ViewModel owned by another artboard in the same file unexpectedly compiled" >&2; exit 1
 fi
 if ! grep -q -E 'has no member|could not be inferred|cannot convert|requires the types' wrong-board-model.log; then
-    cat wrong-board-model.log; echo "Unexpected compiler rejection: wrong-board-model.log" >&2; exit 1
+    cat wrong-board-model.log; echo "FAIL [wrong-board-model]: Selecting a ViewModel owned by another artboard in the same file was rejected for an unexpected reason (see wrong-board-model.log)" >&2; exit 1
 fi
-echo "Expected compiler rejection: wrong-board-model PASS"
+echo "Expected compiler rejection: wrong-board-model PASS - Selecting a ViewModel owned by another artboard in the same file"
 cat > Incorrect.swift <<'SWIFT'
 import SwiftUI
 import AssetTypes
 import RiveAssetRuntime
-@MainActor func noAuthoredModel() {
+@MainActor func rejectsViewModelOnUnboundArtboard() {
     _ = RiveAssets.unbound.panel.viewModel(\.chest)
 }
 SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > no-model.log 2>&1; then
-    echo "Unbound artboard falsely offered a typed model"; exit 1
+    echo "FAIL [no-model]: Selecting a ViewModel on an artboard without an authored model unexpectedly compiled" >&2; exit 1
 fi
 if ! grep -q 'has no member' no-model.log; then
-    cat no-model.log; echo "Unexpected compiler rejection: no-model.log" >&2; exit 1
+    cat no-model.log; echo "FAIL [no-model]: Selecting a ViewModel on an artboard without an authored model was rejected for an unexpected reason (see no-model.log)" >&2; exit 1
 fi
-echo "Expected compiler rejection: no-model PASS"
+echo "Expected compiler rejection: no-model PASS - Selecting a ViewModel on an artboard without an authored model"
 cat > Incorrect.swift <<'SWIFT'
 import SwiftUI
 import AssetTypes
 import RiveAssetRuntime
-@MainActor func wrongType() {
+@MainActor func rejectsBindingStringToFloatProperty() {
     _ = RiveAssets.chest.viewModel(\.chest).bind(\.progress, to: Binding.constant("bad"))
 }
 SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-value.log 2>&1; then
-    echo "Incorrect binding value type compiled"; exit 1
+    echo "FAIL [wrong-value]: Binding a String to a Float property unexpectedly compiled" >&2; exit 1
 fi
 if ! grep -q -E 'cannot convert|conflicting arguments|requires the types|no exact matches' wrong-value.log; then
-    cat wrong-value.log; echo "Unexpected compiler rejection: wrong-value.log" >&2; exit 1
+    cat wrong-value.log; echo "FAIL [wrong-value]: Binding a String to a Float property was rejected for an unexpected reason (see wrong-value.log)" >&2; exit 1
 fi
-echo "Expected compiler rejection: wrong-value PASS"
+echo "Expected compiler rejection: wrong-value PASS - Binding a String to a Float property"
+
+# The iOS 17 Observation overload used by UIKit must enforce the same value
+# and asset-owner contracts as the SwiftUI Binding overload.
+cat > Incorrect.swift <<'SWIFT'
+import Observation
+import UIKit
+import AssetTypes
+import RiveAssetRuntime
+@available(iOS 17, *)
+@Observable
+final class InvalidProgressModel { var progress = "bad" }
+
+@available(iOS 17, *)
+@MainActor func rejectsObservationStringToFloatProperty(model: InvalidProgressModel) -> UIView {
+    let configuration = RiveAssets.chest.viewModel(\.chest)
+        .bind(\.progress, to: model, at: \.progress)
+    return RiveAssetUIView(configuration)
+}
+SWIFT
+if "${swiftc_sim[@]}" -disable-sandbox -I "$fixture" -typecheck Incorrect.swift > observation-wrong-value.log 2>&1; then
+    echo "FAIL [observation-wrong-value]: Binding an observable String to a Float property unexpectedly compiled" >&2; exit 1
+fi
+if ! grep -q -E 'cannot convert|conflicting arguments|requires the types|no exact matches' observation-wrong-value.log; then
+    cat observation-wrong-value.log; echo "FAIL [observation-wrong-value]: Binding an observable String to a Float property was rejected for an unexpected reason (see observation-wrong-value.log)" >&2; exit 1
+fi
+echo "Expected compiler rejection: observation-wrong-value PASS - Binding an observable String to a Float property"
+cat > Incorrect.swift <<'SWIFT'
+import Observation
+import UIKit
+import AssetTypes
+import RiveAssetRuntime
+@available(iOS 17, *)
+@Observable
+final class ValidProgressModel { var progress: Float = 0.5 }
+
+@available(iOS 17, *)
+@MainActor func rejectsObservationPropertyKeyFromDifferentAsset(model: ValidProgressModel) -> UIView {
+    let first = \RiveAssets.ChestAsset.Model0Properties.progress
+    let configuration = RiveAssets.second.viewModel(\.chest)
+        .bind(first, to: model, at: \.progress)
+    return RiveAssetUIView(configuration)
+}
+SWIFT
+if "${swiftc_sim[@]}" -disable-sandbox -I "$fixture" -typecheck Incorrect.swift > observation-wrong-owner.log 2>&1; then
+    echo "FAIL [observation-wrong-owner]: Binding an observable model through a property key owned by another asset unexpectedly compiled" >&2; exit 1
+fi
+if ! grep -q -E 'cannot convert|conflicting arguments|requires the types|no exact matches' observation-wrong-owner.log; then
+    cat observation-wrong-owner.log; echo "FAIL [observation-wrong-owner]: Binding an observable model through a property key owned by another asset was rejected for an unexpected reason (see observation-wrong-owner.log)" >&2; exit 1
+fi
+echo "Expected compiler rejection: observation-wrong-owner PASS - Binding an observable model through a property key owned by another asset"
 
 # A selected machine must belong to that exact board, and explicit file
 # loading accepts only file paths, not artboards or machines.
@@ -241,114 +295,92 @@ cat > Incorrect.swift <<'SWIFT'
 import RiveRuntime
 import AssetTypes
 import RiveAssetRuntime
-@MainActor func wrongMachine(worker: Worker) async throws {
+@MainActor func rejectsStateMachineFromDifferentArtboard(worker: Worker) async throws {
     _ = try await Rive(.chest.panel.otherMachine, worker: worker)
 }
 SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-machine.log 2>&1; then
-    echo "Incorrect machine owner compiled"; exit 1
+    echo "FAIL [wrong-machine]: Selecting a state machine owned by another artboard unexpectedly compiled" >&2; exit 1
 fi
 if ! grep -q -E 'no member|cannot infer|could not be inferred|no exact matches' wrong-machine.log; then
-    cat wrong-machine.log; echo "Unexpected compiler rejection: wrong-machine.log" >&2; exit 1
+    cat wrong-machine.log; echo "FAIL [wrong-machine]: Selecting a state machine owned by another artboard was rejected for an unexpected reason (see wrong-machine.log)" >&2; exit 1
 fi
-echo "Expected compiler rejection: wrong-machine PASS"
+echo "Expected compiler rejection: wrong-machine PASS - Selecting a state machine owned by another artboard"
 cat > Incorrect.swift <<'SWIFT'
 import RiveRuntime
 import AssetTypes
 import RiveAssetRuntime
-@MainActor func wrongFile(worker: Worker) async throws {
+@MainActor func rejectsArtboardAsFileSource(worker: Worker) async throws {
     _ = try await File(source: .local(.chest.panel), worker: worker)
 }
 SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-file.log 2>&1; then
-    echo "Non-file source selection compiled"; exit 1
+    echo "FAIL [wrong-file]: Using an artboard selection as a file source unexpectedly compiled" >&2; exit 1
 fi
 if ! grep -q -E 'requires that|conform|cannot infer|could not be inferred|no exact matches' wrong-file.log; then
-    cat wrong-file.log; echo "Unexpected compiler rejection: wrong-file.log" >&2; exit 1
+    cat wrong-file.log; echo "FAIL [wrong-file]: Using an artboard selection as a file source was rejected for an unexpected reason (see wrong-file.log)" >&2; exit 1
 fi
-echo "Expected compiler rejection: wrong-file PASS"
+echo "Expected compiler rejection: wrong-file PASS - Using an artboard selection as a file source"
 
 cat > Incorrect.swift <<'SWIFT'
 import RiveAssetRuntime
 import AssetTypes
-@MainActor func wrongTrigger() {
+@MainActor func rejectsValuePropertyAsTrigger() {
     _ = RiveAssets.chest.viewModel(\.chest).onTrigger(\.progress) {}
 }
 SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > wrong-trigger.log 2>&1; then
-    echo "Value property accepted as Trigger"; exit 1
+    echo "FAIL [wrong-trigger]: Registering a Trigger observer for a value property unexpectedly compiled" >&2; exit 1
 fi
 if ! grep -q -E 'cannot convert|no exact matches|cannot infer' wrong-trigger.log; then
-    cat wrong-trigger.log; echo "Unexpected compiler rejection: wrong-trigger.log" >&2; exit 1
+    cat wrong-trigger.log; echo "FAIL [wrong-trigger]: Registering a Trigger observer for a value property was rejected for an unexpected reason (see wrong-trigger.log)" >&2; exit 1
 fi
-echo "Expected compiler rejection: wrong-trigger PASS"
+echo "Expected compiler rejection: wrong-trigger PASS - Registering a Trigger observer for a value property"
 cat > Incorrect.swift <<'SWIFT'
 import RiveAssetRuntime
 import AssetTypes
 import SwiftUI
-@MainActor func wrongBinding() {
+@MainActor func rejectsPersistentBindingToTrigger() {
     _ = RiveAssets.chest.viewModel(\.chest).bind(\.buttonPressed, to: Binding.constant(true))
 }
 SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > trigger-binding.log 2>&1; then
-    echo "Trigger accepted as a persistent binding"; exit 1
+    echo "FAIL [trigger-binding]: Binding a persistent value to a Trigger property unexpectedly compiled" >&2; exit 1
 fi
 if ! grep -q -E 'cannot convert|no exact matches|cannot infer' trigger-binding.log; then
-    cat trigger-binding.log; echo "Unexpected compiler rejection: trigger-binding.log" >&2; exit 1
+    cat trigger-binding.log; echo "FAIL [trigger-binding]: Binding a persistent value to a Trigger property was rejected for an unexpected reason (see trigger-binding.log)" >&2; exit 1
 fi
-echo "Expected compiler rejection: trigger-binding PASS"
+echo "Expected compiler rejection: trigger-binding PASS - Binding a persistent value to a Trigger property"
 cat > Incorrect.swift <<'SWIFT'
 import RiveAssetRuntime
 import AssetTypes
-@MainActor func wrongOwner() {
+@MainActor func rejectsTriggerKeyFromDifferentAsset() {
     let key = \RiveAssets.ChestAsset.Model0Properties.buttonPressed
     _ = RiveAssets.second.viewModel(\.chest).onTrigger(key) {}
 }
 SWIFT
 if "${swiftc_sim[@]}" -I "$fixture" -typecheck Incorrect.swift > trigger-owner.log 2>&1; then
-    echo "Trigger from another asset accepted"; exit 1
+    echo "FAIL [trigger-owner]: Registering a Trigger key owned by another asset unexpectedly compiled" >&2; exit 1
 fi
 if ! grep -q -E 'cannot convert|no exact matches|cannot infer' trigger-owner.log; then
-    cat trigger-owner.log; echo "Unexpected compiler rejection: trigger-owner.log" >&2; exit 1
+    cat trigger-owner.log; echo "FAIL [trigger-owner]: Registering a Trigger key owned by another asset was rejected for an unexpected reason (see trigger-owner.log)" >&2; exit 1
 fi
-echo "Expected compiler rejection: trigger-owner PASS"
+echo "Expected compiler rejection: trigger-owner PASS - Registering a Trigger key owned by another asset"
 
-# Run deterministic fake-port synchronization tests using the emitted
-# implementation linked with the real SDK. They need no actual GPU.
-mac_frameworks="$sdk/macos-arm64_x86_64"
-mkdir -p "$fixture/core-mac"
-xcrun swiftc -disable-sandbox -swift-version 6 -parse-as-library -whole-module-optimization \
-    -target "$(uname -m)-apple-macos13.1" -module-name RiveAssetCore \
-    -emit-module -emit-module-path "$fixture/core-mac/RiveAssetCore.swiftmodule" \
-    -emit-object -o "$fixture/core-mac/core.o" "$repo"/Sources/RiveAssetCore/*.swift
-xcrun swiftc -disable-sandbox -swift-version 6 -parse-as-library \
-    -target "$(uname -m)-apple-macos14.0" -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
-    -I "$fixture/core-mac" "$fixture/core-mac/core.o" \
-    -F "$mac_frameworks" -framework RiveRuntime -Xlinker -rpath -Xlinker "$mac_frameworks" \
-    -module-cache-path "$fixture/modulecache-mac" "$repo"/Sources/RiveAssetRuntime/*.swift \
-    "$repo/Tests/Smoke/apple-binding-channel.swift" -o binding-tests
-./binding-tests
-
-# The pinned open-source Rive runtime fixture exercises an internally authored
-# ViewModel trigger. The native SDK test skips only an explicit absent Metal
-# device; metadata/compile/stream tests above remain mandatory.
-trigger_fixture="${RIVE_APPLE_TRIGGER_FIXTURE:-$repo/Sources/RiveRuntimeC/Runtime/tests/unit_tests/assets/data_binding_test_triggers.riv}"
-if [[ -f "$trigger_fixture" ]]; then
-    xcrun swiftc -disable-sandbox -swift-version 6 -parse-as-library \
-        -target "$(uname -m)-apple-macos14.0" -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
-        -I "$fixture/core-mac" "$fixture/core-mac/core.o" \
-        -F "$mac_frameworks" -framework RiveRuntime -Xlinker -rpath -Xlinker "$mac_frameworks" \
-        -module-cache-path "$fixture/modulecache-mac" "$repo"/Sources/RiveAssetRuntime/*.swift \
-        "$repo/Tests/Smoke/apple-trigger-native.swift" -o native-trigger-tests
-    ./native-trigger-tests "$trigger_fixture"
-else
-    echo "Native trigger fixture unavailable (source Runtime submodule not installed); deterministic trigger tests ran."
-fi
-
-# Two independent SwiftPM resource targets export the same generated symbol
-# and each resolves its own bundle even if the application has a same-named file.
+# Compile the real Apple runtime source and generated consumer modules together
+# with the verified SDK. Run the behavior assertions as Swift Testing cases:
+# deterministic binding channels, real authored Trigger, and bundle isolation.
+# The independent compiler probes above still test the iOS 14 API floor.
 mkdir -p Package/Sources/{ChestAssets,OtherAssets,Host}
+mkdir -p Package/Tests/{BindingChannelTests,BundleIsolationTests}
 ln -s "$sdk" Package/RiveRuntime.xcframework
+# The source-backed validation has the pinned runtime fixture; require it for
+# native Trigger coverage instead of silently passing without running that case.
+trigger_fixture="${RIVE_APPLE_TRIGGER_FIXTURE:-$repo/Sources/RiveRuntimeC/Runtime/tests/unit_tests/assets/data_binding_test_triggers.riv}"
+test -f "$trigger_fixture"
+cp "$trigger_fixture" Package/Tests/BindingChannelTests/data_binding_test_triggers.riv
+cp "$repo/Tests/Smoke/apple-binding-channel.swift" Package/Tests/BindingChannelTests/BindingChannelTests.swift
+cp "$repo/Tests/Smoke/apple-trigger-native.swift" Package/Tests/BindingChannelTests/NativeTriggerTests.swift
 cp -R "$repo/Sources/RiveAssetCore" "$repo/Sources/RiveAssetRuntime" Package/Sources/
 cp chest.riv Package/Sources/ChestAssets/chest.riv
 python3 "$repo/gradle-plugin/smoke/fixture.py" Package/Sources/OtherAssets/chest.riv 401
@@ -359,10 +391,11 @@ for module in ChestAssets OtherAssets; do
     cat > "Package/Sources/$module/BundleProbe.swift" <<'SWIFT'
 import Foundation
 import RiveAssetRuntime
+private enum ResourceProbeError: Error { case notLocal }
 public func generatedResourceURL() throws -> URL {
     let source = try RiveAssets.chest.selection.source()
     guard case .local(let name, let bundle) = source,
-          let url = bundle?.url(forResource: name, withExtension: "riv") else { fatalError("not local") }
+          let url = bundle?.url(forResource: name, withExtension: "riv") else { throw ResourceProbeError.notLocal }
     return url
 }
 SWIFT
@@ -370,13 +403,19 @@ done
 cat > Package/Package.swift <<'SWIFT'
 // swift-tools-version: 6.2
 import PackageDescription
-let package = Package(name: "AppleBindingProbe", platforms: [.macOS("13.1")], targets: [
+// This disposable behavior-test package uses Observation (macOS 14+).
+// The library's actual macOS 13.1 API floor is independently typechecked
+// by apple-platforms.sh and exercised by the release binary consumer.
+let package = Package(name: "AppleBindingProbe", platforms: [.macOS(.v14)], targets: [
     .binaryTarget(name: "RiveRuntime", path: "RiveRuntime.xcframework"),
     .target(name: "RiveAssetCore"),
     .target(name: "RiveAssetRuntime", dependencies: ["RiveAssetCore", "RiveRuntime"]),
     .target(name: "ChestAssets", dependencies: ["RiveAssetRuntime"], resources: [.copy("chest.riv")]),
     .target(name: "OtherAssets", dependencies: ["RiveAssetRuntime"], resources: [.copy("chest.riv")]),
-    .executableTarget(name: "Host", dependencies: ["ChestAssets", "OtherAssets", "RiveAssetRuntime"], resources: [.copy("chest.riv")])
+    .executableTarget(name: "Host", dependencies: ["ChestAssets", "OtherAssets", "RiveAssetRuntime"], resources: [.copy("chest.riv")]),
+    .testTarget(name: "BindingChannelTests", dependencies: ["RiveAssetCore", "RiveAssetRuntime", "RiveRuntime"],
+        resources: [.copy("data_binding_test_triggers.riv")]),
+    .testTarget(name: "BundleIsolationTests", dependencies: ["Host", "ChestAssets", "OtherAssets", "RiveAssetRuntime"])
 ])
 SWIFT
 cat > Package/Sources/Host/main.swift <<'SWIFT'
@@ -402,14 +441,11 @@ func views(worker: Worker) -> some View {
     }
 }
 
-let first = try ChestAssets.generatedResourceURL()
-let second = try OtherAssets.generatedResourceURL()
-let host = Bundle.module.url(forResource: "chest", withExtension: "riv")!
-precondition(first != second && first != host && second != host)
-precondition(ChestAssets.RiveAssets.chest.selection.identity != OtherAssets.RiveAssets.chest.selection.identity)
-precondition(ChestAssets.RiveAssets.chest.size.width == 320)
-precondition(OtherAssets.RiveAssets.chest.size.width == 401)
-print("Apple typed module resource isolation: PASS")
+public func hostResourceURL() -> URL? {
+    Bundle.module.url(forResource: "chest", withExtension: "riv")
+}
+print("Apple typed module consumer: launched")
+
 @MainActor func nativeRenderers(worker: Worker) async throws {
     _ = try await Rive(ChestAssets.RiveAssets.chest.panel.main, worker: worker)
     _ = try await Rive(OtherAssets.RiveAssets.chest, worker: worker)
@@ -418,10 +454,39 @@ print("Apple typed module resource isolation: PASS")
 }
 
 SWIFT
+cat > Package/Tests/BundleIsolationTests/BundleIsolationTests.swift <<'SWIFT'
+import Foundation
+import Testing
+import ChestAssets
+import OtherAssets
+import Host
+
+@Test
+func generatedResourceIsolation() throws {
+    let first = try ChestAssets.generatedResourceURL()
+    let second = try OtherAssets.generatedResourceURL()
+    let host = try #require(hostResourceURL())
+    #expect(first != second && first != host && second != host)
+    #expect(ChestAssets.RiveAssets.chest.selection.identity != OtherAssets.RiveAssets.chest.selection.identity)
+    #expect(ChestAssets.RiveAssets.chest.size.width == 320)
+    #expect(OtherAssets.RiveAssets.chest.size.width == 401)
+    let path = ChestAssets.RiveAssets.chest.panel.main
+    #expect(path.artboardName == "Panel")
+    #expect(path.stateMachineName == "Main")
+    #expect(path.resourceName == "chest")
+    #expect(path.size.width == 320)
+}
+SWIFT
 (
     cd Package
     swift build --disable-sandbox --product Host
     swift run --disable-sandbox --skip-build Host
+    swift test --disable-sandbox --disable-xctest --no-parallel --xunit-output "$fixture/apple-binding-tests.xml"
+    python3 "$repo/tools/check_swift_test_results.py" "$fixture/apple-binding-tests.xml" \
+        sharedWorkerLifecycle playbackPolicy mountOwnershipAndLoadFailure actualSwiftUILayout \
+        typedTriggerSubscriptionLifecycle mountGateInvalidatesABA bindingDestinationAndStaleNativeEvents \
+        externalEditWinsInitialization authoredPresetAndDestinationReplacement canceledMountDoesNotPublishPreset \
+        observationRearms authoredTriggerAndCallbackLifecycle generatedResourceIsolation
 )
 "$repo/Tests/Smoke/apple-platforms.sh" "$sdk" "$fixture/Generated.swift" "$fixture/platforms"
 echo "Apple generated binding smoke: PASS"

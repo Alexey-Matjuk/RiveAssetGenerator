@@ -46,7 +46,7 @@ let package = Package(name: "LocalGenerator", platforms: [.macOS("13.1")],
 """)
 PYTHON
 fi
-mkdir -p Sources/{Probe,OtherTarget,Empty}/
+mkdir -p Sources/{Probe,OtherTarget,Empty}/ Tests/ProbeTests
 asset_catalog=""
 if [[ "$(uname -s)" == Darwin ]]; then
     asset_catalog=', .process("Assets.xcassets")'
@@ -64,41 +64,57 @@ let package = Package(name: "ResourceProbe", platforms: [.macOS("13.1")],
         plugins: [.plugin(name: "RiveCatalogPlugin", package: "$(basename "$dependency")")]),
     .target(name: "OtherTarget", dependencies: [.product(name: "RiveAssetCore", package: "$(basename "$dependency")")], resources: [.copy("other.riv")],
         plugins: [.plugin(name: "RiveCatalogPlugin", package: "$(basename "$dependency")")]),
-    .target(name: "Empty", plugins: [.plugin(name: "RiveCatalogPlugin", package: "$(basename "$dependency")")])
+    .target(name: "Empty", plugins: [.plugin(name: "RiveCatalogPlugin", package: "$(basename "$dependency")")]),
+    .testTarget(name: "ProbeTests", dependencies: ["Probe", .product(name: "RiveAssetCore", package: "$(basename "$dependency")")])
 ])
 SWIFT
 cat >Sources/Probe/main.swift <<'SWIFT'
 import Foundation
+public func probeResourceURL() -> URL? { Bundle.module.resourceURL }
+print("SwiftPM resource consumer: launched")
+SWIFT
+cat >Tests/ProbeTests/ResourceProbeTests.swift <<'SWIFT'
+import Foundation
+import Testing
 import RiveAssetCore
-let names = RiveAssets.allCases.map(\.resourceName).sorted()
-precondition(names == ["copied", "processed"])
-let defaultSize: CGSize = RiveAssets.copied.size
-let otherSize: CGSize = RiveAssets.copied.other.size
-let otherMachineSize: CGSize = RiveAssets.copied.other.otherMachine.size
-func width<S: RiveAssetSelection>(_ path: S) -> Double { path.size.width }
-precondition(width(.copied.other.otherMachine) == 640)
-precondition(defaultSize.width == 320 && defaultSize.height == 540)
-precondition(otherSize.width == 640 && otherSize.height == 360)
-precondition(otherMachineSize.width == otherSize.width && otherMachineSize.height == otherSize.height)
-let metadata = RiveAssets.copied.metadata
-precondition(metadata.artboards[0].viewModelIndex == 0)
-precondition(metadata.viewModels.map(\.name) == ["Chest", "Details", "Theme"])
-let model = metadata.viewModels[0]
-precondition(model.instances.map(\.name) == ["Closed", "Open"])
-precondition(model.instances.map(\.index) == [0, 1])
-precondition(model.instances.map(\.isDefault) == [true, false])
-precondition(model.properties.map(\.name) == ["Progress", "Child", "Mode"])
-precondition(model.properties[1].viewModelIndex == 1 && model.properties[2].enumIndex == 1)
-precondition(metadata.viewModels[1].instances.isEmpty && metadata.viewModels[2].isGlobal)
-precondition(metadata.enums[1].cases == ["Light", "Dark"])
-print("SwiftPM binding metadata: PASS")
-let folder = Bundle.module.resourceURL!
-let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)!
-let packaged = files.compactMap { item -> String? in
-    guard let url = item as? URL, url.pathExtension == "riv" else { return nil }
-    return url.deletingPathExtension().lastPathComponent
-}.sorted()
-precondition(names == packaged)
+import Probe
+
+@Test
+func catalogMetadataAndResourceOwnership() throws {
+    let names = RiveAssets.allCases.map(\.resourceName).sorted()
+    #expect(names == ["copied", "processed"])
+    let defaultSize: CGSize = RiveAssets.copied.size
+    let otherSize: CGSize = RiveAssets.copied.other.size
+    let otherMachineSize: CGSize = RiveAssets.copied.other.otherMachine.size
+    func width<S: RiveAssetSelection>(_ path: S) -> Double { path.size.width }
+    let selectedWidth = width(.copied.other.otherMachine)
+    #expect(selectedWidth == 640)
+    #expect(defaultSize.width == 320 && defaultSize.height == 540)
+    #expect(otherSize.width == 640 && otherSize.height == 360)
+    #expect(otherMachineSize.width == otherSize.width && otherMachineSize.height == otherSize.height)
+    let metadata = RiveAssets.copied.metadata
+    try #require(!metadata.artboards.isEmpty)
+    #expect(metadata.artboards[0].viewModelIndex == 0)
+    #expect(metadata.viewModels.map(\.name) == ["Chest", "Details", "Theme"])
+    try #require(metadata.viewModels.count == 3)
+    let model = metadata.viewModels[0]
+    #expect(model.instances.map(\.name) == ["Closed", "Open"])
+    #expect(model.instances.map(\.index) == [0, 1])
+    #expect(model.instances.map(\.isDefault) == [true, false])
+    #expect(model.properties.map(\.name) == ["Progress", "Child", "Mode"])
+    try #require(model.properties.count == 3)
+    #expect(model.properties[1].viewModelIndex == 1 && model.properties[2].enumIndex == 1)
+    #expect(metadata.viewModels[1].instances.isEmpty && metadata.viewModels[2].isGlobal)
+    try #require(metadata.enums.count > 1)
+    #expect(metadata.enums[1].cases == ["Light", "Dark"])
+    let folder = try #require(probeResourceURL())
+    let files = try #require(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil))
+    let packaged = files.compactMap { item -> String? in
+        guard let url = item as? URL, url.pathExtension == "riv" else { return nil }
+        return url.deletingPathExtension().lastPathComponent
+    }.sorted()
+    #expect(names == packaged)
+}
 SWIFT
 echo 'public let ready = true' >Sources/OtherTarget/Other.swift
 echo 'public let ready = true' >Sources/Empty/Empty.swift
@@ -113,8 +129,9 @@ make_rive Sources/Probe/Processed/nested/processed.riv
 make_rive Sources/OtherTarget/other.riv
 # No configuration file is needed for the complete metadata inventory.
 swift build "$@"
-swift run "$@" --skip-build Probe | tee binding-metadata.log
-grep -F 'SwiftPM binding metadata: PASS' binding-metadata.log
+swift run "$@" --skip-build Probe
+swift test "$@" --disable-xctest --xunit-output "$fixture/resources-tests.xml"
+python3 "$repo/tools/check_swift_test_results.py" "$fixture/resources-tests.xml" catalogMetadataAndResourceOwnership
 source="$(find .build -path '*/Probe/destination/*/RiveAsset.generated.swift' -print -quit)"
 other="$(find .build -path '*/OtherTarget/destination/*/RiveAsset.generated.swift' -print -quit)"
 empty="$(find .build -path '*/Empty/destination/*/RiveAsset.generated.swift' -print -quit)"

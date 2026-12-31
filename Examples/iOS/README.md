@@ -44,7 +44,15 @@ The asset catalog is generated into a separate Swift package target, `BindingExa
 
 ## UI tests
 
-The shared Xcode scheme includes separate UI test cases covering all three tabs: the native slider changes the animation and the value label, and a tap on the authored Rive star updates the app state, native slider, and label. The SwiftUI Observation screen also tests a direct programmatic model edit via Reset. Use **Product > Test** on a compatible iPhone simulator. The CI smoke builds the example and tests once using the current generator executable and the same checksum-verified SDK, then runs the cases without rebuilding when a preinstalled iPhone simulator is available. Only an explicit SDK missing-Metal-device error skips a render-dependent test; binding or rendering failures still fail, and the independent sizing test does not require Metal. A failed CI test retains its XCTest result bundle for seven days.
+The shared Xcode scheme includes four Swift Testing UI cases. The three
+binding cases cover the native slider and authored Rive tap; the Observation
+screen also tests a direct Reset. The layout case measures SwiftUI geometry
+and UIKit intrinsic content size without requiring Metal. Use **Product >
+Test** with Xcode 27.3 or newer on a compatible iPhone simulator. The hosted
+CI builds the example/tests once against the pinned verified SDK, then runs
+all four cases from the result bundle without rebuilding. A failed, skipped,
+or missing case is not a passing UI run. Failure results and screenshots are
+retained for seven days.
 
 ## Sample asset
 
