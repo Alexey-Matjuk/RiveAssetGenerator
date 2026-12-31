@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -118,6 +119,77 @@ exit "$strict"
             self.assertIn(SWIFTPM_STRICT_FLAGS, (ROOT / path).read_text(), path)
         for path in ("Tests/Smoke/apple-bindings.sh", "Tests/Smoke/apple-platforms.sh", "tools/ci_swift_warning_probe.sh"):
             self.assertIn(RAW_STRICT_FLAGS, (ROOT / path).read_text(), path)
+
+    def test_intentional_unhandled_resources_are_verified_before_strict_build(self):
+        script = (ROOT / "Tests/Smoke/swiftpm-resources.sh").read_text()
+        probe = script.split("<<'PYTHON_UNHANDLED'\n", 1)[1].split("\nPYTHON_UNHANDLED", 1)[0]
+        initial_manifest = 'exclude: ["Excluded"]\n.target(name: "Empty", plugins: []),\n'
+        message = ("found 1 file(s) which are unhandled; explicitly declare them "
+                   "as resources or exclude from the target")
+        with tempfile.TemporaryDirectory() as folder:
+            fixture = Path(folder)
+            probe_file = fixture / "Sources/Probe/unhandled.riv"
+            empty_file = fixture / "Sources/Empty/stray.riv"
+            for path in (probe_file, empty_file):
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"invalid")
+            manifest = fixture / "Package.swift"
+            warning = f"warning: 'rive-resource-smoke': {message}\n    "
+            expected_log = f"{warning}{probe_file}\n{warning}{empty_file}\n"
+            log = fixture / "unhandled.log"
+            cases = [
+                (expected_log, True),
+                (expected_log.replace("warning:", "\x1b[1;33mwarning:\x1b[0m"), True),
+                (expected_log.replace("warning:", "error:"), False),
+                (f"{warning}{probe_file}\n", False),
+                (expected_log.replace(str(empty_file), str(fixture / "unexpected.riv")), False),
+                (expected_log + warning.replace("1 file", "2 file") + str(probe_file) + "\n", False),
+                (expected_log + f"{warning}{fixture / 'unexpected.riv'}\n", False),
+            ]
+            for diagnostic, should_pass in cases:
+                with self.subTest(diagnostic=diagnostic):
+                    manifest.write_text(initial_manifest)
+                    log.write_text(diagnostic)
+                    result = subprocess.run([sys.executable, "-c", probe, str(fixture)], capture_output=True, text=True)
+                    self.assertEqual(result.returncode == 0, should_pass, result.stdout + result.stderr)
+                    if should_pass:
+                        self.assertEqual(manifest.read_text(), 'exclude: ["Excluded", "unhandled.riv"]\n.target(name: "Empty", exclude: ["stray.riv"], plugins: []),\n')
+                    else:
+                        self.assertEqual(manifest.read_text(), initial_manifest)
+                    self.assertEqual(probe_file.read_bytes(), b"invalid")
+                    self.assertEqual(empty_file.read_bytes(), b"invalid")
+        # Assert ordering in the real shell entry point: the first build uses
+        # the original manifest and independent scratch path, before strict
+        # compiler flags. The same catalog checks run in both builds.
+        ordinary = script.index('swift build "$@" --scratch-path "$unhandled_build"')
+        strict = script.index('set -- ' + SWIFTPM_STRICT_FLAGS)
+        self.assertLess(ordinary, script.index('verify_generated_catalogs "$unhandled_build"'))
+        self.assertLess(script.index("PYTHON_UNHANDLED", ordinary), strict)
+        self.assertLess(strict, script.index('swift test "$@" --disable-xctest'))
+        self.assertGreater(script.index("verify_generated_catalogs .build"), strict)
+
+    def test_generated_catalog_checks_reject_unhandled_and_wrong_owners(self):
+        script = (ROOT / "Tests/Smoke/swiftpm-resources.sh").read_text()
+        function = "verify_generated_catalogs() {" + script.split("verify_generated_catalogs() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+        with tempfile.TemporaryDirectory() as folder:
+            build = Path(folder)
+            source = build / "Probe/destination/Host/RiveAsset.generated.swift"
+            other = build / "OtherTarget/destination/Host/RiveAsset.generated.swift"
+            empty = build / "Empty/destination/Host/RiveAsset.generated.swift"
+            for path in (source, other, empty):
+                path.parent.mkdir(parents=True)
+            declared = 'public static let `copied` = CopiedAsset()\npublic static let `processed` = ProcessedAsset()\n'
+            other.write_text('public static let `other` = OtherAsset()\n')
+            empty.write_text('No Rive resources.\n')
+            args = ["bash", "-euc", function + 'verify_generated_catalogs "$1"', "test", str(build)]
+            source.write_text(declared)
+            self.assertEqual(subprocess.run(args, capture_output=True).returncode, 0)
+            for forbidden in ("unhandled", "excluded", "compiled", "public static let `other`"):
+                source.write_text(declared + forbidden)
+                self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
+            source.write_text(declared)
+            other.write_text("wrong owner")
+            self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
 
     def test_current_source_graph_has_no_external_swift_source_target(self):
         # If a new package dependency is added, revisit broad SwiftPM compiler
