@@ -108,10 +108,12 @@ Example UI tests exercise the real authored Rive samples. The two supported
 generator hosts are macOS arm64 (Apple Silicon) and Linux x86_64 (Intel/AMD).
 Hosted CI treats project-owned Swift compiler warnings as errors for debug and
 release builds, generated consumers, plugin compilation and positive Apple SDK
-compile checks. The current Apple dependency is a pinned binary XCFramework;
-C/C++, Gradle, SwiftPM resource warnings and intentionally failing compiler
-checks retain their existing behavior. The policy is CI-only and is not part
-of the published SwiftPM manifest or normal consumer builds.
+compile checks, including frontend diagnostics when function-body or expression
+type checking takes over 150 ms each. A frontend timing failure is not retried
+through the optional object-cache fallback. The current Apple dependency is a pinned
+binary XCFramework. C/C++, Gradle, SwiftPM resource warnings and intentionally
+failing compiler checks retain their existing behavior. The policy is CI-only
+and is not part of the published SwiftPM manifest or normal consumer builds.
 
 | Test group | macOS arm64 | Linux x86_64 | Verifies |
 | --- | :---: | :---: | --- |

@@ -14,7 +14,7 @@ for arg in "$@"; do
 done
 # The Swift source graph is ours; the pinned Apple SDK is a binary target.
 if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
-    set -- -Xswiftc -warnings-as-errors "$@"
+    set -- -Xswiftc -warnings-as-errors -Xswiftc -Xfrontend -Xswiftc -warn-long-function-bodies=150 -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=150 "$@"
 fi
 if [[ "$(uname -s)" == Linux && "$native" == true ]]; then
     test -n "$scratch"

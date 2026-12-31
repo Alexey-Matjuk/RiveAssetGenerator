@@ -85,7 +85,7 @@ PYTHON
 # Do not start a simulator or run tests in this phase.
 xcode_settings=(ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO)
 if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
-    xcode_settings+=(SWIFT_TREAT_WARNINGS_AS_ERRORS=YES)
+    xcode_settings+=(SWIFT_TREAT_WARNINGS_AS_ERRORS=YES 'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -warn-long-function-bodies=150 -Xfrontend -warn-long-expression-type-checking=150')
 fi
 xcodebuild \
     -project "$fixture/Examples/iOS/RiveBindingExample.xcodeproj" \

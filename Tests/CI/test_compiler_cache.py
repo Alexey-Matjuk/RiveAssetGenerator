@@ -1,5 +1,6 @@
 """Unit coverage for optional object-cache identity, fallback and size guard."""
 import argparse
+import io
 import os
 import subprocess
 from pathlib import Path
@@ -85,6 +86,80 @@ class CompilerCacheTests(unittest.TestCase):
         with patch.object(cache, "execute", return_value=0) as execute:
             self.assertEqual(cache.run(self.args(scratch=False)), 0)
             execute.assert_called_once_with(["swift", "test"], None)
+
+    def test_cached_swift_timing_error_preserves_exit_output_and_no_retry(self):
+        args = self.args()
+        # A real subprocess produces the exact Swift frontend diagnostic form.
+        # The second invocation would succeed, so an accidental retry fails
+        # this test even though the compiler failure is otherwise intermittent.
+        script = self.root / "compiler.py"
+        invoked = self.root / "invocations"
+        script.write_text(
+            "import pathlib, sys\n"
+            f"marker = pathlib.Path({str(invoked)!r})\n"
+            "if marker.exists(): sys.exit(0)\n"
+            "marker.write_text('1')\n"
+            "print('building', flush=True)\n"
+            "print('/repo/Sources/RiveAssetCore/Selection.swift:12:9: "
+            "error: expression took 191ms to type-check (limit: 150ms)', "
+            "file=sys.stderr, flush=True)\n"
+            "print('compiler ended', flush=True)\n"
+            "sys.exit(17)\n"
+        )
+        args.command = ["--", sys.executable, str(script)]
+        output = io.BytesIO()
+        stream = io.TextIOWrapper(output, encoding="utf-8", write_through=True)
+        self.addCleanup(stream.detach)
+        with patch.dict(os.environ, {"RIVE_CI_SWIFT_WARNINGS_AS_ERRORS": "1"}), \
+             patch.object(cache, "toolchain_clang", return_value=Path("/clang")), \
+             patch.object(cache, "wrapper_for", return_value=Path("/wrapper")), \
+             patch.object(cache, "capture"), patch.object(cache.sys, "stdout", stream):
+            self.assertEqual(cache.run(args), 17)
+        self.assertEqual(invoked.read_text(), "1")
+        self.assertIn(b"building\n/repo/Sources/RiveAssetCore/Selection.swift:12:9: error: expression took 191ms to type-check (limit: 150ms)\ncompiler ended\n", output.getvalue())
+        self.assertIn(b"preserving compiler failure without cache fallback", output.getvalue())
+        self.assertNotIn(b"retrying once", output.getvalue())
+        self.assertFalse(self.marker.exists())
+        self.assertFalse(args.result.exists())
+
+    def test_strict_cached_infrastructure_failure_still_retries_without_cache(self):
+        args = self.args()
+        script = self.root / "compiler.py"
+        script.write_text(
+            "import os, sys\n"
+            "if 'CCACHE_DIR' in os.environ:\n"
+            "    print('ccache: error: cache read failed', file=sys.stderr)\n"
+            "    sys.exit(5)\n"
+            "print('fresh build succeeded')\n"
+        )
+        args.command = ["--", sys.executable, str(script)]
+        output = io.BytesIO()
+        stream = io.TextIOWrapper(output, encoding="utf-8", write_through=True)
+        self.addCleanup(stream.detach)
+        with patch.dict(os.environ, {"RIVE_CI_SWIFT_WARNINGS_AS_ERRORS": "1"}), \
+             patch.object(cache, "toolchain_clang", return_value=Path("/clang")), \
+             patch.object(cache, "wrapper_for", return_value=Path("/wrapper")), \
+             patch.object(cache, "capture", return_value=b""), patch.object(cache.sys, "stdout", stream):
+            self.assertEqual(cache.run(args), 0)
+        self.assertIn(b"ccache: error: cache read failed", output.getvalue())
+        self.assertIn(b"retrying once without cache", output.getvalue())
+        self.assertTrue(self.marker.exists())
+        self.assertEqual(args.result.read_text().strip(), str(args.scratch) + "-uncached")
+
+    def test_timing_guard_does_not_misclassify_cache_or_non_error_diagnostics(self):
+        candidates = (
+            b"/repo/Source.swift:1:2: error: instance method 'load()' took 162ms to type-check (limit: 150ms)",
+            b"/repo/Source.swift:1:2: error: closure took 200ms to type-check (limit: 150ms)",
+        )
+        for line in candidates:
+            self.assertIsNotNone(cache.SWIFT_TIMING_ERROR.search(line))
+        for line in (
+            b"ccache: error: expression took 200ms to type-check (limit: 150ms)",
+            b"/repo/Source.swift:1:2: warning: expression took 200ms to type-check (limit: 150ms)",
+            b"/repo/Source.swift:1:2: error: expression took 200ms to type-check (limit: 100ms)",
+            b"/repo/Source.swift:1:2: error: unknown compiler command",
+        ):
+            self.assertIsNone(cache.SWIFT_TIMING_ERROR.search(line))
 
     def test_cache_tool_exception_retries_fresh(self):
         args = self.args()

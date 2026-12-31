@@ -8,6 +8,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = "RIVE_CI_SWIFT_WARNINGS_AS_ERRORS"
+TIMING_FLAGS = ["-warn-long-function-bodies=150", "-warn-long-expression-type-checking=150"]
+RAW_STRICT_FLAGS = "-warnings-as-errors " + " ".join("-Xfrontend " + flag for flag in TIMING_FLAGS)
+SWIFTPM_STRICT_FLAGS = " ".join("-Xswiftc " + arg for arg in RAW_STRICT_FLAGS.split())
+PLUGIN_STRICT_FLAGS = SWIFTPM_STRICT_FLAGS.replace("-Xswiftc", "-Xbuild-tools-swiftc")
 
 
 class SwiftWarningPolicyTests(unittest.TestCase):
@@ -29,6 +33,10 @@ class SwiftWarningPolicyTests(unittest.TestCase):
             ci = subprocess.run(args, env={**env, POLICY: "1"}, text=True, capture_output=True, check=True).stdout
             self.assertNotIn("<-warnings-as-errors>", local)
             self.assertEqual(ci.count("<-warnings-as-errors>"), 1)
+            for flag in TIMING_FLAGS:
+                self.assertNotIn(f"<{flag}>", local)
+                self.assertEqual(ci.count(f"<{flag}>"), 1)
+            self.assertEqual(ci.count("<-Xfrontend>"), 2)
             self.assertIn("<-index-store-path>", local)
             self.assertIn("<-index-store-path>", ci)
             self.assertNotIn("<-Xcc>", ci)
@@ -40,10 +48,18 @@ class SwiftWarningPolicyTests(unittest.TestCase):
 strict=0
 for arg in "$@"; do [[ "$arg" != -warnings-as-errors ]] || strict=1; done
 if ! grep -Fq RIVE_CI_SWIFT_WARNING_PROBE Sources/WarningProbe/WarningProbe.swift; then exit 0; fi
-if [[ "$strict" == 0 ]]; then echo 'warning: RIVE_CI_SWIFT_WARNING_PROBE'; exit 0; fi
+if [[ "$strict" == 0 ]]; then
+    if [[ "${COLOR_DIAGNOSTIC:-0}" == 1 ]]; then
+        printf '\033[1;33mwarning: \033[1;39mRIVE_CI_SWIFT_WARNING_PROBE\033[0;0m\n'
+    else echo 'warning: RIVE_CI_SWIFT_WARNING_PROBE'; fi
+    exit 0
+fi
 if [[ "${ACCEPT_WARNING:-0}" == 1 ]]; then exit 0; fi
 if [[ "${WRONG_DIAGNOSTIC:-0}" == 1 ]]; then echo 'error: unrelated'; exit 1; fi
-echo 'error: RIVE_CI_SWIFT_WARNING_PROBE'; exit 1
+if [[ "${COLOR_DIAGNOSTIC:-0}" == 1 ]]; then
+    printf '\033[1;31merror: \033[1;39mRIVE_CI_SWIFT_WARNING_PROBE\033[0;0m\n'
+else echo 'error: RIVE_CI_SWIFT_WARNING_PROBE'; fi
+exit 1
 '''
             for name in ("swift", "swiftc"):
                 tool = bin_dir / name
@@ -51,10 +67,11 @@ echo 'error: RIVE_CI_SWIFT_WARNING_PROBE'; exit 1
                 tool.chmod(0o755)
             env = {**os.environ, "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"], POLICY: "1"}
             args = ["bash", str(ROOT / "tools/ci_swift_warning_probe.sh")]
-            good = subprocess.run(args, env=env, text=True, capture_output=True)
-            self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
-            self.assertIn("Swift warning enforcement: PASS", good.stdout)
-            self.assertNotIn("error: RIVE_CI_SWIFT_WARNING_PROBE", good.stdout + good.stderr)
+            for color in ("0", "1"):
+                good = subprocess.run(args, env={**env, "COLOR_DIAGNOSTIC": color}, text=True, capture_output=True)
+                self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
+                self.assertIn("Swift warning enforcement: PASS", good.stdout)
+                self.assertNotIn("error: RIVE_CI_SWIFT_WARNING_PROBE", good.stdout + good.stderr)
             for override in ({"ACCEPT_WARNING": "1"}, {"WRONG_DIAGNOSTIC": "1"}, {POLICY: "0"}):
                 result = subprocess.run(args, env={**env, **override}, text=True, capture_output=True)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -64,17 +81,23 @@ echo 'error: RIVE_CI_SWIFT_WARNING_PROBE'; exit 1
         release = (ROOT / ".github/workflows/release-artifacts.yml").read_text()
         for workflow in (native, release):
             self.assertIn("    runs-on: ${{ matrix.runner }}\n    env:\n      " + POLICY + ": '1'", workflow)
-        self.assertIn("build_args=(-c release -Xswiftc -warnings-as-errors)", native)
-        self.assertIn("swift test --disable-xctest -Xswiftc -warnings-as-errors", release)
-        self.assertIn("swift build -c release -Xswiftc -warnings-as-errors --product rive-catalog", release)
+        self.assertIn(f"build_args=(-c release {SWIFTPM_STRICT_FLAGS})", native)
+        self.assertIn(f"swift test --disable-xctest {SWIFTPM_STRICT_FLAGS}", release)
+        self.assertIn(f"swift build -c release {SWIFTPM_STRICT_FLAGS} --product rive-catalog", release)
+        self.assertIn(f'swift build -c release --swift-sdk "$sdk" {SWIFTPM_STRICT_FLAGS} --product rive-catalog', release)
         apple = (ROOT / "Tests/Smoke/apple-bindings.sh").read_text()
         negative = [line for line in apple.splitlines() if line.startswith('if "${swiftc_sim[@]}"')]
         self.assertEqual(len(negative), 11)
-        self.assertTrue(all("-typecheck Incorrect.swift" in line and "-warnings-as-errors" not in line for line in negative))
-        self.assertIn('swiftc_positive+=(\u002dwarnings-as-errors)', apple)
+        self.assertTrue(all("-typecheck Incorrect.swift" in line and not any(flag in line for flag in RAW_STRICT_FLAGS.split()) for line in negative))
+        self.assertIn(f'swiftc_positive+=({RAW_STRICT_FLAGS})', apple)
         self.assertIn('"${swiftc_positive[@]}" -disable-sandbox -I "$fixture" -typecheck Caller.swift', apple)
         self.assertIn("SWIFT_TREAT_WARNINGS_AS_ERRORS=YES", (ROOT / "Tests/Smoke/ios-example.sh").read_text())
-        self.assertIn("-Xbuild-tools-swiftc -warnings-as-errors", (ROOT / "Tests/Smoke/swiftpm-resources.sh").read_text())
+        self.assertIn("OTHER_SWIFT_FLAGS=$(inherited) " + RAW_STRICT_FLAGS.removeprefix("-warnings-as-errors "), (ROOT / "Tests/Smoke/ios-example.sh").read_text())
+        self.assertIn(PLUGIN_STRICT_FLAGS, (ROOT / "Tests/Smoke/swiftpm-resources.sh").read_text())
+        for path in ("Tests/Smoke/swiftpm-resources.sh", "Tests/Smoke/swiftpm-binary.sh", "Tests/Smoke/apple-bindings.sh", "tools/ci_swift_test.sh", "tools/ci_swift_warning_probe.sh"):
+            self.assertIn(SWIFTPM_STRICT_FLAGS, (ROOT / path).read_text(), path)
+        for path in ("Tests/Smoke/apple-bindings.sh", "Tests/Smoke/apple-platforms.sh", "tools/ci_swift_warning_probe.sh"):
+            self.assertIn(RAW_STRICT_FLAGS, (ROOT / path).read_text(), path)
 
     def test_current_source_graph_has_no_external_swift_source_target(self):
         # If a new package dependency is added, revisit broad SwiftPM compiler

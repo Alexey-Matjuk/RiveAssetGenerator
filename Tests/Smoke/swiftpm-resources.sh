@@ -131,9 +131,9 @@ make_rive Sources/OtherTarget/other.riv
 # our manifests/plugin, so compile build-time Swift (including the actual
 # plugin) strictly there, without affecting a remote SDK manifest.
 if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
-    set -- -Xswiftc -warnings-as-errors "$@"
+    set -- -Xswiftc -warnings-as-errors -Xswiftc -Xfrontend -Xswiftc -warn-long-function-bodies=150 -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=150 "$@"
     if [[ -n "${RIVE_CI_SMOKE_EXECUTABLE:-}" ]]; then
-        set -- -Xbuild-tools-swiftc -warnings-as-errors "$@"
+        set -- -Xbuild-tools-swiftc -warnings-as-errors -Xbuild-tools-swiftc -Xfrontend -Xbuild-tools-swiftc -warn-long-function-bodies=150 -Xbuild-tools-swiftc -Xfrontend -Xbuild-tools-swiftc -warn-long-expression-type-checking=150 "$@"
     fi
 fi
 # No configuration file is needed for the complete metadata inventory.

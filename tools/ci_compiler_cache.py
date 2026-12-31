@@ -16,6 +16,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -168,6 +169,41 @@ def prepare(args):
         output(enabled="false", key="")
 
 
+# Match the Swift frontend's source-located timing diagnostics, not arbitrary
+# compiler/tool failures. See debug_long_function_body, debug_long_closure_body
+# and debug_long_expression in Swift's DiagnosticsSema.def.
+SWIFT_TIMING_ERROR = re.compile(
+    rb"\.swift:\d+:\d+: error: [^\r\n]+ took \d+ms to type-check \(limit: 150ms\)"
+)
+ANSI_ESCAPE = re.compile(rb"\x1b\[[0-9;]*m")
+
+
+class SwiftTimingFailure(Exception):
+    def __init__(self, returncode):
+        self.returncode = returncode
+
+
+def call_cached_build(command, env):
+    if env.get("RIVE_CI_SWIFT_WARNINGS_AS_ERRORS") != "1":
+        return subprocess.call(command, env=env)
+
+    # Tee the original bytes immediately to the CI log. Do not buffer the whole
+    # build, hide diagnostics, or replace the actual compiler's exit status.
+    timing_error = False
+    sys.stdout.flush()
+    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT) as process:
+        for line in process.stdout:
+            sys.stdout.buffer.write(line)
+            sys.stdout.buffer.flush()
+            if SWIFT_TIMING_ERROR.search(ANSI_ESCAPE.sub(b"", line)):
+                timing_error = True
+        result = process.wait()
+    if result and timing_error:
+        raise SwiftTimingFailure(result)
+    return result
+
+
 def execute(command, cache=None):
     started = time.monotonic()
     hits = misses = 0
@@ -175,7 +211,7 @@ def execute(command, cache=None):
         with tempfile.TemporaryDirectory(prefix="rive-cc-wrapper-") as tmp:
             env = env_for_cache(cache, wrapper_for(toolchain_clang(), Path(tmp)))
             capture("ccache", "--zero-stats", env=env)
-            result = subprocess.call(command + BUILD_FLAGS, env=env)
+            result = call_cached_build(command + BUILD_FLAGS, env)
             hits, misses = cache_counts(env)
     else:
         result = subprocess.call(command, env=env_for_cache())
@@ -192,6 +228,9 @@ def run(args):
     selected = args.scratch if use_cache else (Path(str(args.scratch) + "-uncached") if args.scratch else None)
     try:
         result = execute(command + (["--scratch-path", str(selected)] if selected else []), args.cache if use_cache else None)
+    except SwiftTimingFailure as error:
+        print("Swift frontend timing limit exceeded; preserving compiler failure without cache fallback.", flush=True)
+        return error.returncode
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         if not use_cache:
             raise

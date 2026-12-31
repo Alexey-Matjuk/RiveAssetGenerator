@@ -62,7 +62,7 @@ swiftc_sim=(xcrun swiftc -swift-version 6 -target "$target" -sdk "$sim_sdk"
 # rejection fixtures, which must still fail for their original diagnostic.
 swiftc_positive=("${swiftc_sim[@]}")
 if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
-    swiftc_positive+=(-warnings-as-errors)
+    swiftc_positive+=(-warnings-as-errors -Xfrontend -warn-long-function-bodies=150 -Xfrontend -warn-long-expression-type-checking=150)
 fi
 "${swiftc_positive[@]}" -emit-module -parse-as-library -module-name RiveAssetCore \
     -emit-module-path "$fixture/RiveAssetCore.swiftmodule" "$repo"/Sources/RiveAssetCore/*.swift
@@ -487,7 +487,7 @@ SWIFT
     cd Package
     swift_args=(--disable-sandbox)
     if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
-        swift_args+=(-Xswiftc -warnings-as-errors)
+        swift_args+=(-Xswiftc -warnings-as-errors -Xswiftc -Xfrontend -Xswiftc -warn-long-function-bodies=150 -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=150)
     fi
     swift build "${swift_args[@]}" --product Host
     swift run "${swift_args[@]}" --skip-build Host

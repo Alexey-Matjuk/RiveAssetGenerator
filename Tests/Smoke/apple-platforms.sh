@@ -127,7 +127,7 @@ probe() {
     local args=(xcrun swiftc -disable-sandbox -swift-version 6 -target "$target" -sdk "$sdk_path"
                 -F "$sdk/$slice" -module-cache-path "$work/modulecache")
     if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
-        args+=(-warnings-as-errors)
+        args+=(-warnings-as-errors -Xfrontend -warn-long-function-bodies=150 -Xfrontend -warn-long-expression-type-checking=150)
     fi
     if [[ "$uikit" == yes ]]; then
         args+=(-D RIVE_EXPECT_UIKIT)

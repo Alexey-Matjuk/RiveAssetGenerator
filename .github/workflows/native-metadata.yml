@@ -275,7 +275,7 @@ jobs:
             macos-aarch64:arm64|linux-x86_64:x86_64) ;;
             *) echo "Incorrect runner architecture"; exit 1 ;;
           esac
-          build_args=(-c release -Xswiftc -warnings-as-errors)
+          build_args=(-c release -Xswiftc -warnings-as-errors -Xswiftc -Xfrontend -Xswiftc -warn-long-function-bodies=150 -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=150)
           if [[ "$HOST" == linux-x86_64 ]]; then build_args+=(--swift-sdk x86_64-swift-linux-musl); fi
           python3 tools/ci_compiler_cache.py run --enabled "$CACHE_ENABLED" --cache "$RUNNER_TEMP/rive-objects-release" \
             --disabled "$RUNNER_TEMP/rive-objects-release-disabled" --scratch "$RUNNER_TEMP/rive-native-release" \
