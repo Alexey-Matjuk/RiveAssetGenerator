@@ -18,6 +18,7 @@ STAGES = {
     "swift-setup": ("Set up pinned Swift toolchain", "toolchain setup (cause unclassified)"),
     "swift-retry": ("Retry Swift download", "toolchain setup (cause unclassified)"),
     "swift-verify": ("Verify exact Swift version", "toolchain version verification"),
+    "swift-warning-policy": ("Verify Swift compiler warning enforcement", "compiler / warning policy"),
     "swiftpm-manifests": ("Verify SwiftPM manifests", "build / validation"),
     "ccache-install": ("Install optional compiler cache", "optional infrastructure"),
     "debug-cache": ("Verify source snapshot and probe compiler cache", "source / build validation"),

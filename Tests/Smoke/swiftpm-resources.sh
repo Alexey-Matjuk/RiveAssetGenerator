@@ -83,6 +83,12 @@ import Probe
 func catalogMetadataAndResourceOwnership() throws {
     let names = RiveAssets.allCases.map(\.resourceName).sorted()
     #expect(names == ["copied", "processed"])
+    expectSelectionSizes()
+    try expectBindingMetadata()
+    try expectPackagedResources(names)
+}
+
+private func expectSelectionSizes() {
     let defaultSize: CGSize = RiveAssets.copied.size
     let otherSize: CGSize = RiveAssets.copied.other.size
     let otherMachineSize: CGSize = RiveAssets.copied.other.otherMachine.size
@@ -92,21 +98,40 @@ func catalogMetadataAndResourceOwnership() throws {
     #expect(defaultSize.width == 320 && defaultSize.height == 540)
     #expect(otherSize.width == 640 && otherSize.height == 360)
     #expect(otherMachineSize.width == otherSize.width && otherMachineSize.height == otherSize.height)
+}
+
+private func expectBindingMetadata() throws {
     let metadata = RiveAssets.copied.metadata
     try #require(!metadata.artboards.isEmpty)
     #expect(metadata.artboards[0].viewModelIndex == 0)
-    #expect(metadata.viewModels.map(\.name) == ["Chest", "Details", "Theme"])
+    expectValues(metadata.viewModels, \.name, equalTo: ["Chest", "Details", "Theme"])
     try #require(metadata.viewModels.count == 3)
-    let model = metadata.viewModels[0]
-    #expect(model.instances.map(\.name) == ["Closed", "Open"])
-    #expect(model.instances.map(\.index) == [0, 1])
-    #expect(model.instances.map(\.isDefault) == [true, false])
-    #expect(model.properties.map(\.name) == ["Progress", "Child", "Mode"])
-    try #require(model.properties.count == 3)
-    #expect(model.properties[1].viewModelIndex == 1 && model.properties[2].enumIndex == 1)
+    try expectModelProperties(metadata.viewModels[0])
     #expect(metadata.viewModels[1].instances.isEmpty && metadata.viewModels[2].isGlobal)
     try #require(metadata.enums.count > 1)
     #expect(metadata.enums[1].cases == ["Light", "Dark"])
+}
+
+private func expectModelProperties(_ model: RiveCatalogMetadata.ViewModel) throws {
+    expectValues(model.instances, \.name, equalTo: ["Closed", "Open"])
+    expectValues(model.instances, \.index, equalTo: [0, 1])
+    expectValues(model.instances, \.isDefault, equalTo: [true, false])
+    expectValues(model.properties, \.name, equalTo: ["Progress", "Child", "Mode"])
+    try #require(model.properties.count == 3)
+    #expect(model.properties[1].viewModelIndex == 1 && model.properties[2].enumIndex == 1)
+}
+
+private func expectValues<Element, Value: Equatable>(
+    _ elements: [Element],
+    _ keyPath: KeyPath<Element, Value>,
+    equalTo expected: [Value],
+    sourceLocation: SourceLocation = #_sourceLocation
+) {
+    let actual = elements.map { $0[keyPath: keyPath] }
+    #expect(actual == expected, sourceLocation: sourceLocation)
+}
+
+private func expectPackagedResources(_ names: [String]) throws {
     let folder = try #require(probeResourceURL())
     let files = try #require(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil))
     let packaged = files.compactMap { item -> String? in
@@ -127,31 +152,101 @@ make_rive() { python3 "$repo/gradle-plugin/smoke/fixture.py" "$@"; }
 make_rive Sources/Probe/Copied/nested/copied.riv --bindings
 make_rive Sources/Probe/Processed/nested/processed.riv
 make_rive Sources/OtherTarget/other.riv
+# Verify the real plugin output in both the unhandled and strict builds.
+verify_generated_catalogs() {
+    local build_root="$1" other empty
+    source="$(find "$build_root" -path '*/Probe/destination/*/RiveAsset.generated.swift' -print -quit)"
+    other="$(find "$build_root" -path '*/OtherTarget/destination/*/RiveAsset.generated.swift' -print -quit)"
+    empty="$(find "$build_root" -path '*/Empty/destination/*/RiveAsset.generated.swift' -print -quit)"
+    test -n "$source" && test -n "$other" && test -n "$empty" || return 1
+    grep -F 'public static let `copied` = CopiedAsset()' "$source" || return 1
+    grep -F 'public static let `processed` = ProcessedAsset()' "$source" || return 1
+    grep -F 'public static let `other` = OtherAsset()' "$other" || return 1
+    grep -F 'No Rive resources.' "$empty" || return 1
+    if grep -E 'unhandled|excluded|compiled|public static let `other`' "$source"; then
+        echo "Unexpected asset in the declared resource catalog" >&2; return 1
+    fi
+}
+
+# In CI prove that the two deliberately unhandled invalid files are ignored by
+# the actual plugin before promoting Swift compiler warnings. SwiftPM 6.4 also
+# promotes package-level warnings when passed -warnings-as-errors, so this
+# intentional diagnostic uses a separate, ordinary scratch build.
+if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
+    unhandled_build="$fixture/unhandled-build"
+    if ! swift build "$@" --scratch-path "$unhandled_build" >"$fixture/unhandled.log" 2>&1; then
+        cat "$fixture/unhandled.log"; exit 1
+    fi
+    if ! verify_generated_catalogs "$unhandled_build"; then
+        cat "$fixture/unhandled.log"; exit 1
+    fi
+    if ! python3 - "$fixture" <<'PYTHON_UNHANDLED'
+import re
+import sys
+from pathlib import Path
+
+fixture = Path(sys.argv[1])
+log = re.sub(r"\x1b\[[0-9;]*m", "", (fixture / "unhandled.log").read_text(errors="replace"))
+expected = {fixture / "Sources/Probe/unhandled.riv", fixture / "Sources/Empty/stray.riv"}
+expected = {path.resolve() for path in expected}
+assert all(path.is_file() for path in expected), "Missing intentional unhandled resource"
+heading = r"^warning: '[^']+': found "
+message = r" file\(s\) which are unhandled; explicitly declare them as resources or exclude from the target[ \t]*"
+paths = re.findall(heading + "1" + message + r"\n[ \t]+([^\n]+\.riv)[ \t]*$", log, re.M)
+assert len(paths) == len(re.findall(heading + r"[0-9]+" + message + "$", log, re.M)), "Unexpected unhandled resource diagnostic format"
+assert {Path(path).resolve() for path in paths} == expected, "Unexpected or missing unhandled resource warning"
+
+# The original build has now tested genuine undeclared files. Keep both files
+# physically present, but explicitly exclude exactly those two in this scratch
+# manifest so the fresh strict build can enforce actual compiler warnings.
+manifest = fixture / "Package.swift"
+text = manifest.read_text()
+for old, new in (
+    ('exclude: ["Excluded"]', 'exclude: ["Excluded", "unhandled.riv"]'),
+    ('.target(name: "Empty", plugins:', '.target(name: "Empty", exclude: ["stray.riv"], plugins:'),
+):
+    assert text.count(old) == 1, f"Unexpected fixture manifest: {old}"
+    text = text.replace(old, new, 1)
+manifest.write_text(text)
+PYTHON_UNHANDLED
+    then
+        cat "$fixture/unhandled.log"; exit 1
+    fi
+    echo "Expected SwiftPM unhandled-resource diagnostics and plugin isolation: PASS"
+fi
+
+# In CI the source targets are ours. The staged dependency also contains only
+# our manifests/plugin, so compile build-time Swift (including the actual
+# plugin) strictly there, without affecting a remote SDK manifest.
+if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
+    set -- -Xswiftc -warnings-as-errors -Xswiftc -Xfrontend -Xswiftc -warn-long-function-bodies=150 -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=150 "$@"
+    if [[ -n "${RIVE_CI_SMOKE_EXECUTABLE:-}" ]]; then
+        set -- -Xbuild-tools-swiftc -warnings-as-errors -Xbuild-tools-swiftc -Xfrontend -Xbuild-tools-swiftc -warn-long-function-bodies=150 -Xbuild-tools-swiftc -Xfrontend -Xbuild-tools-swiftc -warn-long-expression-type-checking=150 "$@"
+    fi
+fi
 # No configuration file is needed for the complete metadata inventory.
 swift build "$@"
 swift run "$@" --skip-build Probe
 swift test "$@" --disable-xctest --xunit-output "$fixture/resources-tests.xml"
 python3 "$repo/tools/check_swift_test_results.py" "$fixture/resources-tests.xml" catalogMetadataAndResourceOwnership
-source="$(find .build -path '*/Probe/destination/*/RiveAsset.generated.swift' -print -quit)"
-other="$(find .build -path '*/OtherTarget/destination/*/RiveAsset.generated.swift' -print -quit)"
-empty="$(find .build -path '*/Empty/destination/*/RiveAsset.generated.swift' -print -quit)"
-test -n "$source"; test -n "$other"; test -n "$empty"
-grep -F 'public static let `other` = OtherAsset()' "$other"
-grep -F 'No Rive resources.' "$empty"
-! grep -E 'unhandled|excluded|compiled|public static let `other`' "$source"
+verify_generated_catalogs .build
 ln -s "$fixture/Outside" Sources/Probe/Copied/escaped-directory
 ln -s "$fixture/Outside/escape.riv" Sources/Probe/Copied/escaped.riv
 make_rive Sources/Probe/Copied/nested/added.riv 401
 swift build "$@"
 grep -F 'public static let `added` = AddedAsset()' "$source"
 grep -F 'public static let `copied` = CopiedAsset()' "$source"
-! grep -F 'public static let `escaped`' "$source"
+if grep -F 'public static let `escaped`' "$source"; then
+    echo "Unexpected escaped resource in catalog" >&2; exit 1
+fi
 make_rive Sources/Probe/Copied/nested/added.riv 402
 swift build "$@"
 grep -F 'width: 402.0' "$source"
 rm Sources/Probe/Copied/nested/added.riv
 swift build "$@"
-! grep -F 'public static let `added`' "$source"
+if grep -F 'public static let `added`' "$source"; then
+    echo "Removed resource is still in catalog" >&2; exit 1
+fi
 echo "SwiftPM target resources: PASS"
 
 # Unknown configuration keys must fail a real plugin build.

@@ -58,11 +58,17 @@ target="$(uname -m)-apple-ios14.0-simulator"
 sim_frameworks="$sdk/ios-arm64_x86_64-simulator"
 swiftc_sim=(xcrun swiftc -swift-version 6 -target "$target" -sdk "$sim_sdk"
            -F "$sim_frameworks" -module-cache-path "$fixture/modulecache-sim")
-"${swiftc_sim[@]}" -emit-module -parse-as-library -module-name RiveAssetCore \
+# Positive builds must be clean; do not promote warnings in expected compiler
+# rejection fixtures, which must still fail for their original diagnostic.
+swiftc_positive=("${swiftc_sim[@]}")
+if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
+    swiftc_positive+=(-warnings-as-errors -Xfrontend -warn-long-function-bodies=150 -Xfrontend -warn-long-expression-type-checking=150)
+fi
+"${swiftc_positive[@]}" -emit-module -parse-as-library -module-name RiveAssetCore \
     -emit-module-path "$fixture/RiveAssetCore.swiftmodule" "$repo"/Sources/RiveAssetCore/*.swift
-"${swiftc_sim[@]}" -I "$fixture" -emit-module -parse-as-library -module-name RiveAssetRuntime \
+"${swiftc_positive[@]}" -I "$fixture" -emit-module -parse-as-library -module-name RiveAssetRuntime \
     -emit-module-path "$fixture/RiveAssetRuntime.swiftmodule" "$repo"/Sources/RiveAssetRuntime/*.swift
-"${swiftc_sim[@]}" -I "$fixture" -emit-module -parse-as-library -module-name AssetTypes \
+"${swiftc_positive[@]}" -I "$fixture" -emit-module -parse-as-library -module-name AssetTypes \
     -emit-module-path "$fixture/AssetTypes.swiftmodule" Generated.swift
 cat > Caller.swift <<'SWIFT'
 import Foundation
@@ -172,7 +178,7 @@ func uiKitBinding(model: AppModel, worker: Worker) -> UIView {
 }
 SWIFT
 echo "Checking valid generated selections, SwiftUI bindings, UIKit playback and Observation API"
-"${swiftc_sim[@]}" -disable-sandbox -I "$fixture" -typecheck Caller.swift
+"${swiftc_positive[@]}" -disable-sandbox -I "$fixture" -typecheck Caller.swift
 echo "Positive compiler checks PASS - valid generated selections and Apple API usage typecheck"
 
 # Explicit wrong-owner property paths and incorrect value types must fail
@@ -479,9 +485,13 @@ func generatedResourceIsolation() throws {
 SWIFT
 (
     cd Package
-    swift build --disable-sandbox --product Host
-    swift run --disable-sandbox --skip-build Host
-    swift test --disable-sandbox --disable-xctest --no-parallel --xunit-output "$fixture/apple-binding-tests.xml"
+    swift_args=(--disable-sandbox)
+    if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
+        swift_args+=(-Xswiftc -warnings-as-errors -Xswiftc -Xfrontend -Xswiftc -warn-long-function-bodies=150 -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=150)
+    fi
+    swift build "${swift_args[@]}" --product Host
+    swift run "${swift_args[@]}" --skip-build Host
+    swift test "${swift_args[@]}" --disable-xctest --no-parallel --xunit-output "$fixture/apple-binding-tests.xml"
     python3 "$repo/tools/check_swift_test_results.py" "$fixture/apple-binding-tests.xml" \
         sharedWorkerLifecycle playbackPolicy mountOwnershipAndLoadFailure actualSwiftUILayout \
         typedTriggerSubscriptionLifecycle mountGateInvalidatesABA bindingDestinationAndStaleNativeEvents \

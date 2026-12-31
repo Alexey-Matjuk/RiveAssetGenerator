@@ -98,6 +98,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.classify.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
+    env:
+      RIVE_CI_SWIFT_WARNINGS_AS_ERRORS: '1'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         id: checkout
@@ -149,6 +151,9 @@ jobs:
       - name: Verify exact installed Swift version
         id: swift-verify
         run: python3 tools/ci_swift_setup.py --version "$SWIFT_VERSION" --verify
+      - name: Verify Swift compiler warning enforcement
+        id: swift-warning-policy
+        run: bash tools/ci_swift_warning_probe.sh
       - name: Check generated SwiftPM host manifests with the native toolchain
         id: swiftpm-manifests
         run: python3 -m unittest discover -s Tests/CI -p 'test_swiftpm_distribution.py'
@@ -270,7 +275,7 @@ jobs:
             macos-aarch64:arm64|linux-x86_64:x86_64) ;;
             *) echo "Incorrect runner architecture"; exit 1 ;;
           esac
-          build_args=(-c release)
+          build_args=(-c release -Xswiftc -warnings-as-errors -Xswiftc -Xfrontend -Xswiftc -warn-long-function-bodies=150 -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=150)
           if [[ "$HOST" == linux-x86_64 ]]; then build_args+=(--swift-sdk x86_64-swift-linux-musl); fi
           python3 tools/ci_compiler_cache.py run --enabled "$CACHE_ENABLED" --cache "$RUNNER_TEMP/rive-objects-release" \
             --disabled "$RUNNER_TEMP/rive-objects-release-disabled" --scratch "$RUNNER_TEMP/rive-native-release" \

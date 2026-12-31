@@ -50,38 +50,48 @@ struct SwiftBindingEmitterTests {
         }
         let source = SwiftEmitter.emit([entry("chest"), entry("other")], bundleMode: .module)
         #expect(source == SwiftEmitter.emit([entry("chest"), entry("other")], bundleMode: .module))
-        #expect(source.contains("extension RiveAssets.ChestAsset: RiveAssetBindableSelection"))
-        #expect(source.contains("extension RiveAssets.OtherAsset: RiveAssetBindableSelection"))
-        #expect(source.contains("public var `panel`: Artboard0"))
-        #expect(source.contains("public var `main`: Machine0"))
-        #expect(source.contains("public typealias Models = RiveAssets.ChestAsset.ModelSelection0"))
-        #expect(source.contains("public typealias Models = RiveAssets.ChestAsset.ModelSelection1"))
-        #expect(source.contains("public struct Artboard2: RiveAssetSelection"))
-        #expect(source.contains("public struct Artboard3: RiveAssetSelection"))
-        #expect(source.contains("public struct Artboard4: RiveAssetSelection"))
-        #expect(source.contains("public struct Artboard5: RiveAssetSelection"))
-        #expect(source.contains("public var `detail`: RiveModel<Model1Properties, Model1Instances>"))
-        #expect(!source.contains("public struct ModelSelection2"))
-        #expect(!source.contains("public struct ModelSelection3"))
-        #expect(source.contains("public var `chest`: RiveModel<Model0Properties, Model0Instances>"))
-        #expect(source.contains("public var `closed`: RivePreset"))
-        #expect(source.contains("hasDefault: true"))
-        #expect(source.contains("public var `progress`: RivePropertyKey<Float>"))
-        #expect(source.contains("public var `enabled`: RivePropertyKey<Bool>"))
-        #expect(source.contains("public var `label`: RivePropertyKey<String>"))
-        #expect(source.contains("public var `tint`: RivePropertyKey<RiveColor>"))
-        #expect(source.contains("public var `mode`: RivePropertyKey<Enum0>"))
-        #expect(source.contains("public var `nested`: Model1Properties"))
-        #expect(source.contains(".init(pathPrefix: path(\"Nested\") + \"/\")"))
-        #expect(!source.contains("public var `trigger`: RivePropertyKey"))
-        #expect(source.contains("public var `trigger`: RiveTriggerKey { .trigger(path(\"Trigger\")) }"))
-        #expect(source.contains("public var `childFired`: RiveTriggerKey { .trigger(path(\"Child Fired\")) }"))
-        #expect(!source.contains("public var `theme`: RiveModel"))
-        #expect(source.contains("case `on` = \"On\""))
-        #expect(source.contains("__riveResourceBundle: Bundle { Bundle.module }"))
-        #expect(source.contains("bundle: __riveResourceBundle"))
-        #expect(!source.contains("public struct RiveAssetView: SwiftUI.View"))
-        #expect(!source.contains("final class RiveAssetSession"))
+        let requiredFragments: [String] = [
+            "extension RiveAssets.ChestAsset: RiveAssetBindableSelection",
+            "extension RiveAssets.OtherAsset: RiveAssetBindableSelection",
+            "public var `panel`: Artboard0",
+            "public var `main`: Machine0",
+            "public typealias Models = RiveAssets.ChestAsset.ModelSelection0",
+            "public typealias Models = RiveAssets.ChestAsset.ModelSelection1",
+            "public struct Artboard2: RiveAssetSelection",
+            "public struct Artboard3: RiveAssetSelection",
+            "public struct Artboard4: RiveAssetSelection",
+            "public struct Artboard5: RiveAssetSelection",
+            "public var `detail`: RiveModel<Model1Properties, Model1Instances>",
+            "public var `chest`: RiveModel<Model0Properties, Model0Instances>",
+            "public var `closed`: RivePreset",
+            "hasDefault: true",
+            "public var `progress`: RivePropertyKey<Float>",
+            "public var `enabled`: RivePropertyKey<Bool>",
+            "public var `label`: RivePropertyKey<String>",
+            "public var `tint`: RivePropertyKey<RiveColor>",
+            "public var `mode`: RivePropertyKey<Enum0>",
+            "public var `nested`: Model1Properties",
+            ".init(pathPrefix: path(\"Nested\") + \"/\")",
+            "public var `trigger`: RiveTriggerKey { .trigger(path(\"Trigger\")) }",
+            "public var `childFired`: RiveTriggerKey { .trigger(path(\"Child Fired\")) }",
+            "case `on` = \"On\"",
+            "__riveResourceBundle: Bundle { Bundle.module }",
+            "bundle: __riveResourceBundle",
+        ]
+        let forbiddenFragments: [String] = [
+            "public struct ModelSelection2",
+            "public struct ModelSelection3",
+            "public var `trigger`: RivePropertyKey",
+            "public var `theme`: RiveModel",
+            "public struct RiveAssetView: SwiftUI.View",
+            "final class RiveAssetSession",
+        ]
+        for fragment in requiredFragments {
+            #expect(source.contains(fragment))
+        }
+        for fragment in forbiddenFragments {
+            #expect(!source.contains(fragment))
+        }
     }
 }
 
