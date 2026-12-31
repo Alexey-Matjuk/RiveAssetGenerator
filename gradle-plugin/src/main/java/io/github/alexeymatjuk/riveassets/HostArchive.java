@@ -4,7 +4,9 @@ import org.gradle.api.GradleException;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.zip.ZipFile;
 import java.util.Set;
@@ -60,14 +62,54 @@ final class HostArchive {
                     }
                 }
                 if (total != size) throw new GradleException("Truncated rive-catalog executable");
-                Files.move(staging, destination, StandardCopyOption.REPLACE_EXISTING);
+                installExecutable(staging, destination);
             } finally {
                 Files.deleteIfExists(staging);
             }
         }
-        if (!destination.toFile().setExecutable(true, true)) {
-            throw new GradleException("Could not set executable permission for " + destination);
-        }
         return destination.toFile();
+    }
+
+    // A concurrent native process launch in the Gradle daemon can inherit a
+    // writable descriptor to the staging inode. Closing it in our thread and
+    // renaming that inode does not release the child's descriptor (Linux then
+    // rejects exec with ETXTBSY). Only the short-lived copy child writes the
+    // executable inode, so the daemon cannot leak a writable descriptor to it.
+    static void installExecutable(Path staging, Path destination) throws IOException {
+        var privateDirectory = Files.createTempDirectory(destination.getParent(), "rive-exec-");
+        var executable = privateDirectory.resolve("rive-catalog");
+        try {
+            var copy = new ProcessBuilder("/bin/cp", staging.toAbsolutePath().toString(),
+                executable.toAbsolutePath().toString()).redirectErrorStream(true).start();
+            try {
+                byte[] diagnostic;
+                try (var input = copy.getInputStream()) {
+                    diagnostic = input.readAllBytes();
+                }
+                int status = copy.waitFor();
+                if (status != 0) {
+                    throw new GradleException("Could not copy rive-catalog executable (exit " + status
+                        + "): " + new String(diagnostic, StandardCharsets.UTF_8).trim());
+                }
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted copying rive-catalog executable", error);
+            } finally {
+                if (copy.isAlive()) {
+                    copy.destroyForcibly();
+                    copy.onExit().join();
+                }
+            }
+            if (Files.mismatch(staging, executable) != -1) {
+                throw new GradleException("Copied rive-catalog differs from the validated archive executable");
+            }
+            if (!executable.toFile().setExecutable(true, true)) {
+                throw new GradleException("Could not set executable permission for " + destination);
+            }
+            Files.move(executable, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(executable);
+            Files.deleteIfExists(privateDirectory);
+        }
     }
 }
