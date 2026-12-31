@@ -36,6 +36,7 @@ STAGES = {
     "java-setup": ("Set up pinned Java", "toolchain setup (cause unclassified)"),
     "android-sdk": ("Prepare hosted Android SDK and emulator", "Android SDK / emulator setup (cause unclassified)"),
     "gradle-setup": ("Set up Gradle", "toolchain setup (cause unclassified)"),
+    "macos-gradle-host": ("Resolve macOS Gradle host CLI and compile Kotlin consumer", "build / integration / test"),
     "kotlin-consumer": ("Compile Kotlin consumer and test libraries", "build / integration / test"),
     "android-consumer": ("Compile Android Compose consumer and test bindings", "build / integration / test"),
     "android-example": ("Build and package Android rating example", "build / package validation"),

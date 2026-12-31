@@ -112,6 +112,20 @@ class WorkflowSelectionTests(unittest.TestCase):
             cwd=self.repo, text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0, result.stdout)
 
+    def test_macos_gradle_host_smoke_is_full_scope_only(self):
+        for step_id in ("java-setup", "gradle-setup", "macos-gradle-host"):
+            step = WORKFLOW.split(f"        id: {step_id}\n", 1)[1].split("      - ", 1)[0]
+            expected = "runner.os == 'macOS' && needs.classify.outputs.scope == 'full'"
+            condition = (f"runner.os == 'Linux' || ({expected})"
+                         if step_id != "macos-gradle-host" else expected)
+            self.assertIn(f"        if: {condition}\n", step)
+        smoke = WORKFLOW.split("        id: macos-gradle-host\n", 1)[1].split("      - ", 1)[0]
+        self.assertIn(":rive-asset-core:publishAllPublicationsToLocalTestRepository", smoke)
+        self.assertIn("-PcliHosts=macos-aarch64", smoke)
+        self.assertIn('--host-archive "$PWD/host-stage/rive-catalog-macos-aarch64.zip"', smoke)
+        self.assertNotIn("riveCatalogExecutable", smoke)
+        self.assertNotIn("sdkmanager", smoke)
+
     def test_release_workflow_builds_only_supported_hosts(self):
         release = (ROOT / ".github/workflows/release-artifacts.yml").read_text()
         rows = re.findall(r"^          - runner: ([^\n]+)\n            host: ([^\n]+)$",

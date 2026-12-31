@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Consumer resolves a real published plugin marker and matching host ZIP.
-# Usage: GRADLE=gradle ./smoke/run.sh REPOSITORY_URL VERSION [--offline]
+# Usage: GRADLE=gradle ./smoke/run.sh REPOSITORY_URL VERSION [--host-archive MACOS_ARM_ZIP] [--offline]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="${1:?Maven repository URL required}"
 version="${2:?Publication version required}"
 shift 2
+host_archive=""
+if [[ "${1:-}" == --host-archive ]]; then
+    host_archive="${2:?Staged macOS ARM archive required}"
+    test "$(uname -s):$(uname -m)" = Darwin:arm64
+    export RIVE_SMOKE_HOST_DIGEST="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$host_archive")"
+    shift 2
+fi
 export RIVE_SMOKE_REPOSITORY="$repo" RIVE_SMOKE_VERSION="$version"
 unset RIVE_CATALOG_EXECUTABLE
 work="$(mktemp -d)"
@@ -43,6 +50,8 @@ dependencyResolutionManagement {
 rootProject.name = "rive-assets-smoke"
 KTS
 cat > build.gradle.kts <<'KTS'
+import java.security.MessageDigest
+
 plugins {
     kotlin("jvm") version "2.2.21"
     id("io.github.alexey-matjuk.rive-assets") version "0.0.0"
@@ -90,6 +99,31 @@ fun main() {
 }
 KTS
 python3 "$here/fixture.py" src/main/resources/sample.riv
+if [[ -n "$host_archive" ]]; then
+    cat >> build.gradle.kts <<'KTS'
+tasks.register("verifyMacHostArchive") {
+    val generate = tasks.named<io.github.alexeymatjuk.riveassets.GenerateRiveCatalog>("generateRiveCatalog")
+    dependsOn(generate)
+    doLast {
+        val task = generate.get()
+        check(!task.executable.isPresent) { "Executable override bypassed Maven host resolution" }
+        val archive = task.hostArchive.singleFile
+        val expectedName = "rive-catalog-cli-${System.getenv("RIVE_SMOKE_VERSION")}-macos-aarch64.zip"
+        check(archive.name == expectedName) { "Unexpected host archive: ${archive.name}" }
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(archive.readBytes()).joinToString("") { "%02x".format(it) }
+        check(digest == System.getenv("RIVE_SMOKE_HOST_DIGEST")) { "Resolved archive differs from staged release CLI" }
+        println("macOS ARM Maven CLI archive: PASS")
+    }
+}
+KTS
+    "${GRADLE:-gradle}" --no-daemon --no-configuration-cache --console=plain --stacktrace "$@" \
+        verifyMacHostArchive verifyRiveSizes | tee host.log
+    grep -F 'macOS ARM Maven CLI archive: PASS' host.log
+    grep -F 'Kotlin scoped size PASS' host.log
+    grep -F 'Unified catalog identity: PASS' host.log
+    exit 0
+fi
 python3 "$here/fixture.py" src/main/assets/not_declared.riv
 python3 "$here/fixture.py" src/main/res/raw/not_declared_raw.riv
 python3 "$here/fixture.py" src/test/resources/test_only.riv
@@ -147,16 +181,26 @@ cat > src/main/kotlin/AmbiguousPaths.kt <<'KTS'
 import example.generated.RiveAssets
 import io.github.alexeymatjuk.riveassets.core.RivePath
 
-fun ambiguousBoard(): RivePath = RiveAssets.String_2.Duplicate
-fun ambiguousMachine(): RivePath = RiveAssets.String_2.String_2.Duplicate
+fun rejectAmbiguousArtboardNameWithinOwner(): RivePath = RiveAssets.String_2.Duplicate
+fun rejectAmbiguousStateMachineNameWithinOwner(): RivePath = RiveAssets.String_2.String_2.Duplicate
 KTS
 if run "$@" > ambiguous.log 2>&1; then
     cat ambiguous.log
     echo "Expected ambiguous named paths to fail compilation" >&2
     exit 1
 fi
-grep -F 'Artboard name "Duplicate" is ambiguous in its owner' ambiguous.log
-grep -F 'State machine name "Duplicate" is ambiguous in its owner' ambiguous.log
+if ! grep -F 'Artboard name "Duplicate" is ambiguous in its owner' ambiguous.log; then
+    cat ambiguous.log
+    echo "Expected compiler rejection missing: ambiguous artboard name within its owning file" >&2
+    exit 1
+fi
+echo "Expected compiler rejection: ambiguous artboard name within its owning file PASS"
+if ! grep -F 'State machine name "Duplicate" is ambiguous in its owner' ambiguous.log; then
+    cat ambiguous.log
+    echo "Expected compiler rejection missing: ambiguous state machine name within its owning artboard" >&2
+    exit 1
+fi
+echo "Expected compiler rejection: ambiguous state machine name within its owning artboard PASS"
 rm src/main/kotlin/ShadowPaths.kt src/main/kotlin/AmbiguousPaths.kt
 rm src/main/resources/string.riv src/main/resources/rive-asset.riv src/main/resources/list.riv src/main/resources/size.riv src/main/resources/rive-size.riv
 python3 "$here/fixture.py" src/main/resources/sample.riv 480

@@ -7,37 +7,37 @@ import XCUIAutomation
 struct BindingExampleUITests {
     @Test
     func testSwiftUIBinding() throws {
-        let app = try startExample()
+        let app = try startExample(prefix: "swiftui")
         defer { app.terminate() }
         try exerciseBinding(in: app, prefix: "swiftui")
     }
 
     @Test
     func testSwiftUIObservationBinding() throws {
-        let app = try startExample()
+        let app = try startExample(prefix: "observation")
         defer { app.terminate() }
-        app.tabBars.buttons["Observation"].tap()
         try exerciseBinding(in: app, prefix: "observation")
     }
 
     @Test
     func testUIKitObservationBinding() throws {
-        let app = try startExample()
+        let app = try startExample(prefix: "uikit")
         defer { app.terminate() }
-        app.tabBars.buttons["UIKit"].tap()
         try exerciseBinding(in: app, prefix: "uikit")
     }
 
-    private func startExample() throws -> XCUIApplication {
+    private func startExample(prefix: String) throws -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchArguments = ["--example-screen=\(prefix)"]
         app.launch()
 
-        let loaded = app.staticTexts["swiftui.rating"].waitForExistence(timeout: 20)
+        let loaded = app.staticTexts["\(prefix).rating"].waitForExistence(timeout: 20)
         if !loaded {
-            attach(app.screenshot(), named: "Example failed to load")
+            attach(app.screenshot(), named: "\(prefix) example failed to load")
+            print(app.debugDescription)
             let missingMetal = app.descendants(matching: .any)["rive.worker.missingDevice"].firstMatch.exists
             try #require(!missingMetal, "Rive SDK reported that this simulator has no Metal device")
-            try #require(loaded, "Example did not load the SwiftUI rating")
+            try #require(loaded, "Example did not load the \(prefix) rating")
         }
         return app
     }

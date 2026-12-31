@@ -64,7 +64,8 @@ If the runner can finish its reporting step, UI failures include instructions
 for finding the seven-day diagnostic artifact and the precise job log.
 For a runner that disappears before reporting, the final gate still reports
 incomplete/cancelled validation and links to the run. No raw step output or
-credentials are copied into the summary.
+credentials are copied into the summary. Android consumer builds include
+Gradle stack traces in the job log for underlying packaging and compiler errors.
 
 Release artifact preparation remains an independent comprehensive two-host
 build and consumer/package validation, with no classifier or compiler cache.
@@ -116,6 +117,7 @@ generator hosts are macOS arm64 (Apple Silicon) and Linux x86_64 (Intel/AMD).
 | [Apple target compilation](../Tests/Smoke/apple-platforms.sh) | ✓ | — | iOS, macOS, tvOS, visionOS and Mac Catalyst API availability at their deployment floors; device and simulator SDK slices where applicable |
 | [iOS example](../Tests/Smoke/ios-example.sh) | ✓ | — | Build the example/test bundle, then require four Swift Testing UI cases covering SwiftUI Binding, Observation, UIKit and layout |
 | Kotlin and Gradle unit tests | — | ✓ | Kotlin Core, Android Runtime and Gradle plugin tests; plugin validation |
+| [Gradle macOS host](../gradle-plugin/smoke/run.sh) | ✓ (full/manual) | — | Resolve the local Maven plugin marker and exact staged ARM release CLI archive, generate and compile/run a portable Kotlin/JVM consumer without Android SDK |
 | [Gradle JVM](../gradle-plugin/smoke/run.sh) and [KMP](../gradle-plugin/smoke/kmp.sh) | — | ✓ | Local Maven plugin resolution, Kotlin generation, resource discovery, compilation and configuration-cache reuse |
 | [Android Compose](../gradle-plugin/smoke/android.sh) | — | ✓ | Raw/asset ownership, typed API compilation, binding checks and APK packaging |
 | Android example package | — | ✓ | Build the debug APK and verify the exact Rive sample bytes and notice |
@@ -129,26 +131,34 @@ verifies the complete SwiftPM distribution and matching Maven package inventory.
 The hosted Apple validation uses the ARM-only `xcode-27` image and selects
 Xcode 27.3 explicitly for Swift Testing UI support, independently of the
 application/library deployment floors. The iOS example builds for testing
-once, then runs all four UI cases without rebuilding. The result bundle is
+once, then selects an ordinary iPhone on standard iOS 27.3 (or standard 27.2
+when 27.3 is unavailable), waits for boot readiness and runs all four UI cases
+without rebuilding. The result bundle is
 checked for the exact named passing cases; missing/failed/skipped tests
 (including a missing Metal device) do not count as a pass. Diagnostic
 screenshots and result bundles are retained for seven days. The independent
 layout probe does not require Metal and checks both SwiftUI geometry and
 UIKit intrinsic size.
 
-Compiler-positive and compiler-negative probes still invoke real builds and
-typechecks from the shell: code that must not compile cannot be a runtime
-Swift Testing case. The cache capability probe likewise runs a standalone
+Compiler-positive and compiler-negative probes invoke real builds and
+typechecks from the shell: valid API usage must typecheck, while invalid usage
+(e.g. a wrong SwiftUI Binding or Observation model value type, or a property
+key owned by another asset) must produce a nonzero compiler exit and the
+expected diagnostic. Code that
+must not compile cannot be a runtime Swift Testing case. The cache capability
+probe likewise runs a standalone
 C++/Swift executable twice (including the static Linux SDK) and verifies
 real cache misses/hits; it is not a unit test.
 The Android UI check discovers the hosted runner's SDK tools (even if they
 are not on PATH), provisions missing official tools and an API 36 image, and
 verifies KVM before expensive native compilation. It later boots a disposable
-API 36 x86_64 emulator on that same runner using Google's supported
+API 36 x86_64 AOSP emulator on that same runner using Google's supported
 [`swangle` graphics mode](https://developer.android.com/studio/run/emulator-acceleration)
 (SwiftShader with ANGLE), installs the example and its instrumentation test APK,
 and retains per-test screenshots, sampled pixel diagnostics and logs for seven
-days. This mode was selected by actual hosted rendering comparisons; direct and
+days. The AOSP image omits unused Google Play services and passed all three
+unchanged tests in a same-APK comparison at the same API and viewport.
+This graphics mode was selected by actual hosted rendering comparisons; direct and
 deprecated indirect SwiftShader both produced blank Rive scenes in the stock
 SDK and generated adapter on the tested runner. Neither UI suite requires a
 personal Mac or phone; emulator/simulator results are not physical-device claims.
