@@ -96,6 +96,8 @@ def render(host, status, steps, run_url=None, attempt="1"):
         if state.get("outcome") == "failure":
             if name == "swift-retry" and output(steps, name, "transfer_interruption") == "true":
                 category = "verified Swift download interruption; bounded retry exhausted"
+            if name == "android-consumer" and output(steps, name, "failure_kind") == "gradle_java_heap_exhausted":
+                category = "Gradle JVM heap exhausted (Java heap space)"
             if name in {"android-sdk", "android-ui"}:
                 category = {
                     "emulator_acceleration_unavailable": "emulator infrastructure; KVM acceleration unavailable",
