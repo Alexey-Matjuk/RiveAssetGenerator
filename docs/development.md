@@ -106,6 +106,17 @@ release artifacts are cached.
 Consumer smoke tests use disposable consumers and synthetic .riv fixtures.
 Example UI tests exercise the real authored Rive samples. The two supported
 generator hosts are macOS arm64 (Apple Silicon) and Linux x86_64 (Intel/AMD).
+Hosted CI treats project-owned Swift compiler warnings as errors for debug and
+release builds, generated consumers, plugin compilation and positive Apple SDK
+compile checks, including frontend diagnostics when function-body or expression
+type checking takes over 150 ms each. A frontend timing failure is not retried
+through the optional object-cache fallback. The current Apple dependency is a pinned
+binary XCFramework. C/C++ and Gradle warnings retain their existing behavior.
+The resource smoke proves its intentional unhandled-file diagnostics in a
+separate build before excluding only those files in the disposable strict
+fixture. Intentionally failing compiler checks retain their original diagnostics.
+The policy is CI-only and is not part of the published SwiftPM manifest or
+normal consumer builds.
 
 | Test group | macOS arm64 | Linux x86_64 | Verifies |
 | --- | :---: | :---: | --- |

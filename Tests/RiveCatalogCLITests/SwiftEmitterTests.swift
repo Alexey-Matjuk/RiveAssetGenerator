@@ -4,6 +4,20 @@ import Testing
 @testable import rive_catalog
 
 struct SwiftEmitterTests {
+    private func expectFragments(
+        in source: String,
+        required: [String],
+        forbidden: [String] = [],
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        for fragment in required {
+            #expect(source.contains(fragment), sourceLocation: sourceLocation)
+        }
+        for fragment in forbidden {
+            #expect(!source.contains(fragment), sourceLocation: sourceLocation)
+        }
+    }
+
     @Test func resourceCandidatesAreBoundedToDeclaredRoots() {
         let root = URL(fileURLWithPath: "/example/project", isDirectory: true)
         let files = [
@@ -13,10 +27,11 @@ struct SwiftEmitterTests {
             URL(fileURLWithPath: "/example/external/CopyFolder/nested/external.riv"),
         ]
         let candidates = SwiftBundleEmitter.candidates(files: files, roots: [root, URL(fileURLWithPath: "/example/external", isDirectory: true)])
-        #expect(candidates == [
+        let expected: [String: [String]] = [
             "opening_panel": ["nested/opening_panel", "Resources/nested/opening_panel", "Probe/Resources/nested/opening_panel", "Sources/Probe/Resources/nested/opening_panel"],
             "external": ["nested/external", "CopyFolder/nested/external"],
-        ])
+        ]
+        #expect(candidates == expected)
     }
 
     @Test func emptyCatalogEmitsNoInvalidRawValueEnumOrResourceBundleReference() {
@@ -25,41 +40,50 @@ struct SwiftEmitterTests {
     }
 
     @Test func scopedSelectionsKeepOwnerAndUseOnlyMetadataIndices() {
-        func entry(_ resource: String, _ identifier: String) -> RiveCatalogEntry {
-            .init(resource: resource, identifier: identifier, metadata: .init(majorVersion: 7, minorVersion: 4, artboards: [
-                .init(name: "Panel A", width: 10, height: 20, stateMachines: [.init(name: "Main controls"), .init(name: "Go-now"), .init(name: "Go now"), .init(name: "size")]),
-                .init(name: "Panel-A", width: 30, height: 40, stateMachines: [.init(name: "Main controls")]),
-                .init(name: "self", width: 50, height: 60),
-                .init(name: "class", width: 70, height: 80),
-                .init(name: "Size", width: 90, height: 100),
-            ], unknownObjectTypes: [], viewModels: []))
-        }
-        let entries = [entry("opening_panel", "openingPanel"), entry("other_panel", "otherPanel")]
+        let panelMachines: [RiveFileMetadata.StateMachine] = [
+            .init(name: "Main controls"), .init(name: "Go-now"), .init(name: "Go now"), .init(name: "size"),
+        ]
+        let artboards: [RiveFileMetadata.Artboard] = [
+            .init(name: "Panel A", width: 10, height: 20, stateMachines: panelMachines),
+            .init(name: "Panel-A", width: 30, height: 40, stateMachines: [.init(name: "Main controls")]),
+            .init(name: "self", width: 50, height: 60),
+            .init(name: "class", width: 70, height: 80),
+            .init(name: "Size", width: 90, height: 100),
+        ]
+        let metadata = RiveFileMetadata(majorVersion: 7, minorVersion: 4, artboards: artboards,
+                                        unknownObjectTypes: [], viewModels: [])
+        let entries: [RiveCatalogEntry] = [
+            .init(resource: "opening_panel", identifier: "openingPanel", metadata: metadata),
+            .init(resource: "other_panel", identifier: "otherPanel", metadata: metadata),
+        ]
         let source = SwiftEmitter.emit(entries)
         #expect(source == SwiftEmitter.emit(entries))
-        #expect(source.contains("var `panelA`: Artboard0 { .init() }"))
-        #expect(source.contains("var `panelA_2`: Artboard1 { .init() }"))
-        #expect(source.contains("var `selfRef`: Artboard2"))
-        #expect(source.contains("var `class`: Artboard3"))
-        #expect(source.contains("var `sizeRef`: Artboard4"))
-        #expect(source.contains("var `sizeRef`: Machine3"))
-        #expect(!source.contains("artboardSize"))
-        #expect(source.contains("var `goNow_2`: Machine2 { .init() }"))
-        #expect(source.contains("OpeningPanelAsset().selection.selecting(board: 1)"))
-        #expect(source.contains("OtherPanelAsset().selection.selecting(board: 0)"))
-        #expect(source.contains("Artboard0().selection.selecting(machine: 2)"))
-        #expect(source.contains("public extension RiveAssetSelection where Self == RiveAssets.OpeningPanelAsset"))
-        #expect(source.contains("static var `openingPanel`: Self { RiveAssets.`openingPanel` }"))
-        #expect(source.contains("public static var allCases: [any RiveAssetFileSelection]"))
-        #expect(!source.contains("enum RiveAsset:"))
-        #expect(!source.contains("RiveArtboardReference"))
-        #expect(!source.contains("RiveStateMachineReference"))
-        #expect(source.contains("fileprivate init() {}"))
-        #expect(!source.contains("extension RiveRuntime.Rive"))
-        #expect(source.contains("import RiveAssetCore"))
-        #expect(!source.contains("public protocol RiveAssetSelection"))
-        #expect(!source.contains("extension RiveRuntime.File"))
-        #expect(!source.contains("extension RiveRuntime.Artboard"))
+        expectFragments(in: source, required: [
+            "var `panelA`: Artboard0 { .init() }",
+            "var `panelA_2`: Artboard1 { .init() }",
+            "var `selfRef`: Artboard2",
+            "var `class`: Artboard3",
+            "var `sizeRef`: Artboard4",
+            "var `sizeRef`: Machine3",
+            "var `goNow_2`: Machine2 { .init() }",
+            "OpeningPanelAsset().selection.selecting(board: 1)",
+            "OtherPanelAsset().selection.selecting(board: 0)",
+            "Artboard0().selection.selecting(machine: 2)",
+            "public extension RiveAssetSelection where Self == RiveAssets.OpeningPanelAsset",
+            "static var `openingPanel`: Self { RiveAssets.`openingPanel` }",
+            "public static var allCases: [any RiveAssetFileSelection]",
+            "fileprivate init() {}",
+            "import RiveAssetCore",
+        ], forbidden: [
+            "artboardSize",
+            "enum RiveAsset:",
+            "RiveArtboardReference",
+            "RiveStateMachineReference",
+            "extension RiveRuntime.Rive",
+            "public protocol RiveAssetSelection",
+            "extension RiveRuntime.File",
+            "extension RiveRuntime.Artboard",
+        ])
     }
 
     @Test func exactDuplicateNamesRemainInventoriedButAreUnavailableForNameSelection() {
@@ -70,10 +94,12 @@ struct SwiftEmitterTests {
         ], unknownObjectTypes: [], viewModels: []))
         let source = SwiftEmitter.emit([entry])
         #expect(source.components(separatedBy: ".init(name: \"Main\"),").count == 3)
-        #expect(source.contains("CGSize(width: 30.0, height: 40.0)"))
-        #expect(source.contains("CGSize(width: 50.0, height: 60.0)"))
-        #expect(source.contains("@available(*, unavailable, message: \"Cannot uniquely address this artboard: Other\")"))
-        #expect(source.contains("@available(*, unavailable, message: \"Cannot uniquely address this state machine: Main\")"))
+        expectFragments(in: source, required: [
+            "CGSize(width: 30.0, height: 40.0)",
+            "CGSize(width: 50.0, height: 60.0)",
+            "@available(*, unavailable, message: \"Cannot uniquely address this artboard: Other\")",
+            "@available(*, unavailable, message: \"Cannot uniquely address this state machine: Main\")",
+        ])
     }
 
     @Test func generatedSwiftIncludesReadOnlyMachineAndViewModelInventory() {
@@ -87,12 +113,15 @@ struct SwiftEmitterTests {
                 .init(name: "Controls", properties: [.init(name: "level", type: "ViewModelPropertyNumber")])
             ]))
         let source = SwiftEmitter.emit([entry])
-        #expect(source.contains(".init(name: \"Main\"),"))
-        #expect(source.contains(".init(name: \"level\", type: \"ViewModelPropertyNumber\")"))
-        #expect(source.contains("duration: 2.0"))
-        #expect(source.contains("viewModelIndex: 0"))
-        #expect(!source.contains("numericRoutes"))
-        #expect(!source.contains("NumericRoute"))
+        expectFragments(in: source, required: [
+            ".init(name: \"Main\"),",
+            ".init(name: \"level\", type: \"ViewModelPropertyNumber\")",
+            "duration: 2.0",
+            "viewModelIndex: 0",
+        ], forbidden: [
+            "numericRoutes",
+            "NumericRoute",
+        ])
     }
 
     @Test func generatedSwiftIncludesBindingMetadataAndEscapesEnumKeys() {
@@ -108,11 +137,13 @@ struct SwiftEmitterTests {
                 .init(name: "Details", isGlobal: true)
             ], enums: [.init(name: "Mode", cases: ["Light", "Dark \"mode\""])]))
         let source = SwiftEmitter.emit([entry])
-        #expect(source.contains(#".init(name: "Child", type: "ViewModelPropertyViewModel", viewModelIndex: 1)"#))
-        #expect(source.contains(#".init(name: "Mode", type: "ViewModelPropertyEnumCustom", enumIndex: 0)"#))
-        #expect(source.contains(#".init(name: "Closed", index: 0, isDefault: true)"#))
-        #expect(source.contains(#"], isGlobal: true)"#))
-        #expect(source.contains(#".init(name: "Mode", cases: ["Light", "Dark \"mode\""])"#))
+        expectFragments(in: source, required: [
+            #".init(name: "Child", type: "ViewModelPropertyViewModel", viewModelIndex: 1)"#,
+            #".init(name: "Mode", type: "ViewModelPropertyEnumCustom", enumIndex: 0)"#,
+            #".init(name: "Closed", index: 0, isDefault: true)"#,
+            #"], isGlobal: true)"#,
+            #".init(name: "Mode", cases: ["Light", "Dark \"mode\""])"#,
+        ])
     }
 
     @Test func bundleSelectionReusesNativeSDKWithoutChangingMetadata() {
@@ -122,14 +153,20 @@ struct SwiftEmitterTests {
             ], unknownObjectTypes: [], viewModels: []))
         let module = SwiftEmitter.emit([entry], bundleMode: .module, resourceCandidates: ["opening_panel": ["Resources/opening_panel"]])
         let target = SwiftEmitter.emit([entry])
-        #expect(module.contains("#if canImport(RiveAssetRuntime)"))
-        #expect(module.contains("import RiveAssetRuntime"))
-        #expect(module.contains("__riveResourceBundle: Bundle { Bundle.module }"))
-        #expect(!module.contains("Bundle(for:"))
-        #expect(module.contains("Resources/opening_panel"))
-        #expect(target.contains("Bundle(for: __RiveCatalogBundleMarker.self)"))
-        #expect(!target.contains("Bundle.module"))
-        #expect(module.contains("CGSize(width: 100.0, height: 200.0)"))
+        expectFragments(in: module, required: [
+            "#if canImport(RiveAssetRuntime)",
+            "import RiveAssetRuntime",
+            "__riveResourceBundle: Bundle { Bundle.module }",
+            "Resources/opening_panel",
+            "CGSize(width: 100.0, height: 200.0)",
+        ], forbidden: [
+            "Bundle(for:",
+        ])
+        expectFragments(in: target, required: [
+            "Bundle(for: __RiveCatalogBundleMarker.self)",
+        ], forbidden: [
+            "Bundle.module",
+        ])
     }
 }
 

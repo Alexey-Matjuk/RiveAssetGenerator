@@ -86,6 +86,10 @@ PYTHON
 
 # Build once, including the UI test bundle, against the simulator SDK.
 # Do not start a simulator or run tests in this phase.
+xcode_settings=(ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO)
+if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
+    xcode_settings+=(SWIFT_TREAT_WARNINGS_AS_ERRORS=YES 'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -warn-long-function-bodies=150 -Xfrontend -warn-long-expression-type-checking=150')
+fi
 xcodebuild \
     -project "$fixture/Examples/iOS/RiveBindingExample.xcodeproj" \
     -scheme RiveBindingExample \
@@ -94,7 +98,7 @@ xcodebuild \
     -derivedDataPath "$fixture/DerivedData" \
     -clonedSourcePackagesDirPath "$fixture/SourcePackages" \
     -skipPackagePluginValidation \
-    ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+    "${xcode_settings[@]}" \
     -parallel-testing-enabled NO build-for-testing 2>&1 | tee "$fixture/xcode-build.log"
 if ! sed -E $'s/\033\\[[0-9;]*m//g' "$fixture/xcode-build.log" | grep -F 'warning: Unknown catalog configuration keys: "configurationProbe"'; then
     echo "Missing configuration warning in Xcode build output" >&2; exit 1
