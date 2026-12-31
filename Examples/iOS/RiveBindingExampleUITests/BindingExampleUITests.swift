@@ -48,27 +48,13 @@ struct BindingExampleUITests {
         app.launchArguments = ["--layout-probes"]
         app.launch()
         defer { app.terminate() }
-        for (name, width, height) in [("plain", 120.0, 60.0), ("natural", 400.0, 200.0),
-                                      ("width", 120.0, 60.0), ("height", 120.0, 60.0),
-                                      ("both", 120.0, 90.0), ("fill", 120.0, 90.0)] {
-            let measurement = app.staticTexts["layout.\(name)"]
-            if !measurement.exists { app.swipeUp() }
-            let hasMeasurement = measurement.waitForExistence(timeout: 10)
-            if !hasMeasurement { attach(app.screenshot(), named: "Missing layout \(name)") }
-            try #require(hasMeasurement, "Missing \(name) measurement")
-            let expected = "\(Int(width))x\(Int(height))"
-            let matches = measurement.wait(for: \.label, toEqual: expected, timeout: 10)
-            let viewport = app.descendants(matching: .any)["layout.\(name).view"].firstMatch
-            let hasViewport = viewport.waitForExistence(timeout: 5)
-            if !matches || !hasViewport ||
-                abs(viewport.frame.width - width) > 1 || abs(viewport.frame.height - height) > 1 {
-                attach(app.screenshot(), named: "Layout \(name) failure")
-            }
-            try #require(matches, "Expected \(name) layout \(expected), got \(measurement.label)")
-            try #require(hasViewport, "Missing \(name) viewport")
-            #expect(abs(viewport.frame.width - width) <= 1, "\(name) viewport width")
-            #expect(abs(viewport.frame.height - height) <= 1, "\(name) viewport height")
-            print("Layout \(name): geometry \(measurement.label), viewport \(viewport.frame.size)")
+        let probes: [(name: String, width: Double, height: Double)] = [
+            ("plain", 120.0, 60.0), ("natural", 400.0, 200.0),
+            ("width", 120.0, 60.0), ("height", 120.0, 60.0),
+            ("both", 120.0, 90.0), ("fill", 120.0, 90.0),
+        ]
+        for (name, width, height) in probes {
+            try expectLayoutProbe(in: app, name: name, width: width, height: height)
         }
         let intrinsic = app.staticTexts["layout.uikitIntrinsic"]
         if !intrinsic.exists { app.swipeUp() }
@@ -76,6 +62,29 @@ struct BindingExampleUITests {
             && intrinsic.wait(for: \.label, toEqual: "400.0x200.0", timeout: 10)
         if !correctIntrinsicSize { attach(app.screenshot(), named: "UIKit intrinsic size failure") }
         try #require(correctIntrinsicSize, "UIKit intrinsic content size must match the authored artboard")
+    }
+
+    private func expectLayoutProbe(
+        in app: XCUIApplication, name: String, width: Double, height: Double
+    ) throws {
+        let measurement = app.staticTexts["layout.\(name)"]
+        if !measurement.exists { app.swipeUp() }
+        let hasMeasurement = measurement.waitForExistence(timeout: 10)
+        if !hasMeasurement { attach(app.screenshot(), named: "Missing layout \(name)") }
+        try #require(hasMeasurement, "Missing \(name) measurement")
+        let expected = "\(Int(width))x\(Int(height))"
+        let matches = measurement.wait(for: \.label, toEqual: expected, timeout: 10)
+        let viewport = app.descendants(matching: .any)["layout.\(name).view"].firstMatch
+        let hasViewport = viewport.waitForExistence(timeout: 5)
+        if !matches || !hasViewport ||
+            abs(viewport.frame.width - width) > 1 || abs(viewport.frame.height - height) > 1 {
+            attach(app.screenshot(), named: "Layout \(name) failure")
+        }
+        try #require(matches, "Expected \(name) layout \(expected), got \(measurement.label)")
+        try #require(hasViewport, "Missing \(name) viewport")
+        #expect(abs(viewport.frame.width - width) <= 1, "\(name) viewport width")
+        #expect(abs(viewport.frame.height - height) <= 1, "\(name) viewport height")
+        print("Layout \(name): geometry \(measurement.label), viewport \(viewport.frame.size)")
     }
 
     private func exerciseBinding(in app: XCUIApplication, prefix: String) throws {
@@ -109,20 +118,26 @@ struct BindingExampleUITests {
 
         // Direct application-state assignment travels through the same binding.
         if prefix == "observation" {
-            let oneStarAfterTap = try settledImage(of: animation)
-            let oneStarSliderValue = String(describing: slider.value)
-            app.buttons["Reset to 2"].tap()
-            try expectRating(2, label: label, app: app)
-            try #require(String(describing: slider.value) != oneStarSliderValue,
-                         "Programmatic model edits must refresh the native slider")
-            let resetImage = try settledImage(of: animation)
-            if resetImage == oneStarAfterTap {
-                Attachment.record(oneStarAfterTap, named: "Before reset.png")
-                Attachment.record(resetImage, named: "After reset.png")
-            }
-            try #require(resetImage != oneStarAfterTap,
-                         "Programmatic model edits must update the Rive graphic")
+            try expectProgrammaticReset(in: app, animation: animation, label: label, slider: slider)
         }
+    }
+
+    private func expectProgrammaticReset(
+        in app: XCUIApplication, animation: XCUIElement, label: XCUIElement, slider: XCUIElement
+    ) throws {
+        let oneStarAfterTap = try settledImage(of: animation)
+        let oneStarSliderValue = String(describing: slider.value)
+        app.buttons["Reset to 2"].tap()
+        try expectRating(2, label: label, app: app)
+        try #require(String(describing: slider.value) != oneStarSliderValue,
+                     "Programmatic model edits must refresh the native slider")
+        let resetImage = try settledImage(of: animation)
+        if resetImage == oneStarAfterTap {
+            Attachment.record(oneStarAfterTap, named: "Before reset.png")
+            Attachment.record(resetImage, named: "After reset.png")
+        }
+        try #require(resetImage != oneStarAfterTap,
+                     "Programmatic model edits must update the Rive graphic")
     }
 
     private func dragSliderFromOneToMaximum(

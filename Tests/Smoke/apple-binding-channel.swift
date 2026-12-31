@@ -91,6 +91,28 @@ private struct TestTriggerProperties {
     var nested: RiveTriggerKey { .trigger("Nested/Click") }
 }
 
+@MainActor
+private final class TriggerLifecycleCounts {
+    var originalEvents = 0
+    var replacementEvents = 0
+    var nestedEvents = 0
+    var triggerErrors = 0
+    var triggerCurrent = true
+}
+
+@MainActor
+private struct TriggerLifecycle {
+    let counts: TriggerLifecycleCounts
+    let triggerHarness = TriggerHarness()
+    let triggerSubscriptions = RiveTriggerSubscriptions()
+
+    func updateTriggers(_ configuration: RiveBindingConfiguration<TestTriggerProperties>) {
+        let counts = self.counts
+        triggerSubscriptions.update(configuration.plan.triggers, stream: triggerHarness.stream,
+            isCurrent: { counts.triggerCurrent }, onDiagnostic: { _ in counts.triggerErrors += 1 })
+    }
+}
+
 private struct LayoutFixture: RiveAssetFileSelection {
     var selection: RiveSelection {
         .init(resourceName: "layout_fixture",
@@ -250,56 +272,84 @@ struct BindingChannelTests {
     func typedTriggerSubscriptionLifecycle() async throws {
         // Typed trigger subscriptions are edge events, not values. The path
         // inventory and latest closures are independent of the native mount.
-        let triggerBase = RiveBindingConfiguration(properties: TestTriggerProperties(),
+        let triggerBase: RiveBindingConfiguration<TestTriggerProperties> = .init(properties: TestTriggerProperties(),
             plan: RiveBindingPlan(selection: LayoutFixture().selection, model: "Controls", preset: .authoredDefault))
-        var originalEvents = 0, replacementEvents = 0, nestedEvents = 0, triggerErrors = 0
-        let firstTrigger = triggerBase.onTrigger(\.first) { originalEvents += 1 }
-        let latestTrigger = firstTrigger.onTrigger(\.first) { replacementEvents += 1 }
-        let nestedTrigger = latestTrigger.onTrigger(\.nested) { nestedEvents += 1 }
+        let counts = TriggerLifecycleCounts()
+        let firstTrigger = triggerBase.onTrigger(\.first) { counts.originalEvents += 1 }
+        let latestTrigger = firstTrigger.onTrigger(\.first) { counts.replacementEvents += 1 }
+        let nestedTrigger = latestTrigger.onTrigger(\.nested) { counts.nestedEvents += 1 }
         #expect(latestTrigger.plan.triggers.count == 1 && nestedTrigger.plan.triggers.count == 2)
         #expect(triggerBase.plan.mountID() == nestedTrigger.plan.mountID())
-        let triggerHarness = TriggerHarness()
-        let triggerSubscriptions = RiveTriggerSubscriptions()
-        var triggerCurrent = true
-        func updateTriggers(_ configuration: RiveBindingConfiguration<TestTriggerProperties>) {
-            triggerSubscriptions.update(configuration.plan.triggers, stream: triggerHarness.stream,
-                isCurrent: { triggerCurrent }, onDiagnostic: { _ in triggerErrors += 1 })
-        }
-        updateTriggers(firstTrigger)
+        let lifecycle = TriggerLifecycle(counts: counts)
+        try await expectInitialTrigger(firstTrigger, lifecycle: lifecycle)
+        try await expectReplacementAndNestedTriggers(latestTrigger, nested: nestedTrigger, lifecycle: lifecycle)
+        try await expectRemovedTrigger(latestTrigger, lifecycle: lifecycle)
+        try await expectRemountAndStop(latestTrigger, lifecycle: lifecycle)
+    }
+
+    private func expectInitialTrigger(
+        _ firstTrigger: RiveBindingConfiguration<TestTriggerProperties>,
+        lifecycle: TriggerLifecycle
+    ) async throws {
+        let counts = lifecycle.counts
+        lifecycle.updateTriggers(firstTrigger)
         await Task.yield()
-        #expect(originalEvents == 0 && triggerHarness.openings["First"] == 1)
-        triggerHarness.emit("First"); triggerHarness.emit("First")
-        try await eventual("two trigger emissions were not delivered") { originalEvents == 2 }
-        updateTriggers(latestTrigger)
-        updateTriggers(nestedTrigger)
-        #expect(triggerHarness.openings == ["First": 1, "Nested/Click": 1])
-        triggerHarness.emit("First"); triggerHarness.emit("Nested/Click")
-        try await eventual("latest or nested trigger callback missing") { replacementEvents == 1 && nestedEvents == 1 }
-        #expect(originalEvents == 2)
-        updateTriggers(latestTrigger)
-        try await eventual("removed path did not cancel its stream") { triggerHarness.terminations["Nested/Click"] == 1 }
-        triggerHarness.emit("Nested/Click")
-        triggerHarness.emit("First")
-        try await eventual("retained trigger did not emit") { replacementEvents == 2 }
-        #expect(nestedEvents == 1 && triggerHarness.openings["First"] == 1)
-        let stale = triggerHarness.events["First"]
-        triggerCurrent = false
+        #expect(counts.originalEvents == 0 && lifecycle.triggerHarness.openings["First"] == 1)
+        lifecycle.triggerHarness.emit("First"); lifecycle.triggerHarness.emit("First")
+        try await eventual("two trigger emissions were not delivered") { counts.originalEvents == 2 }
+    }
+
+    private func expectReplacementAndNestedTriggers(
+        _ latestTrigger: RiveBindingConfiguration<TestTriggerProperties>,
+        nested nestedTrigger: RiveBindingConfiguration<TestTriggerProperties>,
+        lifecycle: TriggerLifecycle
+    ) async throws {
+        let counts = lifecycle.counts
+        lifecycle.updateTriggers(latestTrigger)
+        lifecycle.updateTriggers(nestedTrigger)
+        let expectedOpenings: [String: Int] = ["First": 1, "Nested/Click": 1]
+        #expect(lifecycle.triggerHarness.openings == expectedOpenings)
+        lifecycle.triggerHarness.emit("First"); lifecycle.triggerHarness.emit("Nested/Click")
+        try await eventual("latest or nested trigger callback missing") { counts.replacementEvents == 1 && counts.nestedEvents == 1 }
+        #expect(counts.originalEvents == 2)
+    }
+
+    private func expectRemovedTrigger(
+        _ latestTrigger: RiveBindingConfiguration<TestTriggerProperties>,
+        lifecycle: TriggerLifecycle
+    ) async throws {
+        let counts = lifecycle.counts
+        lifecycle.updateTriggers(latestTrigger)
+        try await eventual("removed path did not cancel its stream") { lifecycle.triggerHarness.terminations["Nested/Click"] == 1 }
+        lifecycle.triggerHarness.emit("Nested/Click")
+        lifecycle.triggerHarness.emit("First")
+        try await eventual("retained trigger did not emit") { counts.replacementEvents == 2 }
+        #expect(counts.nestedEvents == 1 && lifecycle.triggerHarness.openings["First"] == 1)
+    }
+
+    private func expectRemountAndStop(
+        _ latestTrigger: RiveBindingConfiguration<TestTriggerProperties>,
+        lifecycle: TriggerLifecycle
+    ) async throws {
+        let counts = lifecycle.counts
+        let stale = lifecycle.triggerHarness.events["First"]
+        counts.triggerCurrent = false
         stale?.yield(())
-        triggerSubscriptions.stop()
-        try await eventual("old mount stream did not terminate") { triggerHarness.terminations["First"] == 1 }
-        triggerCurrent = true
-        updateTriggers(latestTrigger)
-        #expect(triggerHarness.openings["First"] == 2)
+        lifecycle.triggerSubscriptions.stop()
+        try await eventual("old mount stream did not terminate") { lifecycle.triggerHarness.terminations["First"] == 1 }
+        counts.triggerCurrent = true
+        lifecycle.updateTriggers(latestTrigger)
+        #expect(lifecycle.triggerHarness.openings["First"] == 2)
         stale?.yield(())
-        triggerHarness.emit("First")
-        try await eventual("replacement mount did not emit") { replacementEvents == 3 }
-        triggerHarness.fail("First", TestError.failed)
-        try await eventual("trigger stream error not reported") { triggerErrors == 1 }
-        triggerSubscriptions.stop()
-        try await eventual("active trigger stream did not terminate") { triggerHarness.terminations["First"] == 2 }
-        triggerHarness.emit("First")
+        lifecycle.triggerHarness.emit("First")
+        try await eventual("replacement mount did not emit") { counts.replacementEvents == 3 }
+        lifecycle.triggerHarness.fail("First", TestError.failed)
+        try await eventual("trigger stream error not reported") { counts.triggerErrors == 1 }
+        lifecycle.triggerSubscriptions.stop()
+        try await eventual("active trigger stream did not terminate") { lifecycle.triggerHarness.terminations["First"] == 2 }
+        lifecycle.triggerHarness.emit("First")
         try? await Task.sleep(nanoseconds: 30_000_000)
-        #expect(replacementEvents == 3 && triggerErrors == 1)
+        #expect(counts.replacementEvents == 3 && counts.triggerErrors == 1)
     }
 
     @Test
@@ -345,6 +395,20 @@ struct BindingChannelTests {
         try await eventual("native change didn't reach current target") { second.value == 0.4 }
         #expect(first.value == 0.75)
 
+        try await expectStaleWriteEchoes(channel, native: native, second: second)
+        try await expectSuspendedReadSuperseded(channel, native: native, second: second)
+
+        channel.stop()
+        native.native(0.1)
+        try await Task.sleep(nanoseconds: 30_000_000)
+        #expect(second.value == 0.9)
+    }
+
+    private func expectStaleWriteEchoes(
+        _ channel: RiveValueChannel<Float>,
+        native: Port,
+        second: Storage
+    ) async throws {
         // A late callback representing an earlier app write is not a new
         // native value: re-read the current property, don't replay the payload.
         second.value = 0.2; channel.synchronize()
@@ -358,7 +422,13 @@ struct BindingChannelTests {
         try await eventual("stream event never handled") { native.readCount > count + 1 }
         #expect(second.value == 0.8 && native.value == 0.8)
         #expect(!second.received.dropFirst(receivedBeforeEcho).contains(0.2))
+    }
 
+    private func expectSuspendedReadSuperseded(
+        _ channel: RiveValueChannel<Float>,
+        native: Port,
+        second: Storage
+    ) async throws {
         // During a suspended native read, an external edit supersedes it.
         native.holdRead = true
         native.native(0.3)
@@ -371,11 +441,6 @@ struct BindingChannelTests {
         try await eventual("listener never finished stale read") { native.readCount > suspendedReadCount }
         #expect(second.value == 0.9 && native.value == 0.9)
         #expect(!second.received.dropFirst(receivedBeforeRead).contains(0.3))
-
-        channel.stop()
-        native.native(0.1)
-        try await Task.sleep(nanoseconds: 30_000_000)
-        #expect(second.value == 0.9)
     }
 
     @Test
