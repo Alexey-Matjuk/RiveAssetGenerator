@@ -3,6 +3,16 @@ import Testing
 @testable import RiveMetadata
 
 struct MetadataTests {
+    private func expectValues<Element, Value: Equatable>(
+        _ elements: [Element],
+        _ keyPath: KeyPath<Element, Value>,
+        equalTo expected: [Value],
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        let actual = elements.map { $0[keyPath: keyPath] }
+        #expect(actual == expected, sourceLocation: sourceLocation)
+    }
+
     @Test func unrelatedMultipleArtboardsAndMachines() throws {
         var fixture = Fixture()
         fixture.artboard("North Gate", width: 320, height: 640)
@@ -18,9 +28,11 @@ struct MetadataTests {
     }
 
     private func expectArtboardsAndMachines(_ metadata: RiveFileMetadata) {
-        #expect(metadata.artboards.map(\.name) == ["North Gate", "第二画板"])
-        #expect(metadata.artboards[0].width == 320 && metadata.artboards[1].height == 300)
-        #expect(metadata.artboards[0].stateMachines.map(\.name) == ["UI machine", "Other machine"])
+        expectValues(metadata.artboards, \.name, equalTo: ["North Gate", "第二画板"])
+        let northWidth: Double = metadata.artboards[0].width
+        let southHeight: Double = metadata.artboards[1].height
+        #expect(northWidth == 320 && southHeight == 300)
+        expectValues(metadata.artboards[0].stateMachines, \.name, equalTo: ["UI machine", "Other machine"])
     }
 
     private func expectTimelines(_ metadata: RiveFileMetadata) {
@@ -59,7 +71,7 @@ struct MetadataTests {
         fixture.timeline("Blink", fps: 30, frames: 30, loop: 1)
         let metadata = try RiveMetadataReader().read(fixture.data)
         #expect(metadata.unknownObjectTypes == [9998])
-        #expect(metadata.artboards[0].timelines.map(\.name) == ["Blink"])
+        expectValues(metadata.artboards[0].timelines, \.name, equalTo: ["Blink"])
         var invalid = Fixture()
         invalid.artboard("Panel", width: 10, height: 20)
         invalid.object(9998, [(9999, .text("no header type"))])
@@ -85,10 +97,10 @@ struct MetadataTests {
 
     private func expectStockBindingInventory(_ metadata: RiveFileMetadata) {
         #expect(metadata.artboards[0].viewModelIndex == 0)
-        #expect(metadata.artboards[0].stateMachines.map(\.name) == ["Main"])
-        #expect(metadata.viewModels.map(\.name) == ["Controls"])
-        #expect(metadata.viewModels[0].properties.map(\.name) == ["level", "apply"])
-        #expect(metadata.viewModels[0].properties.map(\.type) == ["ViewModelPropertyNumber", "ViewModelPropertyTrigger"])
+        expectValues(metadata.artboards[0].stateMachines, \.name, equalTo: ["Main"])
+        expectValues(metadata.viewModels, \.name, equalTo: ["Controls"])
+        expectValues(metadata.viewModels[0].properties, \.name, equalTo: ["level", "apply"])
+        expectValues(metadata.viewModels[0].properties, \.type, equalTo: ["ViewModelPropertyNumber", "ViewModelPropertyTrigger"])
     }
 
     private func stockBindingFixture(path: [UInt8], converter: Int? = nil) -> Fixture {
@@ -117,7 +129,8 @@ struct MetadataTests {
 
     @Test func bindingMetadataUsesRuntimeModelIDsAndFileLevelPresets() throws {
         let metadata = try RiveMetadataReader().read(bindingMetadataFixture().data)
-        expectModelIDs(metadata)
+        expectModelInventory(metadata)
+        expectChestPropertyReferences(metadata.viewModels[0].properties)
         expectFileLevelPresets(metadata)
         expectEnumInventory(metadata)
         let encoded = try JSONEncoder().encode(metadata)
@@ -152,15 +165,20 @@ struct MetadataTests {
         return fixture
     }
 
-    private func expectModelIDs(_ metadata: RiveFileMetadata) {
-        #expect(metadata.viewModels.map(\.name) == ["Chest", "Details", "Theme"])
+    private func expectModelInventory(_ metadata: RiveFileMetadata) {
+        expectValues(metadata.viewModels, \.name, equalTo: ["Chest", "Details", "Theme"])
         #expect(metadata.artboards[0].viewModelIndex == 0)
-        #expect(metadata.viewModels.map(\.isGlobal) == [false, false, true])
-        let chest = metadata.viewModels[0]
-        #expect(chest.properties.map(\.name) == ["Progress", "Child", "Mode"])
-        #expect(chest.properties[0].viewModelIndex == nil && chest.properties[0].enumIndex == nil)
-        #expect(chest.properties[1].viewModelIndex == 1)
-        #expect(chest.properties[2].enumIndex == 1)
+        expectValues(metadata.viewModels, \.isGlobal, equalTo: [false, false, true])
+    }
+
+    private func expectChestPropertyReferences(_ properties: [RiveFileMetadata.ViewModel.Property]) {
+        expectValues(properties, \.name, equalTo: ["Progress", "Child", "Mode"])
+        let progress = properties[0]
+        #expect(progress.viewModelIndex == nil && progress.enumIndex == nil)
+        let childModelIndex: Int? = properties[1].viewModelIndex
+        let modeEnumIndex: Int? = properties[2].enumIndex
+        #expect(childModelIndex == 1)
+        #expect(modeEnumIndex == 1)
     }
 
     private func expectFileLevelPresets(_ metadata: RiveFileMetadata) {
@@ -178,7 +196,7 @@ struct MetadataTests {
     }
 
     private func expectEnumInventory(_ metadata: RiveFileMetadata) {
-        #expect(metadata.enums.map(\.name) == ["", "Appearance"])
+        expectValues(metadata.enums, \.name, equalTo: ["", "Appearance"])
         #expect(metadata.enums[0].cases.isEmpty)
         #expect(metadata.enums[1].cases == ["Light", "Dark"])
     }
@@ -294,7 +312,7 @@ struct MetadataTests {
     private func expectDefaultMetadata(_ metadata: RiveFileMetadata) {
         #expect(metadata.artboards[0].name == "Panel")
         #expect(metadata.artboards[0].width == 10)
-        #expect(metadata.artboards[0].stateMachines.map(\.name) == ["Main"])
+        expectValues(metadata.artboards[0].stateMachines, \.name, equalTo: ["Main"])
         #expect(metadata.artboards[0].timelines.first?.duration == 2)
         #expect(metadata.artboards[0].viewModelIndex == 0)
         #expect(metadata.viewModels[0].properties[0].type == "ViewModelPropertyNumber")
@@ -351,13 +369,31 @@ struct MetadataTests {
         let builder = try RiveCatalogBuilder()
         let catalog = try builder.build(files: files)
         #expect(try builder.build(files: files.reversed()) == catalog)
-        #expect(Set(catalog.map(\.identifier)).count == names.count)
-        #expect(catalog.contains { $0.resource == "2 hello" && $0.identifier == "asset2Hello" })
+        let identifiers: Set<String> = Set(catalog.map(\.identifier))
+        #expect(identifiers.count == names.count)
+        expectGeneratedIdentifiers(catalog)
+        expectInvalidResourceConfigurations(builder, files: files)
+    }
+
+    private func expectGeneratedIdentifiers(_ catalog: [RiveCatalogEntry]) {
+        let expected: [(resource: String, identifier: String)] = [
+            ("2 hello", "asset2Hello"),
+            ("all-cases", "allCasesAsset"),
+            ("metadata", "metadataAsset"),
+            ("size", "sizeAsset"),
+            ("raw-value", "rawValueAsset"),
+        ]
+        for pair in expected {
+            #expect(catalog.contains { $0.resource == pair.resource && $0.identifier == pair.identifier },
+                    "Missing generated identifier \(pair.identifier) for resource \(pair.resource)")
+        }
         #expect(catalog.contains { $0.resource == "雪" })
-        #expect(catalog.contains { $0.resource == "all-cases" && $0.identifier == "allCasesAsset" })
-        #expect(catalog.contains { $0.resource == "metadata" && $0.identifier == "metadataAsset" })
-        #expect(catalog.contains { $0.resource == "size" && $0.identifier == "sizeAsset" })
-        #expect(catalog.contains { $0.resource == "raw-value" && $0.identifier == "rawValueAsset" })
+    }
+
+    private func expectInvalidResourceConfigurations(
+        _ builder: RiveCatalogBuilder,
+        files: [URL]
+    ) {
         for reserved in ["_", "metadata", "size", "allCases", "__riveMetadata_1"] {
             #expect(throws: RiveMetadataError.self) {
                 try builder.build(files: files, configuration: .init(aliases: ["class": reserved]))
