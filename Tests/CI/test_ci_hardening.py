@@ -31,45 +31,74 @@ RESET = (
 
 
 class CIGateTests(unittest.TestCase):
+    ALL_JOBS = ("apple_debug", "apple_release", "linux_debug", "linux_release")
+
+    def expected_lanes(self, scope):
+        return {key: ("success" if scope == "full" or
+                      (scope == "apple" and key.startswith("apple_")) or
+                      (scope == "android" and key.startswith("linux_"))
+                      else "skipped") for key in self.ALL_JOBS}
+
     def test_required_success_cases_only(self):
-        results = ["success", "failure", "cancelled", "skipped", ""]
-        scopes = ["docs", "automation", "apple", "android", "full", "", "unknown"]
-        approved = {("success", "docs", "skipped"), ("success", "automation", "skipped"),
-                    ("success", "full", "success"), ("success", "apple", "success"),
-                    ("success", "android", "success")}
-        for classify in results:
-            for scope in scopes:
-                for native in results:
-                    with self.subTest(classify=classify, scope=scope, native=native):
-                        self.assertEqual(gate.evaluate(classify, scope, native, gate.required_matrix(scope, "pull_request"))[0],
-                                         (classify, scope, native) in approved)
+        for scope in ("docs", "automation", "apple", "android", "full"):
+            good = self.expected_lanes(scope)
+            matrix = gate.required_matrix(scope, "pull_request")
+            self.assertTrue(gate.evaluate("success", scope, good, matrix)[0])
+            for classify in ("failure", "cancelled", "skipped", ""):
+                self.assertFalse(gate.evaluate(classify, scope, good, matrix)[0])
+            for key in self.ALL_JOBS:
+                for result in ("success", "failure", "cancelled", "skipped", "", None, []):
+                    if result == good[key]:
+                        continue
+                    with self.subTest(scope=scope, lane=key, result=result):
+                        self.assertFalse(gate.evaluate("success", scope, {**good, key: result}, matrix)[0])
+            for incomplete in (None, {}, {**good, "other": "success"},
+                               {k: v for k, v in good.items() if k != "apple_debug"}):
+                self.assertFalse(gate.evaluate("success", scope, incomplete, matrix)[0])
+        for scope in ("", "unknown"):
+            self.assertFalse(gate.evaluate("success", scope, self.expected_lanes(scope),
+                                           gate.required_matrix(scope, "pull_request"))[0])
 
     def test_cancelled_is_not_a_test_failure_or_success(self):
         matrix = gate.required_matrix("full", "pull_request")
-        self.assertEqual(gate.evaluate("success", "full", "cancelled", matrix)[:2], (False, "cancelled"))
-        self.assertEqual(gate.evaluate("success", "full", "failure", matrix)[:2], (False, "failed"))
-        self.assertEqual(gate.evaluate("success", "full", "skipped", matrix)[:2], (False, "incomplete"))
+        good = self.expected_lanes("full")
+        for result, kind in (("cancelled", "cancelled"), ("failure", "failed"), ("skipped", "incomplete")):
+            for key in self.ALL_JOBS:
+                self.assertEqual(gate.evaluate("success", "full", {**good, key: result}, matrix)[:2], (False, kind))
+        # A cancelled sibling must not generate a false red test-failure annotation.
+        self.assertEqual(gate.evaluate("success", "full", {**good, "apple_debug": "cancelled",
+                                                         "linux_release": "failure"}, matrix)[:2], (False, "cancelled"))
 
-    def test_matrix_must_match_exact_required_hosts(self):
+    def test_exact_required_hosts_and_manual_scope(self):
         from ci_change_scope import validation_matrix
         for event in ("pull_request", "push", "workflow_dispatch"):
             for scope in ("docs", "automation", "apple", "android", "full"):
                 with self.subTest(event=event, scope=scope):
                     self.assertEqual(gate.required_matrix(scope, event), validation_matrix(scope, event))
-        for scope in ["docs", "automation", "apple", "android", "full"]:
+        for scope in ("docs", "automation", "apple", "android", "full"):
             expected = gate.required_matrix(scope, "pull_request")
-            result = "skipped" if scope in {"docs", "automation"} else "success"
-            for candidate in [None, {}, {"include": [{"runner":"unknown", "host":"unknown"}]},
-                              gate.required_matrix("android" if scope == "apple" else "apple", "pull_request")]:
-                with self.subTest(scope=scope, candidate=candidate):
-                    if candidate != expected:
-                        self.assertEqual(gate.evaluate("success", scope, result, candidate)[:2],
-                                         (False, "incomplete"))
+            for candidate in (None, {}, {"include": [{"runner":"unknown", "host":"unknown"}]},
+                              gate.required_matrix("android" if scope == "apple" else "apple", "pull_request")):
+                if candidate != expected:
+                    self.assertEqual(gate.evaluate("success", scope, self.expected_lanes(scope), candidate)[:2],
+                                     (False, "incomplete"))
         manual = gate.required_matrix("full", "workflow_dispatch")
-        self.assertTrue(gate.evaluate("success", "full", "success", manual, "workflow_dispatch")[0])
-        self.assertFalse(gate.evaluate("success", "apple", "success", manual, "workflow_dispatch")[0])
-        self.assertFalse(gate.evaluate("success", "full", "success",
-                                       gate.required_matrix("apple", "push"), "workflow_dispatch")[0])
+        good = self.expected_lanes("full")
+        self.assertTrue(gate.evaluate("success", "full", good, manual, "workflow_dispatch")[0])
+        self.assertFalse(gate.evaluate("success", "apple", good, manual, "workflow_dispatch")[0])
+        self.assertFalse(gate.evaluate("success", "full", good,
+                                      gate.required_matrix("apple", "push"), "workflow_dispatch")[0])
+        self.assertFalse(gate.evaluate("success", "full", good, manual, "unknown")[0])
+
+    def test_report_order_not_completion_order(self):
+        lanes = {"linux_release": "success", "apple_release": "failure",
+                 "linux_debug": "cancelled", "apple_debug": "success"}
+        forward = gate.lane_rows(lanes, "full", "pull_request")
+        backward = gate.lane_rows(dict(reversed(list(lanes.items()))), "full", "pull_request")
+        self.assertEqual(forward, backward)
+        self.assertEqual([r[0] for r in forward], ["Apple · Swift and iOS UI", "Apple · Release host and Gradle",
+                                                  "Linux · Swift and SwiftPM", "Linux · Release host and Android"])
+        self.assertEqual([r[2] for r in forward], ["success", "failure", "cancelled", "success"])
 
 
 class SwiftDownloadRetryTests(unittest.TestCase):

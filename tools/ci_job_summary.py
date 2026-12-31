@@ -9,11 +9,14 @@ from pathlib import Path
 # Keep human-readable stage labels independent of arbitrary log/step output.
 # Classifications below describe the failed stage, not an inferred root cause.
 STAGES = {
+    "lane": ("Verify validation lane and runner", "classification / runner configuration"),
     "checkout": ("Checkout repository", "checkout / infrastructure (cause unclassified)"),
     "scope": ("Select validation scope", "classification / configuration"),
     "docs-check": ("Check Markdown and offline CI tests", "validation / test"),
     "whitespace": ("Check diff whitespace", "validation"),
     "xcode-setup": ("Select and verify Xcode 27.3 (Swift Testing UI)", "infrastructure / toolchain"),
+    "java-setup": ("Set up pinned Java", "toolchain setup (cause unclassified)"),
+    "android-sdk": ("Prepare hosted Android SDK and emulator", "Android SDK / emulator setup (cause unclassified)"),
     "swift-keys": ("Import pinned Swift signing keys", "toolchain setup (cause unclassified)"),
     "swift-setup": ("Set up pinned Swift toolchain", "toolchain setup (cause unclassified)"),
     "swift-retry": ("Retry Swift download", "toolchain setup (cause unclassified)"),
@@ -21,21 +24,20 @@ STAGES = {
     "swift-warning-policy": ("Verify Swift compiler warning enforcement", "compiler / warning policy"),
     "swiftpm-manifests": ("Verify SwiftPM manifests", "build / validation"),
     "ccache-install": ("Install optional compiler cache", "optional infrastructure"),
-    "debug-cache": ("Verify source snapshot and probe compiler cache", "source / build validation"),
+    "source-pin": ("Verify pinned runtime source snapshot", "source / build validation"),
+    "debug-cache": ("Probe debug compiler cache", "build configuration"),
     "restore-debug": ("Restore debug compiler cache", "optional infrastructure"),
     "native-debug": ("Run native Swift tests", "build / test"),
     "swiftpm-resources": ("Verify SwiftPM plugin and resource isolation", "integration / test"),
     "apple-bindings": ("Verify generated Apple bindings", "integration / build / test"),
     "ios-build": ("Build iOS example and UI test bundle", "build"),
+    "source-plugin": ("Verify source-backed SwiftPM plugin", "integration / test"),
     "ios-ui": ("Test iOS example UI on simulator", "UI validation (assertion or runner cause unclassified)"),
     "ios-artifact": ("Preserve iOS UI failure result", "artifact / infrastructure"),
-    "source-plugin": ("Verify source-backed SwiftPM plugin", "integration / test"),
     "static-sdk": ("Install pinned Linux static SDK", "toolchain setup (cause unclassified)"),
     "release-cache": ("Probe release-validation compiler cache", "build configuration"),
     "restore-release": ("Restore release compiler cache", "optional infrastructure"),
     "release-host": ("Build and exercise release host executable", "build / integration / test"),
-    "java-setup": ("Set up pinned Java", "toolchain setup (cause unclassified)"),
-    "android-sdk": ("Prepare hosted Android SDK and emulator", "Android SDK / emulator setup (cause unclassified)"),
     "gradle-setup": ("Set up Gradle", "toolchain setup (cause unclassified)"),
     "macos-gradle-host": ("Resolve macOS Gradle host CLI and compile Kotlin consumer", "build / integration / test"),
     "kotlin-consumer": ("Compile Kotlin consumer and test libraries", "build / integration / test"),
@@ -69,16 +71,19 @@ def output(steps, name, key):
     return values.get(key) if isinstance(values, dict) else None
 
 
-def render(host, status, steps, run_url=None, attempt="1"):
+def render(host, status, steps, run_url=None, attempt="1", lane=None):
     if host not in HOSTS:
         raise ValueError("Unknown CI job")
+    if lane not in {None, "debug", "release"} or (host == "classification" and lane is not None):
+        raise ValueError("Unknown CI lane")
+    title = HOSTS[host] + (f" · {lane}" if lane else "")
     if status not in {"success", "failure", "cancelled", "skipped"}:
         status = "unknown"
     if not isinstance(steps, dict):
         steps = {}
     labels = {"success": "PASSED", "failure": "FAILED", "cancelled": "CANCELLED",
               "skipped": "SKIPPED", "unknown": "UNKNOWN"}
-    lines = [f"### {HOSTS[host]}: {labels[status]}", ""]
+    lines = [f"### {title}: {labels[status]}", ""]
     blocking = []
     optional = []
     cancelled = []
@@ -90,10 +95,8 @@ def render(host, status, steps, run_url=None, attempt="1"):
         else:
             lines += ["⚠️ Verified Swift download interruption: one retry was requested; "
                       "recovery is not confirmed.", ""]
-    for name, state in steps.items():
-        if name not in STAGES or not isinstance(state, dict):
-            continue
-        label, category = STAGES[name]
+    for name, (label, category) in STAGES.items():
+        state = step(steps, name)
         if state.get("outcome") == "failure":
             if name == "swift-retry" and output(steps, name, "transfer_interruption") == "true":
                 category = "verified Swift download interruption; bounded retry exhausted"
@@ -144,7 +147,7 @@ def render(host, status, steps, run_url=None, attempt="1"):
                   else "inspect instrumentation results, screenshots and emulator logs if produced.")
         lines += [f"Android diagnostic: download {result}; {detail}", ""]
     if run_url:
-        lines += [f"[Open this workflow run: select the {HOSTS[host]} job and expand the named step]({run_url}).", ""]
+        lines += [f"[Open this workflow run: select the {title} job and expand the named step]({run_url}).", ""]
     return "\n".join(lines)
 
 
@@ -152,6 +155,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", required=True, choices=HOSTS)
     parser.add_argument("--status", required=True)
+    parser.add_argument("--lane", choices=("debug", "release"))
     args = parser.parse_args()
     try:
         steps = json.loads(os.environ.get("CI_STEP_OUTCOMES", "{}"))
@@ -163,7 +167,7 @@ def main():
     attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
     if not attempt.isdecimal():
         attempt = "unknown"
-    summary = render(args.host, args.status, steps, url, attempt)
+    summary = render(args.host, args.status, steps, url, attempt, args.lane)
     print(summary)
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(path).open("a", encoding="utf-8") as out:

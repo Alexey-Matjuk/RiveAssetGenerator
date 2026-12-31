@@ -189,7 +189,7 @@ class CompilerCacheTests(unittest.TestCase):
         # Exercise the actual workflow shell blocks, not a separate copy of
         # their array logic. macOS's built-in /bin/bash 3.2 treats expansion of
         # an empty array as an unbound variable under set -u.
-        workflow = (cache.REPO / ".github/workflows/native-metadata.yml").read_text()
+        workflow = (cache.REPO / ".github/workflows/native-validation.yml").read_text()
 
         def step(name):
             block = workflow.split(f"      - name: {name}\n", 1)[1].split("        run: |\n", 1)[1]

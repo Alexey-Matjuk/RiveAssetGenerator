@@ -160,10 +160,10 @@ class SwiftSigningKeysTests(unittest.TestCase):
 
     def test_both_workflows_use_same_bootstrap_before_pinned_setup_swift(self):
         pin = "364295d9c23900ce04d4e5cc708387921b4e50f9"
-        for name in ("native-metadata", "release-artifacts"):
+        for name in ("native-validation", "release-artifacts"):
             workflow = (REPO / f".github/workflows/{name}.yml").read_text()
             self.assertEqual(workflow.count("run: ./tools/import_swift_signing_keys.sh"), 1)
-            target = ("python3 tools/ci_swift_setup.py --version" if name == "native-metadata"
+            target = ("python3 tools/ci_swift_setup.py --version" if name == "native-validation"
                       else f"uses: swift-actions/setup-swift@{pin}")
             self.assertLess(workflow.index("run: ./tools/import_swift_signing_keys.sh"), workflow.index(target))
             self.assertNotIn("--skip-signature", workflow)

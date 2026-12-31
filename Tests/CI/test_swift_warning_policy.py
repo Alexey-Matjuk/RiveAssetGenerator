@@ -98,10 +98,10 @@ exit "$strict"
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_workflow_scope_and_negative_compiler_contracts(self):
-        native = (ROOT / ".github/workflows/native-metadata.yml").read_text()
+        native = (ROOT / ".github/workflows/native-validation.yml").read_text()
         release = (ROOT / ".github/workflows/release-artifacts.yml").read_text()
-        for workflow in (native, release):
-            self.assertIn("    runs-on: ${{ matrix.runner }}\n    env:\n      " + POLICY + ": '1'", workflow)
+        for workflow, runner in ((native, "inputs.runner"), (release, "matrix.runner")):
+            self.assertIn("    runs-on: ${{ " + runner + " }}\n    env:\n      " + POLICY + ": '1'", workflow)
         self.assertIn(f"build_args=(-c release {SWIFTPM_STRICT_FLAGS})", native)
         self.assertIn(f"swift test --disable-xctest {SWIFTPM_STRICT_FLAGS}", release)
         self.assertIn(f"swift build -c release {SWIFTPM_STRICT_FLAGS} --product rive-catalog", release)

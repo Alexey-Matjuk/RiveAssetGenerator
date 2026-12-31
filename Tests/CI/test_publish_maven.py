@@ -47,7 +47,8 @@ class TestMavenPublication(unittest.TestCase):
         self.assertNotIn("pull_request:", workflow)
         self.assertNotIn("upload-artifact", workflow)
         self.assertNotIn("MAVEN_SETUP_TOKEN", (root / "publish-maven.yml").read_text())
-        self.assertNotIn("MAVEN_SIGNING_CREDENTIALS", (root / "native-metadata.yml").read_text())
+        for workflow in ("native-metadata.yml", "native-validation.yml"):
+            self.assertNotIn("MAVEN_SIGNING_CREDENTIALS", (root / workflow).read_text())
 
     def test_manual_recovery_accepts_successful_combined_build(self):
         api = FakeGitHub()

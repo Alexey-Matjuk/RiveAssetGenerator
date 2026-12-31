@@ -6,6 +6,16 @@ import os
 
 from ci_change_scope import ANDROID, APPLE, AUTOMATION, DOCS, FULL
 
+# The explicit order is part of the report, independent of completion order
+# or the iteration order of GitHub's job result object.
+LANES = (
+    ("apple_debug", "Apple · Swift and iOS UI", "macos-aarch64"),
+    ("apple_release", "Apple · Release host and Gradle", "macos-aarch64"),
+    ("linux_debug", "Linux · Swift and SwiftPM", "linux-x86_64"),
+    ("linux_release", "Linux · Release host and Android", "linux-x86_64"),
+)
+RESULTS = {"success", "failure", "cancelled", "skipped"}
+
 
 def required_matrix(scope, event):
     # Independently state the required host plan. Do not validate a computed
@@ -18,8 +28,19 @@ def required_matrix(scope, event):
                         FULL: [mac, linux]}.get(scope, [mac, linux])}
 
 
-def evaluate(classify, scope, native, matrix=None, event="pull_request"):
-    if "cancelled" in (classify, native):
+def selected_lanes(scope, event):
+    hosts = {row["host"] for row in required_matrix(scope, event)["include"]}
+    return {key for key, _, host in LANES if host in hosts}
+
+
+def lane_result(lanes, key):
+    value = lanes.get(key) if isinstance(lanes, dict) else None
+    return value if isinstance(value, str) and value in RESULTS else "unknown"
+
+
+def evaluate(classify, scope, lanes, matrix=None, event="pull_request"):
+    values = [lane_result(lanes, key) for key, _, _ in LANES]
+    if classify == "cancelled" or "cancelled" in values:
         return False, "cancelled", "Required validation was cancelled or superseded; no passing result."
     if classify != "success":
         return False, "failed", f"Change classification did not succeed ({classify})."
@@ -30,24 +51,34 @@ def evaluate(classify, scope, native, matrix=None, event="pull_request"):
     if event == "workflow_dispatch" and scope != FULL:
         return False, "incomplete", "Manual validation must select every native host."
     expected = required_matrix(scope, event)
-    # The aggregate matrix result is sufficient only if the exact planned
-    # runner/host entries were selected. Missing or extra hosts are not green.
     if matrix != expected:
         return False, "incomplete", "Selected native host matrix does not match the required scope."
-    if scope in {DOCS, AUTOMATION} and native == "skipped":
-        return True, "passed", "Fast validation passed; native build not required."
-    if scope in {APPLE, ANDROID, FULL} and native == "success":
-        return True, "passed", "All selected native host validation passed."
-    if native == "failure":
+    if not isinstance(lanes, dict) or set(lanes) != {key for key, _, _ in LANES}:
+        return False, "incomplete", "Native job results are missing or unexpected."
+    selected = selected_lanes(scope, event)
+    if any(lane_result(lanes, key) == "failure" for key in selected):
         return False, "failed", "Native validation failed; inspect the platform job summary and failed step."
-    return False, "incomplete", "Required validation did not produce the expected result."
+    # Each selected lane must succeed and every unselected lane must be skipped.
+    # An aggregate result or a skipped job can never stand in for a missing lane.
+    if any(lane_result(lanes, key) != ("success" if key in selected else "skipped")
+           for key, _, _ in LANES):
+        return False, "incomplete", "Required validation did not produce the expected result."
+    if not selected:
+        return True, "passed", "Fast validation passed; native build not required."
+    return True, "passed", "All selected native host validation passed."
+
+
+def lane_rows(lanes, scope, event):
+    selected = selected_lanes(scope, event)
+    return [(label, "required" if key in selected else "not required", lane_result(lanes, key))
+            for key, label, _ in LANES]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--classify", required=True)
     parser.add_argument("--scope", required=True)
-    parser.add_argument("--native", required=True)
+    parser.add_argument("--lanes", required=True)
     parser.add_argument("--matrix", required=True)
     parser.add_argument("--event", required=True)
     args = parser.parse_args()
@@ -55,17 +86,29 @@ def main():
         matrix = json.loads(args.matrix)
     except (ValueError, TypeError):
         matrix = None
-    success, kind, detail = evaluate(args.classify, args.scope, args.native, matrix, args.event)
+    try:
+        lanes = json.loads(args.lanes)
+    except (ValueError, TypeError):
+        lanes = None
+    success, kind, detail = evaluate(args.classify, args.scope, lanes, matrix, args.event)
     print(f"CI result: {kind.upper()}: {detail}")
-    print(f"Classification={args.classify}; scope={args.scope}; native={args.native}")
+    native = ("skipped" if not selected_lanes(args.scope, args.event) else "success") if success else kind
+    print(f"Classification={args.classify}; scope={args.scope}; native={native}")
+    rows = lane_rows(lanes, args.scope, args.event)
+    for label, requirement, result in rows:
+        print(f"{label}: {result} ({requirement})")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as out:
             out.write(f"### CI: {kind.upper()}\n\n{detail}\n\n")
-            out.write(f"Classification: {args.classify}; scope: {args.scope}; native: {args.native}.\n\n")
+            out.write(f"Classification: {args.classify}; scope: {args.scope}; native: {native}.\n\n")
             if isinstance(matrix, dict) and matrix == required_matrix(args.scope, args.event):
                 hosts = ", ".join(row["host"] for row in matrix["include"]) or "none"
                 out.write(f"Selected hosts: {hosts}.\n\n")
+            out.write("| Validation lane | Selection | Result |\n| --- | --- | --- |\n")
+            for label, requirement, result in rows:
+                out.write(f"| {label} | {requirement} | {result} |\n")
+            out.write("\n")
             server, repo, run = (os.environ.get(name) for name in
                                  ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"))
             if all((server, repo, run)):

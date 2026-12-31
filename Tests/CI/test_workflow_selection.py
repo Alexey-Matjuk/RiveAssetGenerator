@@ -10,6 +10,14 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github/workflows/native-metadata.yml").read_text()
+NATIVE = (ROOT / ".github/workflows/native-validation.yml").read_text()
+
+
+def lane_results(hosts):
+    return {f"{prefix}_{lane}": ("success" if host in hosts else "skipped")
+            for prefix, host in (("apple", "macos-aarch64"), ("linux", "linux-x86_64"))
+            for lane in ("debug", "release")}
+
 # Extract exact block scalar from the workflow; avoid a YAML dependency in
 # offline CI checks. This fails loudly if the scope step changes structure.
 scope_step = WORKFLOW.split("        id: scope\n", 1)[1].split("      - name:", 1)[0]
@@ -65,18 +73,40 @@ class WorkflowSelectionTests(unittest.TestCase):
     def verify(self, selected, expected_scope, expected_hosts, event="pull_request"):
         self.assertEqual(selected["scope"], expected_scope)
         self.assertEqual([row["host"] for row in json.loads(selected["matrix"])["include"]], expected_hosts)
-        expected_result = "success" if expected_hosts else "skipped"
+        results = lane_results(expected_hosts)
         env = dict(os.environ)
         env.pop("GITHUB_STEP_SUMMARY", None)
         command = ["python3", "tools/ci_gate.py", "--classify", "success",
                    "--scope", selected["scope"], "--matrix", selected["matrix"], "--event", event]
-        good = subprocess.run(command + ["--native", expected_result], cwd=self.repo, env=env,
+        good = subprocess.run(command + ["--lanes", json.dumps(results)], cwd=self.repo, env=env,
                               capture_output=True, text=True)
         self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
-        for bad_result in ("failure", "cancelled", "skipped" if expected_hosts else "success"):
-            bad = subprocess.run(command + ["--native", bad_result], cwd=self.repo, env=env,
-                                 capture_output=True, text=True)
+        for key, result in results.items():
+            bad_result = "skipped" if result == "success" else "success"
+            bad = subprocess.run(command + ["--lanes", json.dumps({**results, key: bad_result})],
+                                 cwd=self.repo, env=env, capture_output=True, text=True)
             self.assertNotEqual(bad.returncode, 0, bad.stdout)
+
+    def test_gate_cli_report_is_identical_for_different_result_key_orders(self):
+        selected = self.select(["Sources/RiveMetadata/Metadata.swift"])
+        lanes = lane_results(["macos-aarch64", "linux-x86_64"])
+        command = ["python3", "tools/ci_gate.py", "--classify", "success",
+                   "--scope", selected["scope"], "--matrix", selected["matrix"],
+                   "--event", "pull_request"]
+        observed = []
+        for results, filename in ((lanes, "first.md"), (dict(reversed(list(lanes.items()))), "second.md")):
+            summary = self.runner_temp / filename
+            run = subprocess.run(command + ["--lanes", json.dumps(results)], cwd=self.repo,
+                                 env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
+                                 capture_output=True, text=True, check=True)
+            observed.append((run.stdout, summary.read_text()))
+        self.assertEqual(observed[0], observed[1])
+        report = observed[0][1]
+        labels = ("Apple · Swift and iOS UI", "Apple · Release host and Gradle",
+                  "Linux · Swift and SwiftPM", "Linux · Release host and Android")
+        self.assertEqual([report.index(label) for label in labels],
+                         sorted(report.index(label) for label in labels))
+        self.assertEqual(report.count("| required | success |"), 4)
 
     def test_platform_and_fast_scope_through_workflow_shell(self):
         scenarios = [
@@ -108,29 +138,71 @@ class WorkflowSelectionTests(unittest.TestCase):
         matrix["include"][0]["runner"] = "macos-26"
         result = subprocess.run(
             ["python3", "tools/ci_gate.py", "--classify", "success", "--scope", "apple",
-             "--matrix", json.dumps(matrix), "--event", "pull_request", "--native", "success"],
+             "--matrix", json.dumps(matrix), "--event", "pull_request", "--lanes", json.dumps(lane_results(["macos-aarch64"]))],
             cwd=self.repo, text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0, result.stdout)
 
     def test_macos_gradle_host_smoke_is_full_scope_only(self):
         for step_id in ("java-setup", "gradle-setup", "macos-gradle-host"):
-            step = WORKFLOW.split(f"        id: {step_id}\n", 1)[1].split("      - ", 1)[0]
-            expected = "runner.os == 'macOS' && needs.classify.outputs.scope == 'full'"
-            condition = (f"runner.os == 'Linux' || ({expected})"
-                         if step_id != "macos-gradle-host" else expected)
+            step = NATIVE.split(f"        id: {step_id}\n", 1)[1].split("      - ", 1)[0]
+            expected = "runner.os == 'macOS' && inputs.scope == 'full'"
+            condition = (f"inputs.lane == 'release' && (runner.os == 'Linux' || ({expected}))"
+                         if step_id != "macos-gradle-host" else f"inputs.lane == 'release' && {expected}")
             self.assertIn(f"        if: {condition}\n", step)
-        smoke = WORKFLOW.split("        id: macos-gradle-host\n", 1)[1].split("      - ", 1)[0]
+        smoke = NATIVE.split("        id: macos-gradle-host\n", 1)[1].split("      - ", 1)[0]
         self.assertIn(":rive-asset-core:publishAllPublicationsToLocalTestRepository", smoke)
         self.assertIn("-PcliHosts=macos-aarch64", smoke)
         self.assertIn('--host-archive "$PWD/host-stage/rive-catalog-macos-aarch64.zip"', smoke)
         self.assertNotIn("riveCatalogExecutable", smoke)
         self.assertNotIn("sdkmanager", smoke)
 
-    def test_ios_ui_does_not_prevent_independent_host_validation(self):
-        self.assertLess(WORKFLOW.index("        id: release-host\n"), WORKFLOW.index("        id: ios-ui\n"))
-        self.assertLess(WORKFLOW.index("        id: macos-gradle-host\n"), WORKFLOW.index("        id: ios-ui\n"))
-        ui = WORKFLOW.split("      - name: Test iOS example UI on the preinstalled simulator\n", 1)[1].split("      - ", 1)[0]
-        self.assertIn("!cancelled() && runner.os == 'macOS' && steps.ios-build.outcome == 'success'", ui)
+    def test_native_lanes_are_independent_with_exact_gate_dependencies(self):
+        cases = (("apple_debug", "apple", "macos-aarch64", "xcode-27", "debug"),
+                 ("apple_release", "apple", "macos-aarch64", "xcode-27", "release"),
+                 ("linux_debug", "android", "linux-x86_64", "ubuntu-24.04", "debug"),
+                 ("linux_release", "android", "linux-x86_64", "ubuntu-24.04", "release"))
+        for key, scope, host, runner, lane in cases:
+            block = re.search(rf"^  {key}:\n((?:    .+\n)+)", WORKFLOW, re.M)[1]
+            self.assertIn("    needs: classify\n", block)
+            self.assertIn(f"    if: needs.classify.outputs.scope == 'full' || needs.classify.outputs.scope == '{scope}'\n", block)
+            self.assertIn("    uses: ./.github/workflows/native-validation.yml\n", block)
+            self.assertIn(f"      host: {host}\n      runner: {runner}\n      lane: {lane}\n", block)
+            self.assertIn(f'"{key}":"${{{{ needs.{key}.result }}}}"', WORKFLOW)
+        self.assertIn("    needs: [classify, apple_debug, apple_release, linux_debug, linux_release]", WORKFLOW)
+        self.assertIn("    if: ${{ always() }}", WORKFLOW.split("  ci:\n", 1)[1])
+        self.assertIn("name: CI", WORKFLOW.split("  ci:\n", 1)[1])
+        # No arbitrary runner/matrix job can substitute for a missing phase.
+        self.assertNotIn("fail-fast:", WORKFLOW)
+        self.assertNotIn("continue-on-error", WORKFLOW)
+        self.assertEqual(NATIVE.count("      RIVE_CI_SWIFT_WARNINGS_AS_ERRORS: '1'"), 1)
+
+    def test_all_required_test_steps_have_the_correct_lane_and_dependencies(self):
+        conditions = {
+            "native-debug": "inputs.lane == 'debug'",
+            "swiftpm-resources": "inputs.lane == 'debug'",
+            "apple-bindings": "inputs.lane == 'debug' && runner.os == 'macOS'",
+            "ios-build": "inputs.lane == 'debug' && runner.os == 'macOS'",
+            "source-plugin": "inputs.lane == 'debug' && github.event_name == 'workflow_dispatch'",
+            "ios-ui": "${{ !cancelled() && inputs.lane == 'debug' && runner.os == 'macOS' && steps.ios-build.outcome == 'success' }}",
+            "release-host": "inputs.lane == 'release'",
+            "static-sdk": "inputs.lane == 'release' && runner.os == 'Linux'",
+            **{step: "inputs.lane == 'release' && runner.os == 'Linux'"
+               for step in ("android-sdk", "kotlin-consumer", "android-consumer", "android-example", "android-ui")},
+        }
+        for step_id, condition in conditions.items():
+            block = NATIVE.split(f"        id: {step_id}\n", 1)[1].split("      - ", 1)[0]
+            self.assertIn(f"        if: {condition}\n", block)
+            self.assertNotIn("continue-on-error", block)
+        for before, after in (("native-debug", "swiftpm-resources"), ("native-debug", "apple-bindings"),
+                              ("apple-bindings", "ios-build"), ("ios-build", "ios-ui"),
+                              ("static-sdk", "release-host"), ("release-host", "kotlin-consumer"),
+                              ("kotlin-consumer", "android-consumer"), ("android-consumer", "android-example"),
+                              ("android-example", "android-ui"), ("android-sdk", "release-host")):
+            self.assertLess(NATIVE.index(f"        id: {before}\n"), NATIVE.index(f"        id: {after}\n"))
+        self.assertIn("RIVE_IOS_EXAMPLE_PHASE: build", NATIVE)
+        self.assertIn("RIVE_IOS_EXAMPLE_PHASE: test", NATIVE)
+        self.assertIn("steps.ios-ui.outcome == 'failure'", NATIVE)
+        self.assertIn("steps.android-ui.outcome == 'failure'", NATIVE)
 
     def test_release_workflow_builds_only_supported_hosts(self):
         release = (ROOT / ".github/workflows/release-artifacts.yml").read_text()
@@ -146,7 +218,7 @@ class WorkflowSelectionTests(unittest.TestCase):
         result = subprocess.run(
             ["python3", "tools/ci_gate.py", "--classify", "success",
              "--scope", selected["scope"], "--matrix", json.dumps(matrix),
-             "--event", "workflow_dispatch", "--native", "success"],
+             "--event", "workflow_dispatch", "--lanes", json.dumps(lane_results(["macos-aarch64", "linux-x86_64"]))],
             cwd=self.repo, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0, result.stdout)
 
