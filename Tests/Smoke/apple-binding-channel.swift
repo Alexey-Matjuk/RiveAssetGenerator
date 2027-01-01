@@ -157,14 +157,20 @@ struct BindingChannelTests {
             throw TestError.unexpectedFactory
         }
         #expect(cached == 7)
+        try await expectFailedInitializationRetried()
+        await expectOriginalWorkerSourceRetained()
+    }
 
+    private func expectFailedInitializationRetried() async throws {
         let retry = RiveAsyncValue<Int>()
         await #expect(throws: TestError.failed) {
             _ = try await retry.resolve { throw TestError.failed }
         }
         let recovered = try await retry.resolve { 9 }
         #expect(recovered == 9)
+    }
 
+    private func expectOriginalWorkerSourceRetained() async {
         // The view's original custom source is captured once. Retrying a
         // failed initialization must not substitute a closure from a later
         // SwiftUI value update, even if that update selects another asset.
