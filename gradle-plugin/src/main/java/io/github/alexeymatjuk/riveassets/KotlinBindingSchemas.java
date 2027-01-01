@@ -133,24 +133,12 @@ final class KotlinBindingSchemas {
         return cases;
     }
 
-    private static Map<String,List<Map<?,?>>> groupByName(List<?> rows) {
-        var result = new LinkedHashMap<String,List<Map<?,?>>>();
-        for (Object item : rows) {
-            var row = map(item); result.computeIfAbsent(string(row,"name"), ignored -> new ArrayList<>()).add(row);
-        }
-        return result;
-    }
     private static int index(Object value) {
         if (!(value instanceof Number n)) return -1;
         try { return new java.math.BigDecimal(n.toString()).intValueExact(); }
         catch (ArithmeticException invalid) { return -1; }
     }
     private static Set<String> occupied() { return new HashSet<>(RESERVED); }
-    private static String unique(String base, Set<String> names) {
-        String candidate = base; int i = 2;
-        while (!names.add(candidate.toLowerCase(Locale.ROOT))) candidate = base + "_" + i++;
-        return candidate;
-    }
     private static String lower(String value) { return value.substring(0, 1).toLowerCase(Locale.ROOT) + value.substring(1); }
     private static String pascal(String raw) {
         var out = new StringBuilder(); boolean upper = true;

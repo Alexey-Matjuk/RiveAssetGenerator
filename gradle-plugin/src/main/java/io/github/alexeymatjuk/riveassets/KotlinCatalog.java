@@ -187,4 +187,22 @@ final class KotlinCatalog {
         }
         return out.append('"').toString();
     }
+
+    static Map<String,List<Map<?,?>>> groupByName(List<?> rows) {
+        var result = new LinkedHashMap<String,List<Map<?,?>>>();
+        for (Object item : rows) {
+            var row = map(item);
+            result.computeIfAbsent(string(row, "name"), ignored -> new ArrayList<>()).add(row);
+        }
+        return result;
+    }
+
+    static String unique(String base, Set<String> names) {
+        String candidate = base;
+        int suffix = 2;
+        // JVM emits nested class files. Protect case-insensitive developer
+        // filesystems as well as Kotlin's case-sensitive symbol namespace.
+        while (!names.add(candidate.toLowerCase(Locale.ROOT))) candidate = base + "_" + suffix++;
+        return candidate;
+    }
 }
