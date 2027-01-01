@@ -15,7 +15,7 @@ final class KotlinBindingSchemas {
     KotlinBindingSchemas(String owner, Map<?,?> metadata, boolean enabled) {
         this.owner = owner;
         models = enabled ? list(metadata.get("viewModels")) : List.of();
-        enums = enabled && metadata.get("enums") instanceof List<?> values ? values : List.of();
+        enums = enabled ? list(metadata.get("enums")) : List.of();
         var used = occupied();
         for (int i = 0; i < models.size(); i++) {
             var model = map(models.get(i));
@@ -58,7 +58,7 @@ final class KotlinBindingSchemas {
             emitProperties(out, index, "", "", new HashSet<>(), occupied(), triggers);
             line(out, 3, "}");
             line(out, 3, "class " + stem + "Instances internal constructor() {");
-            var instances = model.get("instances") instanceof List<?> rows ? rows : List.of();
+            var instances = list(model.get("instances"));
             var instanceNames = occupied();
             for (var group : groupByName(instances).entrySet()) {
                 String name = group.getKey();
@@ -120,7 +120,7 @@ final class KotlinBindingSchemas {
 
     private boolean selectableModel(int index) {
         var model = map(models.get(index)); String name = string(model,"name");
-        return !name.isBlank() && !Boolean.TRUE.equals(model.get("isGlobal")) &&
+        return !name.isBlank() && Boolean.FALSE.equals(model.get("isGlobal")) &&
             models.stream().map(KotlinCatalog::map).filter(row -> string(row,"name").equals(name)).count() == 1;
     }
 

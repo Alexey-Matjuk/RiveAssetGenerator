@@ -201,14 +201,44 @@ struct MetadataTests {
         #expect(metadata.enums[1].cases == ["Light", "Dark"])
     }
 
-    @Test func oldCatalogJSONStillDecodesWithoutBindingFields() throws {
-        let json = Data(#"{"majorVersion":7,"minorVersion":4,"artboards":[{"name":"Panel","width":10,"height":20,"timelines":[],"stateMachines":[]}],"unknownObjectTypes":[],"viewModels":[{"name":"Controls","properties":[{"name":"progress","type":"ViewModelPropertyNumber"}]}]}"#.utf8)
+    private static let currentCatalogJSON = #"""
+        {"majorVersion":7,"minorVersion":4,"artboards":[{"name":"Panel","width":10,"height":20,
+        "timelines":[{"name":"Idle","frames":24,"fps":24,"speed":1,"loopMode":0,"duration":1}],
+        "stateMachines":[]}],"unknownObjectTypes":[],"viewModels":[{"name":"Controls",
+        "properties":[{"name":"progress","type":"ViewModelPropertyNumber"}],
+        "instances":[],"isGlobal":false}],"enums":[]}
+        """#
+
+    @Test func currentCatalogJSONDecodesEmptyInventoryAndOptionalReferences() throws {
+        let json = Data(Self.currentCatalogJSON.utf8)
         let metadata = try JSONDecoder().decode(RiveFileMetadata.self, from: json)
         #expect(metadata.enums.isEmpty)
-        #expect(metadata.viewModels[0].instances.isEmpty)
-        #expect(!metadata.viewModels[0].isGlobal)
-        #expect(metadata.viewModels[0].properties[0].viewModelIndex == nil)
-        #expect(metadata.viewModels[0].properties[0].enumIndex == nil)
+        expectEmptyBindingInventory(metadata.viewModels[0])
+        expectOptionalArtboardFields(metadata.artboards[0])
+    }
+
+    private func expectEmptyBindingInventory(_ model: RiveFileMetadata.ViewModel) {
+        #expect(model.instances.isEmpty)
+        #expect(!model.isGlobal)
+        let property = model.properties[0]
+        #expect(property.viewModelIndex == nil)
+        #expect(property.enumIndex == nil)
+    }
+
+    private func expectOptionalArtboardFields(_ board: RiveFileMetadata.Artboard) {
+        #expect(board.viewModelIndex == nil)
+        let timeline = board.timelines[0]
+        #expect(timeline.workStart == nil)
+        #expect(timeline.workEnd == nil)
+    }
+
+    @Test(arguments: [#","enums":[]"#, #""instances":[],"#, #","isGlobal":false"#])
+    func catalogJSONRejectsMissingBindingInventory(field: String) {
+        let json = Self.currentCatalogJSON.replacingOccurrences(of: field, with: "")
+        let data = Data(json.utf8)
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(RiveFileMetadata.self, from: data)
+        }
     }
 
     @Test func officialUnsetWorkAreaDefaults() throws {
