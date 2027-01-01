@@ -469,18 +469,37 @@ import Host
 
 @Test
 func generatedResourceIsolation() throws {
-    let first = try ChestAssets.generatedResourceURL()
-    let second = try OtherAssets.generatedResourceURL()
-    let host = try #require(hostResourceURL())
-    #expect(first != second && first != host && second != host)
-    #expect(ChestAssets.RiveAssets.chest.selection.identity != OtherAssets.RiveAssets.chest.selection.identity)
-    #expect(ChestAssets.RiveAssets.chest.size.width == 320)
-    #expect(OtherAssets.RiveAssets.chest.size.width == 401)
+    try expectSeparateResourceURLs()
+    expectSeparateAssetMetadata()
+    expectGeneratedPath()
+}
+
+private func expectSeparateResourceURLs() throws {
+    let first: URL = try ChestAssets.generatedResourceURL()
+    let second: URL = try OtherAssets.generatedResourceURL()
+    let host: URL = try #require(hostResourceURL())
+    #expect(first != second)
+    #expect(first != host)
+    #expect(second != host)
+}
+
+private func expectSeparateAssetMetadata() {
+    let firstIdentity = ChestAssets.RiveAssets.chest.selection.identity
+    let secondIdentity = OtherAssets.RiveAssets.chest.selection.identity
+    let firstWidth: CGFloat = ChestAssets.RiveAssets.chest.size.width
+    let secondWidth: CGFloat = OtherAssets.RiveAssets.chest.size.width
+    #expect(firstIdentity != secondIdentity)
+    #expect(firstWidth == 320)
+    #expect(secondWidth == 401)
+}
+
+private func expectGeneratedPath() {
     let path = ChestAssets.RiveAssets.chest.panel.main
+    let width: CGFloat = path.size.width
     #expect(path.artboardName == "Panel")
     #expect(path.stateMachineName == "Main")
     #expect(path.resourceName == "chest")
-    #expect(path.size.width == 320)
+    #expect(width == 320)
 }
 SWIFT
 (
