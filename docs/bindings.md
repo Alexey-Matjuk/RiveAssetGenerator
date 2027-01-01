@@ -38,6 +38,10 @@ These compare handwritten application code for this one example. They do not mea
 - [Apple typed bindings](apple-bindings.md) — SwiftUI Binding, Observation, UIKit and native equivalents.
 - [Android typed bindings](android-bindings.md) — Jetpack Compose and native equivalent.
 
+## Repeated bindings
+
+Swift and Kotlin allow one active value binding per Rive property path. If you call `bind` more than once for the same property in a configuration chain, the last call wins: the previous binding (including its initial value source) is ignored. Each discarded duplicate emits one nonfatal developer warning when the configuration is built (Apple unified logging or Android Logcat), not when a value changes. Three declarations of the same property therefore emit two warnings and keep only the third binding. Bindings to different properties remain independent. Trigger callbacks are unchanged.
+
 ## Initial values and named presets
 
 By default the external binding wins at startup, including changes during loading. The platform guides show how to opt in to the authored Rive value.

@@ -1,9 +1,12 @@
 import Foundation
 import Observation
+import OSLog
 @_exported import RiveAssetCore
 @_exported import RiveRuntime
 
 public typealias RiveColor = RiveRuntime.Color
+
+private let bindingLogger = Logger(subsystem: "io.github.alexeymatjuk.riveassets", category: "Binding")
 
 /// Only selections with an unambiguous authored primary model support the
 /// typed binding API. A different explicit model remains native SDK territory.
@@ -276,9 +279,12 @@ public struct RiveBindingConfiguration<Properties> {
                              initial: initialValue, onError: onError)
         })
         var copy = self
-        // Binding one property twice is ambiguous: the last declaration wins.
-        copy.plan.bindings.removeAll { $0.identity.path == identity.path }
-        copy.plan.bindings.append(binding)
+        if let index = copy.plan.bindings.firstIndex(where: { $0.identity.path == identity.path }) {
+            bindingLogger.warning("Duplicate binding for \"\(identity.path, privacy: .public)\". Previous binding ignored; the last binding wins.")
+            copy.plan.bindings[index] = binding
+        } else {
+            copy.plan.bindings.append(binding)
+        }
         return copy
     }
 

@@ -1,6 +1,7 @@
 package io.github.alexeymatjuk.riveassets.runtime
 
 import io.github.alexeymatjuk.riveassets.core.*
+import android.util.Log
 
 import androidx.compose.runtime.mutableFloatStateOf
 import kotlinx.coroutines.CoroutineStart
@@ -15,6 +16,7 @@ import org.junit.Test
 class TriggerListenerTest {
     private class ChestProperties {
         val progress = RiveBindingKey.number("Progress")
+        val volume = RiveBindingKey.number("Volume")
         val completed = RiveTriggerKey.trigger("Completed")
         val childDismissed = RiveTriggerKey.trigger("Child/Dismissed")
     }
@@ -55,6 +57,29 @@ class TriggerListenerTest {
         assertEquals(1, original.triggers.size) // configuration is immutable
         original.triggers.single().action()
         assertEquals(13, count)
+    }
+
+    @Test fun repeatedValueBindingsKeepOnlyTheLatestTargetAndWarnForEachDiscard() {
+        Log.warnings.clear()
+        val first = mutableFloatStateOf(0.2f)
+        val second = mutableFloatStateOf(0.4f)
+        val latest = mutableFloatStateOf(0.8f)
+        val volume = mutableFloatStateOf(0.6f)
+        val original = selection.viewModel(ChestViewModels::chest)
+            .bind(ChestProperties::progress, to = first)
+        assertTrue(Log.warnings.isEmpty())
+        val repeated = original.bind(ChestProperties::progress, to = second)
+        val final = repeated.bind(ChestProperties::volume, to = volume)
+            .bind(ChestProperties::progress, to = latest, initialSource = RiveBindingInitialSource.Rive)
+        assertSame(first, original.bindings.single().target)
+        assertSame(second, repeated.bindings.single().target)
+        assertEquals(listOf("Progress", "Volume"), final.bindings.map { it.property.path })
+        assertSame(latest, final.bindings[0].target)
+        assertSame(volume, final.bindings[1].target)
+        assertEquals(RiveBindingInitialSource.Rive, final.bindings[0].initialSource)
+        val warning = "RiveAssetGenerator: Duplicate binding for \"Progress\". Previous binding ignored; the last binding wins."
+        assertEquals(listOf(warning, warning), Log.warnings)
+        Log.warnings.clear()
     }
 
     @Test fun repeatedUnitEventsHaveNoInitialEmissionAndUseLatestCallbackUntilCancelled() = runBlocking {
