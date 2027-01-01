@@ -72,8 +72,8 @@ final class KotlinPaths {
             var board = group.getValue().get(0);
             String selector = schemas.selector(board);
             open(out, 2, symbol, android, selector, "ArtboardPath");
-            own(out, 3, "asset", owner, owner);
-            own(out, 3, "metadata", "RiveArtboard", "asset.metadata.artboards[" + boards.indexOf(board) + "]");
+            getter(out, 3, "asset", owner, owner);
+            getter(out, 3, "metadata", "RiveArtboard", "asset.metadata.artboards[" + boards.indexOf(board) + "]");
             emitMachines(out, owner + "." + symbol, list(board.get("stateMachines")), android, selector);
             close(out, 2);
         }
@@ -89,21 +89,12 @@ final class KotlinPaths {
                 continue;
             }
             open(out, 3, symbol, android, selector, "StateMachinePath");
-            own(out, 4, "artboard", owner, owner);
+            getter(out, 4, "artboard", owner, owner);
             // Inferred type keeps the concrete owner without introducing another path type.
             line(out, 4, "override val asset get() = artboard.asset");
-            own(out, 4, "metadata", "RiveStateMachine", "artboard.metadata.stateMachines[" + machines.indexOf(group.getValue().get(0)) + "]");
+            getter(out, 4, "metadata", "RiveStateMachine", "artboard.metadata.stateMachines[" + machines.indexOf(group.getValue().get(0)) + "]");
             close(out, 3);
         }
-    }
-
-    private static Map<String,List<Map<?,?>>> groupByName(List<?> rows) {
-        var result = new LinkedHashMap<String,List<Map<?,?>>>();
-        for (Object item : rows) {
-            var row = map(item);
-            result.computeIfAbsent(string(row, "name"), ignored -> new ArrayList<>()).add(row);
-        }
-        return result;
     }
 
     private static void open(StringBuilder out, int depth, String symbol, boolean android, String selector, String kind) {
@@ -117,10 +108,6 @@ final class KotlinPaths {
 
     private static void property(StringBuilder out, int depth, String key, String type, String value) {
         line(out, depth, "override val " + key + ": " + type + " = " + value);
-    }
-
-    private static void own(StringBuilder out, int depth, String key, String type, String expression) {
-        line(out, depth, "override val " + key + ": " + type + " get() = " + expression);
     }
 
     private static void getter(StringBuilder out, int depth, String key, String type, String expression) {
@@ -141,15 +128,6 @@ final class KotlinPaths {
     }
 
     private static Set<String> occupied() { return new HashSet<>(RESERVED); }
-
-    private static String unique(String base, Set<String> names) {
-        String candidate = base;
-        int suffix = 2;
-        // JVM emits nested class files. Protect case-insensitive developer
-        // filesystems as well as Kotlin's case-sensitive symbol namespace.
-        while (!names.add(candidate.toLowerCase(Locale.ROOT))) candidate = base + "_" + suffix++;
-        return candidate;
-    }
 
     private static String capitalize(String id) {
         return id.substring(0, 1).toUpperCase(Locale.ROOT) + id.substring(1);
