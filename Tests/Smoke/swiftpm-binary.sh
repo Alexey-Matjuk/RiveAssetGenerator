@@ -135,7 +135,10 @@ cd "$fixture/Consumer"
 # Only the CI-created release kit is a known, reviewed source graph. A
 # historical or external remote consumer remains an ordinary user build.
 if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 && "$ref" != https://* ]]; then
-    args+=(-Xswiftc -warnings-as-errors -Xswiftc -Xfrontend -Xswiftc -warn-long-function-bodies=150 -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=150)
+    source "$repo/tools/ci_swift_timing.sh"
+    rive_ci_add_package_timing Package.swift
+    rive_ci_add_package_timing "$fixture/TypeRive/Package.swift"
+    args+=(-Xswiftc -warnings-as-errors)
 fi
 swift run "${args[@]}" Probe
 swift test "${args[@]}" --disable-xctest --xunit-output "$fixture/binary-tests.xml"
