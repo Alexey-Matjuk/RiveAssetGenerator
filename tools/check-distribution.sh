@@ -80,7 +80,7 @@ fi
 
 if [[ "$mode" == remote ]]; then
     python3 -c 'import sys; v=tuple(map(int,sys.argv[1].split("."))); sys.exit(v < (0,2,0))' "$version" || die "Use the matching source tag to verify a legacy 0.1.x release."
-    ./Tests/Smoke/swiftpm-binary.sh https://github.com/Alexey-Matjuk/RiveAssetGenerator.git "$version"
+    ./Tests/Smoke/swiftpm-binary.sh https://github.com/Alexey-Matjuk/TypeRive.git "$version"
     repository=https://repo.maven.apache.org/maven2
 else
     python3 tools/central_bundle.py --repository "$maven" \

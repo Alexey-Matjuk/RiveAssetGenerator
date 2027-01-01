@@ -1,6 +1,6 @@
 ---
 name: android-ui-testing
-description: Use when writing, changing, debugging or reviewing Android instrumentation/UI tests or their hosted emulator runner in RiveAssetGenerator.
+description: Use when writing, changing, debugging or reviewing Android instrumentation/UI tests or their hosted emulator runner in TypeRive.
 ---
 
 # Android UI testing

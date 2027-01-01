@@ -16,7 +16,7 @@ concurrency:
 jobs:
   check:
     if: >-
-      github.repository == 'Alexey-Matjuk/RiveAssetGenerator' &&
+      github.repository == 'Alexey-Matjuk/TypeRive' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
       (github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && github.actor == 'Alexey-Matjuk' &&

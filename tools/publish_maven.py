@@ -59,7 +59,7 @@ class Portal:
         self.opener = build_opener(github.NoRedirect())
 
     def request(self, endpoint, params, data=None, content_type=None):
-        headers = {"Authorization": self.authorization, "User-Agent": "RiveAssetGenerator-release"}
+        headers = {"Authorization": self.authorization, "User-Agent": "TypeRive-release"}
         if content_type:
             headers["Content-Type"] = content_type
         request = Request(f"{PORTAL}/{endpoint}?{urlencode(params)}", data=data, headers=headers, method="POST")
@@ -79,7 +79,7 @@ class Portal:
         boundary = uuid4().hex
         data = (f'--{boundary}\r\nContent-Disposition: form-data; name="bundle"; filename="{bundle.name}"\r\n'
                 'Content-Type: application/octet-stream\r\n\r\n').encode() + bundle.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
-        result = self.request("upload", {"name": f"RiveAssetGenerator {version}", "publishingType": "AUTOMATIC"},
+        result = self.request("upload", {"name": f"TypeRive {version}", "publishingType": "AUTOMATIC"},
                               data, "multipart/form-data; boundary=" + boundary)
         return str(UUID(result.decode().strip()))
 
@@ -105,7 +105,7 @@ def public_artifacts(repository, files, *, allow_partial=False):
     opener = build_opener(github.NoRedirect())
     for file in files:
         name = file.relative_to(repository).as_posix()
-        request = Request(MAVEN + quote(name, safe="/"), headers={"User-Agent": "RiveAssetGenerator-release"})
+        request = Request(MAVEN + quote(name, safe="/"), headers={"User-Agent": "TypeRive-release"})
         try:
             with opener.open(request, timeout=90) as response:
                 expected = file.stat().st_size

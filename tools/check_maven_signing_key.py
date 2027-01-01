@@ -7,7 +7,7 @@ import re
 import subprocess
 import time
 
-REPOSITORY = "Alexey-Matjuk/RiveAssetGenerator"
+REPOSITORY = "Alexey-Matjuk/TypeRive"
 OWNER = "Alexey-Matjuk"
 METADATA = "MAVEN_SIGNING_KEY_METADATA"
 WINDOW = 60 * 24 * 60 * 60

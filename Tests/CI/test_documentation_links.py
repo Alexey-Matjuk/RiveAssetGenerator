@@ -123,7 +123,7 @@ class GeneratedReleaseReadmeTests(unittest.TestCase):
         self.assertIn("missing package link target", self.check(package_files=self.package_files - {"LICENSE"})[0])
 
     def test_generated_readme_internal_anchor_is_validated(self):
-        self.assertEqual(self.check(self.readme + "\n[Heading](#riveassetgenerator)\n"), [])
+        self.assertEqual(self.check(self.readme + "\n[Heading](#typerive)\n"), [])
         self.assertIn("missing Markdown anchor", self.check(self.readme + "\n[Missing](#unknown)\n")[0])
 
 

@@ -1,4 +1,4 @@
-# Android rating example
+# TypeRive Android rating example
 
 A small Jetpack Compose app using the shared `RiveAssetView` API, generated typed catalog and the official Rive SDK. It demonstrates **two-way data binding** with the `Rating Animation` view model's `Number_Star` property, a numeric progress value ranging from 0 to 5. It deliberately passes one app-owned Rive worker to both independent views and uses a generated, typed asset/artboard/state-machine selection. The shared runtime can also provide the lifecycle-scoped worker automatically. The canvas aspect ratio comes from the generated artboard size.
 

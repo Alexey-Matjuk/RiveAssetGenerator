@@ -8,14 +8,14 @@ let package = Package(
         .library(name: "BindingExampleAssets", targets: ["BindingExampleAssets"])
     ],
     dependencies: [
-        .package(name: "RiveAssetGenerator", path: "../../..")
+        .package(name: "TypeRive", path: "../../..")
     ],
     targets: [
         .target(
             name: "BindingExampleAssets",
-            dependencies: [.product(name: "RiveAssetRuntime", package: "RiveAssetGenerator")],
+            dependencies: [.product(name: "RiveAssetRuntime", package: "TypeRive")],
             resources: [.process("Resources")],
-            plugins: [.plugin(name: "RiveCatalogPlugin", package: "RiveAssetGenerator")]
+            plugins: [.plugin(name: "RiveCatalogPlugin", package: "TypeRive")]
         )
     ]
 )

@@ -19,7 +19,7 @@ from swiftpm_distribution import HOSTS
 from verify_release_kit import MAX_KIT, GIT_SHA, SHA, expect, file_digest, materialize, tree, verify
 
 REPO = Path(__file__).resolve().parents[1]
-REPOSITORY = "Alexey-Matjuk/RiveAssetGenerator"
+REPOSITORY = "Alexey-Matjuk/TypeRive"
 OWNER = REPOSITORY.split("/", 1)[0]
 SOURCE_WORKFLOW = ".github/workflows/release-artifacts.yml"
 PUBLISH_WORKFLOW = ".github/workflows/publish-release.yml"
@@ -43,7 +43,7 @@ class GitHub:
         self.opener = build_opener(NoRedirect())
 
     def request(self, url, method="GET", data=None, content_type="application/json", authenticated=True):
-        headers = {"Accept": "application/vnd.github+json", "User-Agent": "RiveAssetGenerator-release"}
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "TypeRive-release"}
         if authenticated:
             expect(urlsplit(url).scheme == "https" and urlsplit(url).netloc in ("api.github.com", "uploads.github.com"), "Invalid API host")
             headers.update({"Authorization": "Bearer " + self.token, "X-GitHub-Api-Version": "2022-11-28"})

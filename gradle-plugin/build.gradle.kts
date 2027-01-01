@@ -33,7 +33,7 @@ gradlePlugin {
         create("riveAssets") {
             id = "io.github.alexey-matjuk.rive-assets"
             implementationClass = "io.github.alexeymatjuk.riveassets.RiveAssetsPlugin"
-            displayName = "Rive asset catalog generator"
+            displayName = "TypeRive"
             description = "Generate typed Kotlin metadata from Rive assets with rive-catalog."
         }
     }
@@ -68,9 +68,9 @@ if (releaseSourceCommit != null) {
 
 publishing.publications.withType<MavenPublication>().configureEach {
     pom {
-        name.set("RiveAssetGenerator")
+        name.set("TypeRive")
         description.set("Build-time typed Rive asset catalog generation.")
-        url.set("https://github.com/Alexey-Matjuk/RiveAssetGenerator")
+        url.set("https://github.com/Alexey-Matjuk/TypeRive")
         developers {
             developer {
                 id.set("Alexey-Matjuk")
@@ -79,9 +79,9 @@ publishing.publications.withType<MavenPublication>().configureEach {
             }
         }
         scm {
-            connection.set("scm:git:https://github.com/Alexey-Matjuk/RiveAssetGenerator.git")
-            developerConnection.set("scm:git:ssh://git@github.com/Alexey-Matjuk/RiveAssetGenerator.git")
-            url.set("https://github.com/Alexey-Matjuk/RiveAssetGenerator")
+            connection.set("scm:git:https://github.com/Alexey-Matjuk/TypeRive.git")
+            developerConnection.set("scm:git:ssh://git@github.com/Alexey-Matjuk/TypeRive.git")
+            url.set("https://github.com/Alexey-Matjuk/TypeRive")
             tag.set("source/${project.version}")
         }
         if (releaseSourceCommit != null) {

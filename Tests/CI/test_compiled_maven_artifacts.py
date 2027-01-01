@@ -14,12 +14,14 @@ class CompiledMavenArtifacts(unittest.TestCase):
         release = {"version": version, "sourceCommit": "a" * 40, "sourceTree": "b" * 40,
                    "hosts": {host: {"archiveSHA256": hashlib.sha256(host.encode()).hexdigest()}
                              for host in central.HOSTS}}
+        project_name = "RiveAssetGenerator" if version == "0.1.1" else "TypeRive"
+        repo_url = f"https://github.com/Alexey-Matjuk/{project_name}"
         def module(artifact, packaging, extensions, group=central.GROUP, dependencies=()):
             base = root / group.replace(".", "/") / artifact / version
             base.mkdir(parents=True, exist_ok=True)
             stem = base / f"{artifact}-{version}"
             deps = "".join(f"<dependency><groupId>{g}</groupId><artifactId>{a}</artifactId><version>{v}</version></dependency>" for g,a,v in dependencies)
-            Path(str(stem) + ".pom").write_text(f'''<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>{group}</groupId><artifactId>{artifact}</artifactId><version>{version}</version><packaging>{packaging}</packaging><name>RiveAssetGenerator</name><description>Fixture</description><url>{central.REPO_URL}</url><developers><developer><name>Alexey Matjuk</name></developer></developers><scm><url>{central.REPO_URL}</url><tag>source/{version}</tag><connection>scm:git:url</connection><developerConnection>scm:git:url</developerConnection></scm><licenses><license><name>MIT</name></license></licenses><properties><rive.sourceCommit>{release['sourceCommit']}</rive.sourceCommit><rive.sourceTree>{release['sourceTree']}</rive.sourceTree></properties><dependencies>{deps}</dependencies></project>''')
+            Path(str(stem) + ".pom").write_text(f'''<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>{group}</groupId><artifactId>{artifact}</artifactId><version>{version}</version><packaging>{packaging}</packaging><name>{project_name}</name><description>Fixture</description><url>{repo_url}</url><developers><developer><name>Alexey Matjuk</name></developer></developers><scm><url>{repo_url}</url><tag>source/{version}</tag><connection>scm:git:url</connection><developerConnection>scm:git:url</developerConnection></scm><licenses><license><name>MIT</name></license></licenses><properties><rive.sourceCommit>{release['sourceCommit']}</rive.sourceCommit><rive.sourceTree>{release['sourceTree']}</rive.sourceTree></properties><dependencies>{deps}</dependencies></project>''')
             for extension in extensions:
                 Path(str(stem) + extension).write_bytes(b"fixture")
             return stem
@@ -35,6 +37,11 @@ class CompiledMavenArtifacts(unittest.TestCase):
             root = Path(directory)
             record, _ = self.fixture(root, "0.1.1")
             self.assertEqual(len(central.publication(root, record, complete=True)), 9)
+            pom = next(root.rglob("*.pom"))
+            original = pom.read_text()
+            pom.write_text(original.replace("<name>RiveAssetGenerator</name>", "<name>TypeRive</name>"))
+            with self.assertRaisesRegex(ValueError, "Incorrect name"):
+                central.publication(root, record, complete=True)
 
     def test_retired_host_is_rejected_before_maven_staging(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -58,6 +65,17 @@ class CompiledMavenArtifacts(unittest.TestCase):
             metadata_file.write_text(json.dumps(metadata))
             files = central.publication(root, record, complete=True)
             self.assertEqual(len(files), 25)
+            pom = next(root.rglob("*.pom"))
+            original = pom.read_text()
+            for old, new, field in (
+                ("<name>TypeRive</name>", "<name>RiveAssetGenerator</name>", "name"),
+                ("https://github.com/Alexey-Matjuk/TypeRive", "https://github.com/Alexey-Matjuk/RiveAssetGenerator", "url"),
+            ):
+                with self.subTest(field=field):
+                    pom.write_text(original.replace(old, new))
+                    with self.assertRaisesRegex(ValueError, f"Incorrect {field}"):
+                        central.publication(root, record, complete=True)
+                    pom.write_text(original)
             manifest = central.artifact_manifest(root, files)
             self.assertIn(b"rive-asset-runtime-0.2.0.aar", manifest)
             self.assertIn(b"rive-asset-core-jvm-0.2.0.jar", manifest)

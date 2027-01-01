@@ -64,7 +64,7 @@ jobs:
           cache_write_allowed=false
           case "$WARM_ONLY" in
             false)
-              if [[ "$REPOSITORY" == Alexey-Matjuk/RiveAssetGenerator ]]; then
+              if [[ "$REPOSITORY" == Alexey-Matjuk/TypeRive ]]; then
                 if [[ "$EVENT" == push && "$SOURCE_REF" == refs/heads/main ]]; then
                   cache_write_allowed=true
                 elif [[ "$EVENT" == pull_request && "$SOURCE_REF" =~ ^refs/pull/[0-9]+/merge$ &&
@@ -74,7 +74,7 @@ jobs:
               fi
               ;;
             true)
-              [[ "$REPOSITORY" == Alexey-Matjuk/RiveAssetGenerator && "$SCOPE" == full ]]
+              [[ "$REPOSITORY" == Alexey-Matjuk/TypeRive && "$SCOPE" == full ]]
               case "$EVENT" in push|workflow_dispatch) ;; *) echo "Untrusted cache warming event" >&2; exit 1 ;; esac
               case "$SOURCE_REF" in refs/heads/main|refs/heads/release/*) ;; *) echo "Untrusted cache warming ref" >&2; exit 1 ;; esac
               cache_write_allowed=true

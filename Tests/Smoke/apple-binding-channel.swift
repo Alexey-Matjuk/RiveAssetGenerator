@@ -385,36 +385,76 @@ struct BindingChannelTests {
 
     @Test
     func repeatedBindingRetainsOnlyLatestDestination() async throws {
-        let base: RiveBindingConfiguration<TestValueProperties> = .init(properties: TestValueProperties(),
-            plan: .init(selection: LayoutFixture().selection, model: "Controls", preset: .authoredDefault))
+        let plan = RiveBindingPlan(selection: LayoutFixture().selection, model: "Controls", preset: .authoredDefault)
+        let base = RiveBindingConfiguration(properties: TestValueProperties(), plan: plan)
         let first = Storage(0.25)
         let second = Storage(0.5)
         let latest = Storage(0.75)
         let volume = Storage(0.1)
-        let original = base.bind(\.progress, to: first.binding)
-        let repeated = original.bind(\.progress, to: second.binding)
-        let independent = repeated.bind(\.volume, to: volume.binding)
-        let final = independent.bind(\.progress, to: latest.binding)
+        let original = bindFloat(\.progress, to: first, in: base)
+        let repeated = bindFloat(\.progress, to: second, in: original)
+        let independent = bindFloat(\.volume, to: volume, in: repeated)
+        let final = bindFloat(\.progress, to: latest, in: independent)
 
-        #expect(original.plan.bindings.count == 1)
-        #expect(repeated.plan.bindings.count == 1)
-        #expect(final.plan.bindings.map { $0.identity.path } == ["Progress", "Volume"])
-        #expect(independent.plan.mountID() == final.plan.mountID())
+        expectSingleBindingCounts(original, repeated)
+        expectLatestBindingPlan(independent, final)
+        try expectIndependentBinding(final, volume: volume)
         try await expectLatestBindingSync(final, first: first, second: second, latest: latest, volume: volume)
+    }
+
+    private func bindFloat(
+        _ key: KeyPath<TestValueProperties, RivePropertyKey<Float>>,
+        to storage: Storage, in configuration: RiveBindingConfiguration<TestValueProperties>
+    ) -> RiveBindingConfiguration<TestValueProperties> {
+        configuration.bind(key, to: storage.binding)
+    }
+
+    private func expectSingleBindingCounts(
+        _ original: RiveBindingConfiguration<TestValueProperties>,
+        _ repeated: RiveBindingConfiguration<TestValueProperties>
+    ) {
+        let originalCount: Int = original.plan.bindings.count
+        let repeatedCount: Int = repeated.plan.bindings.count
+        #expect(originalCount == 1)
+        #expect(repeatedCount == 1)
+    }
+
+    private func expectLatestBindingPlan(
+        _ independent: RiveBindingConfiguration<TestValueProperties>,
+        _ final: RiveBindingConfiguration<TestValueProperties>
+    ) {
+        let paths: [String] = final.plan.bindings.map { $0.identity.path }
+        let independentMountID: RiveAssetMountID = independent.plan.mountID()
+        let finalMountID: RiveAssetMountID = final.plan.mountID()
+        #expect(paths == ["Progress", "Volume"])
+        #expect(independentMountID == finalMountID)
+    }
+
+    private func expectIndependentBinding(
+        _ configuration: RiveBindingConfiguration<TestValueProperties>,
+        volume: Storage
+    ) throws {
+        let independent = try #require(configuration.plan.bindings.first { $0.identity.path == "Volume" })
+        let other = try #require(independent.destination as? RiveBindingDestination<Float>)
+        #expect(other.get() == volume.value)
+    }
+
+    private func latestBindingChannel(
+        _ configuration: RiveBindingConfiguration<TestValueProperties>,
+        native: Port
+    ) throws -> RiveValueChannel<Float> {
+        let binding = try #require(configuration.plan.bindings.first { $0.identity.path == "Progress" })
+        let destination = try #require(binding.destination as? RiveBindingDestination<Float>)
+        return RiveValueChannel(port: native.port, destination: destination,
+            initial: binding.identity.initial, onError: { Issue.record("Unexpected binding error: \($0)") })
     }
 
     private func expectLatestBindingSync(
         _ configuration: RiveBindingConfiguration<TestValueProperties>,
         first: Storage, second: Storage, latest: Storage, volume: Storage
     ) async throws {
-        let binding = try #require(configuration.plan.bindings.first { $0.identity.path == "Progress" })
-        let destination = try #require(binding.destination as? RiveBindingDestination<Float>)
-        let independent = try #require(configuration.plan.bindings.first { $0.identity.path == "Volume" })
-        let other = try #require(independent.destination as? RiveBindingDestination<Float>)
-        #expect(other.get() == volume.value)
         let native = Port()
-        let channel = RiveValueChannel(port: native.port, destination: destination,
-            initial: binding.identity.initial, onError: { Issue.record("Unexpected binding error: \($0)") })
+        let channel = try latestBindingChannel(configuration, native: native)
         try await channel.initialize()
         #expect(native.writes == [0.75])
         channel.observe()

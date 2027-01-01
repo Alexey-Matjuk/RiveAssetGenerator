@@ -40,5 +40,5 @@ dependencyResolutionManagement {
 if (providers.gradleProperty("riveExampleUseSource").orNull == "true") {
     includeBuild("../../android-libraries")
 }
-rootProject.name = "RiveAssetGeneratorExample"
+rootProject.name = "TypeRiveExample"
 include(":app")

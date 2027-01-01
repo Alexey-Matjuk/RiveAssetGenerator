@@ -33,14 +33,14 @@ subprojects {
         publications.withType<MavenPublication>().configureEach {
             artifact(apiDocs)
             pom {
-                name.set("RiveAssetGenerator")
+                name.set("TypeRive")
                 description.set(if (project.name == "rive-asset-core") "Portable Kotlin typed Rive metadata and property descriptors." else "Android Compose Rive asset rendering and bindings.")
-                url.set("https://github.com/Alexey-Matjuk/RiveAssetGenerator")
+                url.set("https://github.com/Alexey-Matjuk/TypeRive")
                 developers { developer { id.set("Alexey-Matjuk"); name.set("Alexey Matjuk"); url.set("https://github.com/Alexey-Matjuk") } }
                 scm {
-                    connection.set("scm:git:https://github.com/Alexey-Matjuk/RiveAssetGenerator.git")
-                    developerConnection.set("scm:git:ssh://git@github.com/Alexey-Matjuk/RiveAssetGenerator.git")
-                    url.set("https://github.com/Alexey-Matjuk/RiveAssetGenerator")
+                    connection.set("scm:git:https://github.com/Alexey-Matjuk/TypeRive.git")
+                    developerConnection.set("scm:git:ssh://git@github.com/Alexey-Matjuk/TypeRive.git")
+                    url.set("https://github.com/Alexey-Matjuk/TypeRive")
                     tag.set("source/${project.version}")
                 }
                 if (releaseCommit != null) { properties.put("rive.sourceCommit", releaseCommit); properties.put("rive.sourceTree", releaseTree!!) }

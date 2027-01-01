@@ -39,7 +39,7 @@ entry = record["hosts"][host]
 archive_name = entry["swiftPMArchive"]
 assert Path(archive_name).name == archive_name
 checksum = entry["swiftPMArchiveSHA256"]
-url = f"https://github.com/Alexey-Matjuk/RiveAssetGenerator/releases/download/{record['version']}/{archive_name}"
+url = f"https://github.com/Alexey-Matjuk/TypeRive/releases/download/{record['version']}/{archive_name}"
 # Use the actual SwiftPM manifest evaluator, not a Python reimplementation
 # of Swift's conditional compilation.
 dumped = json.loads(subprocess.check_output(["swift", "package", "--package-path", str(package), *sys.argv[4:], "dump-package"]))
@@ -84,9 +84,9 @@ case "$ref" in
     dependency="$(python3 -c 'import json, sys; print(".package(url: " + json.dumps(sys.argv[1]) + ", exact: " + json.dumps(sys.argv[2]) + ")")' "$ref" "$version")"
     ;;
   *)
-    cp -R "$ref/package" "$fixture/RiveAssetGenerator"
-    verify_host "$fixture/RiveAssetGenerator" "$version" "$ref/assets"
-    dependency='.package(path: "../RiveAssetGenerator")'
+    cp -R "$ref/package" "$fixture/TypeRive"
+    verify_host "$fixture/TypeRive" "$version" "$ref/assets"
+    dependency='.package(path: "../TypeRive")'
     ;;
 esac
 product=RiveAssetCore
@@ -97,8 +97,8 @@ import PackageDescription
 let package = Package(name: "BinaryProbe", platforms: [.macOS("$consumer_macos")], dependencies: [
     $dependency
 ], targets: [
-    .executableTarget(name: "Probe", dependencies: [.product(name: "$product", package: "RiveAssetGenerator")], resources: [.process("Resources")], plugins: [.plugin(name: "RiveCatalogPlugin", package: "RiveAssetGenerator")]),
-    .testTarget(name: "ProbeTests", dependencies: ["Probe", .product(name: "RiveAssetCore", package: "RiveAssetGenerator")])
+    .executableTarget(name: "Probe", dependencies: [.product(name: "$product", package: "typerive")], resources: [.process("Resources")], plugins: [.plugin(name: "RiveCatalogPlugin", package: "typerive")]),
+    .testTarget(name: "ProbeTests", dependencies: ["Probe", .product(name: "RiveAssetCore", package: "typerive")])
 ])
 SWIFT
 cat >"$fixture/Consumer/Sources/Probe/main.swift" <<'SWIFT'
@@ -141,7 +141,7 @@ swift run "${args[@]}" Probe
 swift test "${args[@]}" --disable-xctest --xunit-output "$fixture/binary-tests.xml"
 python3 "$repo/tools/check_swift_test_results.py" "$fixture/binary-tests.xml" binaryCatalog
 if [[ "$ref" == https://* ]]; then
-    checkout="$(find .build/checkouts -mindepth 1 -maxdepth 1 -type d -iname 'RiveAssetGenerator*' -print -quit)"
+    checkout="$(find .build/checkouts -mindepth 1 -maxdepth 1 -type d -iname 'TypeRive*' -print -quit)"
     test -n "$checkout"
     test ! -e "$checkout/Sources/RiveRuntimeC"
     test ! -e "$checkout/Sources/RiveCatalogCLI"

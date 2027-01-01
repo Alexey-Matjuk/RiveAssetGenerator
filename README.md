@@ -1,6 +1,6 @@
-# RiveAssetGenerator
+# TypeRive
 
-[![CI](https://github.com/Alexey-Matjuk/RiveAssetGenerator/actions/workflows/native-metadata.yml/badge.svg?branch=main)](https://github.com/Alexey-Matjuk/RiveAssetGenerator/actions/workflows/native-metadata.yml?query=branch%3Amain)
+[![CI](https://github.com/Alexey-Matjuk/TypeRive/actions/workflows/native-metadata.yml/badge.svg?branch=main)](https://github.com/Alexey-Matjuk/TypeRive/actions/workflows/native-metadata.yml?query=branch%3Amain)
 ![Target platforms: Apple · Android](https://img.shields.io/badge/Target%20platforms-Apple%20%C2%B7%20Android-blue)
 ![Generator hosts: macOS · Linux](https://img.shields.io/badge/Generator%20hosts-macOS%20%C2%B7%20Linux-blue)
 ![Swift: 6.2+](https://img.shields.io/badge/Swift-6.2%2B-F05138?logo=swift&logoColor=white)
@@ -101,7 +101,7 @@ fun RatingView() {
 
 ```swift
 .package(
-    url: "https://github.com/Alexey-Matjuk/RiveAssetGenerator.git",
+    url: "https://github.com/Alexey-Matjuk/TypeRive.git",
     exact: "<version>"
 )
 ```
@@ -110,9 +110,9 @@ In Xcode, add the `RiveAssetRuntime` product and attach `RiveCatalogPlugin` unde
 
 ```swift
 // Target dependencies:
-.product(name: "RiveAssetRuntime", package: "RiveAssetGenerator")
+.product(name: "RiveAssetRuntime", package: "typerive")
 // Target plugins:
-.plugin(name: "RiveCatalogPlugin", package: "RiveAssetGenerator")
+.plugin(name: "RiveCatalogPlugin", package: "typerive")
 ```
 
 To inspect metadata without the SDK, link `RiveAssetCore` instead.

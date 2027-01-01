@@ -82,7 +82,7 @@ class RiveConfiguration<P> internal constructor(
         val binding = RiveBinding(key, to, initialSource)
         val updated = if (bindings.none { it.property.path == key.path }) bindings + binding
         else {
-            Log.w("RiveAssetGenerator", "Duplicate binding for \"${key.path}\". Previous binding ignored; the last binding wins.")
+            Log.w("TypeRive", "Duplicate binding for \"${key.path}\". Previous binding ignored; the last binding wins.")
             bindings.map { if (it.property.path == key.path) binding else it }
         }
         return RiveConfiguration(path, source, properties, triggerKeys, updated, triggers)

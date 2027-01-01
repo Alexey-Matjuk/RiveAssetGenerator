@@ -2,7 +2,7 @@
 import PackageDescription
 
 #if os(macOS) && !arch(arm64)
-#error("RiveAssetGenerator requires an Apple Silicon Mac.")
+#error("TypeRive requires an Apple Silicon Mac.")
 #endif
 
 // The app-side SDK is available on Apple build hosts only. The Linux host
@@ -20,7 +20,7 @@ let appTargets: [Target] = []
 #endif
 
 let package = Package(
-    name: "RiveAssetGenerator",
+    name: "TypeRive",
     platforms: [.iOS(.v14), .macOS("13.1"), .tvOS(.v16), .visionOS(.v1), .macCatalyst(.v14)],
     products: [
         .library(name: "RiveAssetCore", targets: ["RiveAssetCore"]),
