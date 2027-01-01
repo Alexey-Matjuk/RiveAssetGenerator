@@ -396,7 +396,8 @@ struct BindingChannelTests {
         let independent = bindFloat(\.volume, to: volume, in: repeated)
         let final = bindFloat(\.progress, to: latest, in: independent)
 
-        expectLatestBindingPlan(original, repeated, independent, final)
+        expectSingleBindingCounts(original, repeated)
+        expectLatestBindingPlan(independent, final)
         try expectIndependentBinding(final, volume: volume)
         try await expectLatestBindingSync(final, first: first, second: second, latest: latest, volume: volume)
     }
@@ -408,16 +409,25 @@ struct BindingChannelTests {
         configuration.bind(key, to: storage.binding)
     }
 
-    private func expectLatestBindingPlan(
+    private func expectSingleBindingCounts(
         _ original: RiveBindingConfiguration<TestValueProperties>,
-        _ repeated: RiveBindingConfiguration<TestValueProperties>,
+        _ repeated: RiveBindingConfiguration<TestValueProperties>
+    ) {
+        let originalCount: Int = original.plan.bindings.count
+        let repeatedCount: Int = repeated.plan.bindings.count
+        #expect(originalCount == 1)
+        #expect(repeatedCount == 1)
+    }
+
+    private func expectLatestBindingPlan(
         _ independent: RiveBindingConfiguration<TestValueProperties>,
         _ final: RiveBindingConfiguration<TestValueProperties>
     ) {
-        #expect(original.plan.bindings.count == 1)
-        #expect(repeated.plan.bindings.count == 1)
-        #expect(final.plan.bindings.map { $0.identity.path } == ["Progress", "Volume"])
-        #expect(independent.plan.mountID() == final.plan.mountID())
+        let paths: [String] = final.plan.bindings.map { $0.identity.path }
+        let independentMountID: RiveAssetMountID = independent.plan.mountID()
+        let finalMountID: RiveAssetMountID = final.plan.mountID()
+        #expect(paths == ["Progress", "Volume"])
+        #expect(independentMountID == finalMountID)
     }
 
     private func expectIndependentBinding(
