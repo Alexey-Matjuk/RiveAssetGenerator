@@ -1,0 +1,95 @@
+name: Warm shared compiler cache
+
+# Main CI already seeds the default branch on trusted main pushes. Release
+# branch pushes seed their own base scope without running all UI checks again.
+# A maintainer can refresh either trusted base after a runner/toolchain update.
+on:
+  push:
+    branches:
+      - 'release/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rive-shared-compiler-cache-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apple_debug:
+    name: 01 Apple · Debug
+    if: github.repository == 'Alexey-Matjuk/TypeRive' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+    uses: ./.github/workflows/native-validation.yml
+    with:
+      host: macos-aarch64
+      runner: xcode-27
+      lane: debug
+      scope: full
+      warm_only: true
+
+  apple_release:
+    name: 02 Apple · Release
+    if: github.repository == 'Alexey-Matjuk/TypeRive' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+    uses: ./.github/workflows/native-validation.yml
+    with:
+      host: macos-aarch64
+      runner: xcode-27
+      lane: release
+      scope: full
+      warm_only: true
+
+  linux_debug:
+    name: 03 Linux · Debug
+    if: github.repository == 'Alexey-Matjuk/TypeRive' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+    uses: ./.github/workflows/native-validation.yml
+    with:
+      host: linux-x86_64
+      runner: ubuntu-24.04
+      lane: debug
+      scope: full
+      warm_only: true
+
+  linux_release:
+    name: 04 Linux · Release
+    if: github.repository == 'Alexey-Matjuk/TypeRive' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+    uses: ./.github/workflows/native-validation.yml
+    with:
+      host: linux-x86_64
+      runner: ubuntu-24.04
+      lane: release
+      scope: full
+      warm_only: true
+
+  report:
+    name: Cache report
+    needs: [apple_debug, apple_release, linux_debug, linux_release]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Report cache outcomes in fixed order
+        env:
+          APPLE_DEBUG_RESULT: ${{ needs.apple_debug.result }}
+          APPLE_DEBUG_CACHE: ${{ needs.apple_debug.outputs.cache_outcome }}
+          APPLE_RELEASE_RESULT: ${{ needs.apple_release.result }}
+          APPLE_RELEASE_CACHE: ${{ needs.apple_release.outputs.cache_outcome }}
+          LINUX_DEBUG_RESULT: ${{ needs.linux_debug.result }}
+          LINUX_DEBUG_CACHE: ${{ needs.linux_debug.outputs.cache_outcome }}
+          LINUX_RELEASE_RESULT: ${{ needs.linux_release.result }}
+          LINUX_RELEASE_CACHE: ${{ needs.linux_release.outputs.cache_outcome }}
+        run: |
+          set -euo pipefail
+          row() {
+            local label="$1" status="$2" cache="$3"
+            case "$status" in success|failure|cancelled|skipped) ;; *) status=unknown ;; esac
+            case "$cache" in restored|save-completed|not-seeded) ;; *) cache=unknown ;; esac
+            printf '| %s | %s | %s |\n' "$label" "$status" "$cache"
+          }
+          {
+            printf '### Shared compiler cache\n\nCache warming is not the required CI gate.\n\n'
+            printf '| Lane | Job | Cache |\n| --- | --- | --- |\n'
+            row 'Apple Debug' "$APPLE_DEBUG_RESULT" "$APPLE_DEBUG_CACHE"
+            row 'Apple Release' "$APPLE_RELEASE_RESULT" "$APPLE_RELEASE_CACHE"
+            row 'Linux Debug' "$LINUX_DEBUG_RESULT" "$LINUX_DEBUG_CACHE"
+            row 'Linux Release' "$LINUX_RELEASE_RESULT" "$LINUX_RELEASE_CACHE"
+          } | tee "$GITHUB_STEP_SUMMARY"

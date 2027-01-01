@@ -15,7 +15,7 @@ jobs:
   build:
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      github.repository == 'Alexey-Matjuk/RiveAssetGenerator' &&
+      github.repository == 'Alexey-Matjuk/TypeRive' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
       github.actor == 'Alexey-Matjuk' && github.triggering_actor == 'Alexey-Matjuk'
     uses: ./.github/workflows/release-artifacts.yml

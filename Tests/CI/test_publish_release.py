@@ -15,7 +15,7 @@ from urllib.parse import unquote
 from unittest.mock import Mock, patch
 from zipfile import ZipFile, ZipInfo
 
-from test_swiftpm_distribution import binary, git, PLUGIN, REPO
+from test_swiftpm_distribution import binary, git, PLUGIN, REPO, LIBRARY_SOURCES
 
 sys.path.insert(0, str(REPO / "tools"))
 import central_bundle as central
@@ -106,7 +106,7 @@ class FakeGitHub:
             return self.assets
         if path == f"/releases/{RELEASE_ID}":
             if method == "PATCH":
-                assert payload == {"draft": False} and len(self.assets) == 8
+                assert payload == {"draft": False} and len(self.assets) == 6
                 assert "tags/" + VERSION not in self.refs and self.refs["tags/source/" + VERSION] == SOURCE
                 self.refs["tags/" + VERSION] = DIST
                 self.release.update(draft=False, immutable=True)
@@ -486,7 +486,8 @@ class CompleteKitTests(unittest.TestCase):
             (runtime / "fixture").write_text("Runtime fixture")
             git(runtime, "add", "."); git(runtime, "commit", "-qm", "Runtime")
             git(repo, "-c", "protocol.file.allow=always", "submodule", "add", str(runtime), "Sources/RiveRuntimeC/Runtime")
-            for rel in (PLUGIN, "LICENSE", "LICENSE.Rive", "LICENSE.StaticSDK", "tools/swiftpm_distribution.py", "tools/central_bundle.py", "tools/verify_release_kit.py"):
+            for rel in (PLUGIN, *LIBRARY_SOURCES, "LICENSE", "LICENSE.Rive", "LICENSE.StaticSDK", "tools/swiftpm_distribution.py", "tools/central_bundle.py", "tools/verify_release_kit.py",
+                        "tools/check_docs.py", "tools/ci_change_scope.py", "README.md", "docs/development.md"):
                 (repo / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(REPO / rel, repo / rel)
             (repo / ".gitignore").write_text("__pycache__/\n")
@@ -510,7 +511,7 @@ class CompleteKitTests(unittest.TestCase):
                 directory = maven / group.replace(".", "/") / artifact / VERSION
                 directory.mkdir(parents=True)
                 stem = directory / f"{artifact}-{VERSION}"
-                stem.with_suffix(stem.suffix + ".pom").write_text(f'''<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>{group}</groupId><artifactId>{artifact}</artifactId><version>{VERSION}</version><packaging>{packaging}</packaging><name>RiveAssetGenerator</name><description>Fixture</description><url>{central.REPO_URL}</url><developers><developer><name>Alexey Matjuk</name></developer></developers><scm><url>{central.REPO_URL}</url><tag>source/{VERSION}</tag><connection>scm:git:url</connection><developerConnection>scm:git:url</developerConnection></scm><licenses><license><name>MIT</name></license></licenses><properties><rive.sourceCommit>{source}</rive.sourceCommit><rive.sourceTree>{record['sourceTree']}</rive.sourceTree></properties>{dependency}</project>''')
+                stem.with_suffix(stem.suffix + ".pom").write_text(f'''<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>{group}</groupId><artifactId>{artifact}</artifactId><version>{VERSION}</version><packaging>{packaging}</packaging><name>RiveAssetGenerator</name><description>Fixture</description><url>https://github.com/Alexey-Matjuk/RiveAssetGenerator</url><developers><developer><name>Alexey Matjuk</name></developer></developers><scm><url>https://github.com/Alexey-Matjuk/RiveAssetGenerator</url><tag>source/{VERSION}</tag><connection>scm:git:url</connection><developerConnection>scm:git:url</developerConnection></scm><licenses><license><name>MIT</name></license></licenses><properties><rive.sourceCommit>{source}</rive.sourceCommit><rive.sourceTree>{record['sourceTree']}</rive.sourceTree></properties>{dependency}</project>''')
                 return stem
             plugin = module(central.GROUP, central.PLUGIN, "jar")
             for suffix in (".jar", "-sources.jar", "-javadoc.jar"):
@@ -526,6 +527,8 @@ class CompleteKitTests(unittest.TestCase):
             # Publication workflow can advance main after preparation, without
             # running any historical source or requiring another native build.
             (repo / "publish-workflow.txt").write_text("new trusted publishing workflow")
+            original_readme = (repo / "README.md").read_text()
+            (repo / "README.md").write_text(original_readme.replace("## Quick Start", "## Getting Started"))
             git(repo, "add", "."); git(repo, "commit", "-qm", "Publisher on main")
             archive = root / "kit.zip"
             with ZipFile(archive, "w") as zipped:
@@ -534,7 +537,13 @@ class CompleteKitTests(unittest.TestCase):
                         zipped.write(path, path.relative_to(kit).as_posix())
             args = ("--kit", archive, "--outer-sha256", hashlib.sha256(archive.read_bytes()).hexdigest(),
                     "--checkout", repo, "--source", source, "--version", VERSION)
-            self.assertIn("8 release assets, 7 thin package files, 10 Maven artifacts", run("verify_release_kit.py", *args).stdout)
+            self.assertIn(f"6 release assets, {7 + len(LIBRARY_SOURCES)} thin package files, 9 Maven artifacts", run("verify_release_kit.py", *args).stdout)
+            library = kit / "package" / LIBRARY_SOURCES[0]
+            original_library = library.read_bytes()
+            library.write_bytes(original_library + b"\n// tampered source")
+            self.assertIn("App library source mismatch", run("verify_release_kit.py", "--kit", kit, "--checkout", repo,
+                          "--source", source, "--version", VERSION, success=False).stderr)
+            library.write_bytes(original_library)
             (kit / "package/Package.swift").write_text("tampered manifest")
             self.assertIn("manifest differs", run("verify_release_kit.py", "--kit", kit, "--checkout", repo,
                           "--source", source, "--version", VERSION, success=False).stderr)
@@ -547,3 +556,4 @@ class CompleteKitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

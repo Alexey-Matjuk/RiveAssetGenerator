@@ -24,22 +24,101 @@ APK resource packaging (Android SDK 36 required).
 
 ## CI
 
-The [CI workflow](../.github/workflows/native-metadata.yml) selects its
-validation scope automatically on pull requests and pushes to `main`.
-The [change classifier](../tools/ci_change_scope.py) reads the Git diff using
+The [CI workflow](../.github/workflows/native-metadata.yml) selects the
+validation scope of ordinary pull requests automatically. The
+[change classifier](../tools/ci_change_scope.py) reads the Git diff using
 the trusted base commit's classifier; missing or ambiguous history defaults
-to full validation.
+to both platforms. A pull request from `release/*` into `main` always runs
+both platforms, even for documentation-only changes. A push to `main`
+runs full standard validation unless the exact release merge has verified
+already-passing CI.
 
-| Mode | When | Native hosts |
+| Mode | When | Native hosts / app checks |
 | --- | --- | --- |
-| Fast | Only README/docs Markdown or allowlisted publication workflows, signing/publishing scripts and their offline tests | None |
-| Standard | Generator, Swift/Kotlin, dependencies, build recipes, CI rules, unknown paths or mixed changes | macOS arm64, Linux x86_64 |
-| Full | Manual CI or release artifact preparation | macOS arm64, macOS x86_64, Linux x86_64 |
+| Fast | Only root README, example READMEs, docs Markdown, or allowlisted publication workflows, signing/publishing scripts and their offline tests | None |
+| Apple | Only Apple runtime, iOS example/tests and Apple-only smoke tests | macOS arm64; native tests, Apple integration and iOS UI |
+| Android | Only Kotlin libraries, Gradle plugin, Android example/tests and Android-only smoke tests | Linux x86_64; native host tests, Kotlin/Android integration and Android UI |
+| Standard (both) | Common generator, metadata/native runtime, SwiftPM Core/plugin, shared dependencies/fixtures, CI rules, unknown paths, or mixed platform changes | macOS arm64 and Linux x86_64; both platform suites |
+| Release PR | `release/*` → `main`, regardless of changes | macOS arm64 and Linux x86_64; both platform suites |
+| Main push | No matching proof of passing release CI | macOS arm64 and Linux x86_64; both platform suites |
+| Verified release merge | Main push with the exact fully validated release tree and base | None; required CI reports the previous complete run |
+| Full | Manual CI | macOS arm64 and Linux x86_64; both platform suites plus source-backed SwiftPM consumers |
 
-Every CI run checks documentation links, Python tests and the classifier.
-Fast validation also checks diff whitespace. The final required `CI` job
-verifies that all selected checks succeeded. Release builds always use
-reviewed source and do not reuse compiler caches.
+The classifier routes only explicitly platform-owned paths, never individual
+tests. Shared files include the Swift CLI, C++ runtime, Package.swift, the
+SwiftPM metadata-only product/plugin (also used on Linux), and the generated
+fixture script used by both Apple and Android smoke tests. A change of file
+type/mode, symlink, malformed diff, unknown path, or release administration
+mixed with platform code requires Standard validation. Docs alongside
+platform code do not broaden the selected platform. Both old and new sides
+of a rename are classified.
+
+Every non-reused CI run checks tracked relative Markdown links (not external
+links), Python tests for the CI/release tools, and the classifier. Fast also
+checks diff whitespace. The tests execute the actual workflow scope shell and
+gate using temporary Git histories for Fast, Apple, Android, shared, release
+and manual changes.
+
+Each selected host runs two independent validation jobs in parallel, using the
+same [reusable native workflow](../.github/workflows/native-validation.yml).
+The debug lane builds and tests the generator, verifies SwiftPM consumers and,
+on macOS, runs Apple SDK integration and iOS UI tests from the locally built
+test bundle. The release lane independently builds and exercises the release
+host executable, then runs its Kotlin/Gradle consumer checks (including Android
+packaging and UI on Linux). No binary, simulator state or local Maven repository
+is shared between the runners. Within each lane, dependent steps run in order
+and consume the artifacts built there. Only full/manual validation runs the
+macOS Gradle consumer; Apple-only validation still checks the release executable.
+
+The final required `CI` job waits for all four named results. It validates the
+exact selected host plan and requires every selected debug/release job to pass
+and every unselected job to be explicitly skipped. Cancellation, failure,
+incomplete results and unexpected skips never pass. The only reuse exception
+is a verified release merge to `main`: the gate requires all four jobs to be
+explicitly skipped in the new run and links to the earlier fully passing run. The final Markdown table
+and log lines always list these four lanes in the same order (Apple debug,
+Apple release, Linux debug, Linux release), regardless of which job finished
+first; each lane's stage report also follows a fixed order. The platform jobs
+have independent log streams; GitHub may display live jobs as they finish.
+
+Each selected runner writes a concise GitHub Actions Job Summary identifying
+the platform, lane and failed stage, distinguishing verified toolchain transfer
+interruptions from validation stages and unclassified causes. A recovered
+Swift transfer retry is a warning, not a failed test converted to success.
+If the runner can finish its reporting step, UI failures include instructions
+for finding the seven-day diagnostic artifact and the precise job log.
+For a runner that disappears before reporting, the final gate still reports
+incomplete/cancelled validation and links to the run. No raw step output or
+credentials are copied into the summary. Android consumer builds include
+Gradle stack traces in the job log for underlying packaging and compiler errors.
+
+The successful full standard release PR gate records a small immutable
+Actions artifact containing the actual tested merge tree, base and head
+commits, PR and run/attempt identity. On a push to `main`,
+[release CI proof verification](../tools/ci_release_proof.py) checks the
+merged same-repository release PR, the exact CI workflow, its completed
+successful run and all six successful jobs, the artifact digest and its
+contents. The recorded base must equal the pre-push main commit, and the
+recorded Git tree must equal the pushed tree (including workflow files,
+submodule references and modes). Merge and squash commits may have different
+commit SHAs without changing their trees. Missing, expired, invalid or
+unavailable evidence, a newer base, or any differing tree results in full
+standard CI, not a skipped or failed verification gate. Manual CI always
+runs fully and never uses this proof. Real release publication is not used
+to test the routing: disposable local Git repositories and mocked GitHub
+responses cover both the reuse and full-fallback paths.
+
+Release artifact preparation remains an independent comprehensive two-host
+build and consumer/package validation, with no classifier or compiler cache.
+Publish only after the release PR's complete CI and either verified reuse or
+full standard CI on the merged main commit. Full manual CI remains available
+when additional source-backed SwiftPM validation is needed.
+
+The pinned Swift toolchain setup validates the exact requested version.
+A verified transient Swift download failure can retry setup once; the
+pinned setup action checksum and Linux signing-key validation still apply.
+This infrastructure retry does not repeat compilation or tests, and never
+accepts checksum/signature mismatches or other non-transfer errors.
 
 CI uses the native SwiftPM backend for cached compilation (the default backend
 does not honor the compiler wrapper), but tests consumer resources with the
@@ -59,23 +138,122 @@ source; a cached build failure retries once without caching. Each cache is
 limited to 1 GiB (with a 1.5 GiB save guard). CI logs object hits, misses and
 elapsed build time.
 
-Successful trusted main pushes can save to the default-branch cache. Owner
-PRs from this repository can save in their isolated PR merge ref for a
-repeat-run benchmark, without writing a main cache. Fork and manual
-validation restore only. No Swift build directory, credentials or public
-release artifacts are cached.
+[GitHub's cache access rules](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)
+allow the default-branch cache to be restored by all branches and PRs with
+the same compatible key; PRs can also restore their target base branch's cache.
+GitHub deliberately isolates caches created by a PR to that PR's merge ref.
+Successful trusted main pushes that execute native validation save to the
+shared default-branch cache. A verified release merge does not launch extra
+native runners solely to seed caches; the existing manual warmer can seed
+the default branch if its compiler cache is cold.
+The [cache warming workflow](../.github/workflows/warm-compiler-cache.yml)
+also seeds trusted `release/*` base branches on push, so PRs against a
+release branch can share its cache without re-running the full UI suite
+after every merge. A maintainer can run it manually on main or a release
+base when needed. It checks the exact cache key and skips redundant native
+compilation only on a verified restore hit (or if the optional cache probe
+cannot support warming). A miss builds/tests the debug generator or builds
+and exercises the release executable before saving. The cache report
+distinguishes restored, save-completed and not-seeded; it is not a CI gate.
+Normal CI always builds/tests even on a cache hit.
 
-### Smoke tests
+The Linux key uses a stable distro/machine/libc ABI identity rather than
+the hosted VM's kernel release (which differs across cloud providers even for
+the same image). It still includes the exact runner image and toolchain,
+SDK checksum, configuration, manifest/runtime gitlink, and compilation
+recipe. ccache also checks compiler contents and individual compilation
+inputs. macOS retains its exact platform and Xcode/SDK identity.
+The v2 key is intentionally new, so its first cache fill is cold.
+Each lane logs its fingerprint and actual hits/misses. No cross-host or
+cross-configuration restore keys are used.
 
-Each smoke test creates a disposable consumer with synthetic .riv fixtures.
+Owner PRs from this repository can save in their isolated PR merge ref for a
+repeat-run benchmark, without writing a shared base cache. Forks and ordinary
+manual validation restore only. Only push/manual events on main or a
+release base can run the cache-only mode; it never checks out PR code from
+a privileged base-ref event. No Swift build directory, credentials or public
+release artifacts are cached. Cache warming's four lane outcomes are reported
+in the same fixed order as CI.
 
-| Test | Verifies |
-| --- | --- |
-| [SwiftPM resources](../Tests/Smoke/swiftpm-resources.sh) | Declared resources, generated source and incremental builds; CI uses the freshly built executable, manual validation also tests the source dependency |
-| [SwiftPM binary](../Tests/Smoke/swiftpm-binary.sh) | A consuming app compiles and runs against the staged or released binary plugin |
-| [Gradle JVM](../gradle-plugin/smoke/run.sh) | Maven plugin resolution, generated Kotlin API, configuration cache and resource changes |
-| [Gradle KMP](../gradle-plugin/smoke/kmp.sh) | Shared resource discovery and compiled multiplatform catalog |
-| [Android](../gradle-plugin/smoke/android.sh) | Native raw/asset ownership, Compose compilation and APK packaging (no device rendering) |
+### Test matrix
+
+Consumer smoke tests use disposable consumers and synthetic .riv fixtures.
+Example UI tests exercise the real authored Rive samples. The two supported
+generator hosts are macOS arm64 (Apple Silicon) and Linux x86_64 (Intel/AMD).
+Hosted CI treats project-owned Swift compiler warnings as errors for debug and
+release builds, generated consumers, plugin compilation and positive Apple SDK
+compile checks. Function-body and expression type-check diagnostics use 150 ms
+for production and example code, and 300 ms for unit, integration and UI test
+targets. All project-owned Swift compiler warnings remain errors in both cases.
+A frontend timing failure is not retried
+through the optional object-cache fallback. The current Apple dependency is a pinned
+binary XCFramework. C/C++ and Gradle warnings retain their existing behavior.
+The resource smoke proves its intentional unhandled-file diagnostics in a
+separate build before excluding only those files in the disposable strict
+fixture. Intentionally failing compiler checks retain their original diagnostics.
+The policy is CI-only and is not part of the published SwiftPM manifest or
+normal consumer builds.
+
+| Test group | macOS arm64 | Linux x86_64 | Verifies |
+| --- | :---: | :---: | --- |
+| CI tools and documentation | — | ✓ (non-reused runs) | Python tests for scope, gate, cache, toolchain setup, release packaging and publication; tracked relative Markdown links |
+| Generator unit tests | ✓ | ✓ | Swift Testing: metadata reader, typed source emitters, CLI |
+| [SwiftPM resources](../Tests/Smoke/swiftpm-resources.sh) | ✓ | ✓ | Swift Testing checks metadata and resource ownership in a real generated consumer; incremental plugin builds use the freshly built executable; manual CI also tests source-backed SwiftPM |
+| Release-mode generator | ✓ | ✓ | Build and run the CLI and validate host architecture, size and dynamic dependencies (static Linux binary) |
+| [Apple bindings](../Tests/Smoke/apple-bindings.sh) | ✓ | — | 13 Swift Testing cases for binding channels, native Trigger and isolated resources; positive/negative compiler checks against the pinned SDK |
+| [Apple target compilation](../Tests/Smoke/apple-platforms.sh) | ✓ | — | iOS, macOS, tvOS, visionOS and Mac Catalyst API availability at their deployment floors; device and simulator SDK slices where applicable |
+| [iOS example](../Tests/Smoke/ios-example.sh) | ✓ | — | Build the example/test bundle, then require four Swift Testing UI cases covering SwiftUI Binding, Observation, UIKit and layout |
+| Kotlin and Gradle unit tests | — | ✓ | Kotlin Core, Android Runtime and Gradle plugin tests; plugin validation |
+| [Gradle macOS host](../gradle-plugin/smoke/run.sh) | ✓ (full/manual) | — | Resolve the local Maven plugin marker and exact staged ARM release CLI archive, generate and compile/run a portable Kotlin/JVM consumer without Android SDK |
+| [Gradle JVM](../gradle-plugin/smoke/run.sh) and [KMP](../gradle-plugin/smoke/kmp.sh) | — | ✓ | Local Maven plugin resolution, Kotlin generation, resource discovery, compilation and configuration-cache reuse |
+| [Android Compose](../gradle-plugin/smoke/android.sh) | — | ✓ | Raw/asset ownership, typed API compilation, binding checks and APK packaging |
+| Android example package | — | ✓ | Build the debug APK and verify the exact Rive sample bytes and notice |
+| [Android example UI](../gradle-plugin/smoke/android-ui.sh) | — | ✓ | Three real instrumentation cases: initial/two-way binding and independent playback, natural sizing and Trigger delivery on a hosted API 36 emulator |
+| [SwiftPM binary](../Tests/Smoke/swiftpm-binary.sh) | Release / local | Release / local | Compile, launch and run a Swift Testing catalog assertion against the staged or published binary plugin |
+
+The Apple SDK compilation checks are not UI executions on each target OS.
+The release artifact workflow additionally stages both host binaries and
+verifies the complete SwiftPM distribution and matching Maven package inventory.
+
+The hosted Apple validation uses the ARM-only `xcode-27` image and selects
+Xcode 27.3 explicitly for Swift Testing UI support, independently of the
+application/library deployment floors. The iOS example builds for testing
+once, then selects an ordinary iPhone on standard iOS 27.3 (or standard 27.2
+when 27.3 is unavailable), waits for boot readiness and runs all four UI cases
+without rebuilding. CI verifies that automatic system screen capture is off
+and each case’s explicit PNG attachments are retained on failure. The result
+bundle is checked for the exact named passing cases; missing/failed/skipped tests
+(including a missing Metal device) do not count as a pass. Failed result bundles
+and their explicit diagnostic attachments are retained for seven days. The independent
+layout probe does not require Metal and checks both SwiftUI geometry and
+UIKit intrinsic size.
+
+Compiler-positive and compiler-negative probes invoke real builds and
+typechecks from the shell: valid API usage must typecheck, while invalid usage
+(e.g. a wrong SwiftUI Binding or Observation model value type, or a property
+key owned by another asset) must produce a nonzero compiler exit and the
+expected diagnostic. Code that
+must not compile cannot be a runtime Swift Testing case. The cache capability
+probe likewise runs a standalone
+C++/Swift executable twice (including the static Linux SDK) and verifies
+real cache misses/hits; it is not a unit test.
+The Android UI check discovers the hosted runner's SDK tools (even if they
+are not on PATH), provisions missing official tools and an API 36 image, and
+verifies KVM before expensive release-mode native compilation on the Android
+lane. It later boots a disposable
+API 36 x86_64 AOSP emulator on that same runner using Google's supported
+[`swangle` graphics mode](https://developer.android.com/studio/run/emulator-acceleration)
+(SwiftShader with ANGLE), installs the example and its instrumentation test APK,
+and retains per-test screenshots, sampled pixel diagnostics and logs for seven
+days. Before instrumentation, it requires stable launcher window focus and may
+recover only a verified launcher3 ANR once on the disposable emulator; unresolved
+readiness or any failing test still fails CI. The AOSP image omits unused Google
+Play services and passed all three unchanged tests in a same-APK comparison at
+the same API and viewport.
+This graphics mode was selected by actual hosted rendering comparisons; direct and
+deprecated indirect SwiftShader both produced blank Rive scenes in the stock
+SDK and generated adapter on the tested runner. Neither UI suite requires a
+personal Mac or phone; emulator/simulator results are not physical-device claims.
 
 ## Release
 
@@ -101,14 +279,14 @@ active. The repository owner runs these workflows on protected `main`:
 | Check Maven Signing Key | None (weekly or manual) | Open a reminder issue before the signing key expires |
 
 Use **Build and Publish Release** for new versions after configuring Maven
-credentials below. All three host builds must pass before publication.
+credentials below. Both host builds must pass before publication.
 Ordinary CI never publishes releases or uses the publishing credentials.
-The hosted workflows do not require a local Mac.
+The hosted workflows do not require a local Mac. Android SDK 36 is required for the compiled Kotlin runtime AAR release staging (provided by hosted Linux Actions).
 
 For separate GitHub publication, use the successful build's run ID and exact
 reviewed source SHA, not the current main SHA. Both GitHub publication paths
 verify the same kit, create or verify the exact protected source tag first,
-upload all eight assets to a draft at the exact thin commit, publish once,
+upload all verified assets to a draft at the exact thin commit, publish once,
 verify the immutable release and signed attestations, then remove the
 temporary release branch only after confirming the stable tag.
 
@@ -123,7 +301,7 @@ existing refs or releases and accepts a source tag only at the exact source.
 For Maven-only recovery, use the original successful build run ID, version and
 source SHA with **Publish Maven Central** while the release kit is available.
 It validates the immutable GitHub release, signs the exact verified kit,
-publishes the plugin marker and host ZIPs together, and verifies the public
+publishes the plugin marker, implementation, host ZIPs, matching Kotlin core/JVM modules and Android runtime AAR together (0.2+), and verifies the public
 artifacts. Already published matching artifacts are verified and skipped; a
 different or incomplete publication stops the workflow. If upload or
 validation fails, inspect the [Central Portal deployments](https://central.sonatype.com/publishing/deployments)

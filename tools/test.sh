@@ -14,6 +14,6 @@ if [[ "$#" -gt 1 ]]; then echo "Usage: $0 [--offline]" >&2; exit 2; fi
 
 cd "$(dirname "$0")/.."
 python3 tools/check_rive_runtime.py
-swift test
+swift test --disable-xctest
 ./Tests/Smoke/swiftpm-resources.sh
 "${GRADLE:-gradle}" -p gradle-plugin "$@" test validatePlugins

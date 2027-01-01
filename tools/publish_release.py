@@ -19,7 +19,7 @@ from swiftpm_distribution import HOSTS
 from verify_release_kit import MAX_KIT, GIT_SHA, SHA, expect, file_digest, materialize, tree, verify
 
 REPO = Path(__file__).resolve().parents[1]
-REPOSITORY = "Alexey-Matjuk/RiveAssetGenerator"
+REPOSITORY = "Alexey-Matjuk/TypeRive"
 OWNER = REPOSITORY.split("/", 1)[0]
 SOURCE_WORKFLOW = ".github/workflows/release-artifacts.yml"
 PUBLISH_WORKFLOW = ".github/workflows/publish-release.yml"
@@ -43,7 +43,7 @@ class GitHub:
         self.opener = build_opener(NoRedirect())
 
     def request(self, url, method="GET", data=None, content_type="application/json", authenticated=True):
-        headers = {"Accept": "application/vnd.github+json", "User-Agent": "RiveAssetGenerator-release"}
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "TypeRive-release"}
         if authenticated:
             expect(urlsplit(url).scheme == "https" and urlsplit(url).netloc in ("api.github.com", "uploads.github.com"), "Invalid API host")
             headers.update({"Authorization": "Bearer " + self.token, "X-GitHub-Api-Version": "2022-11-28"})
@@ -197,9 +197,10 @@ def validate_artifact(artifact, repo, run_id, source, version):
            origin["head_sha"] == source, "Artifact does not belong to the approved run")
 
 
-def validate_run(api, run_id, source, version):
-    # Standalone recovery keeps requiring a completed, successful Build run.
-    repo = validate_run_identity(api, run_id, source, SOURCE_WORKFLOW, "completed", "success")
+def validate_run(api, run_id, source, version, *, workflow_path=SOURCE_WORKFLOW):
+    # GitHub recovery defaults to Build only; Maven also accepts a completed combined run.
+    expect(workflow_path in (SOURCE_WORKFLOW, COMBINED_WORKFLOW), "Not a release build run")
+    repo = validate_run_identity(api, run_id, source, workflow_path, "completed", "success")
     artifacts = api.json(f"/actions/runs/{run_id}/artifacts?per_page=100")
     expect(artifacts["total_count"] == len(artifacts["artifacts"]), "Unexpected paginated release artifacts")
     matches = [a for a in artifacts["artifacts"] if a["name"] == f"release-kit-{version}"]
@@ -369,7 +370,7 @@ def publish(api, root, version, source, run_id):
     expect(type(release_id) is int and release_id > 0, "Invalid draft release identifier")
     verify_release(api, release_id, version, distribution, draft=True)
     require_absent(api, stable_tag)
-    print(f"Draft release {release_id}; uploading all eight verified assets", flush=True)
+    print(f"Draft release {release_id}; uploading {len(expected)} verified assets", flush=True)
     for name, (digest, size) in expected.items():
         uploaded = api.json(f"/releases/{release_id}/assets?name={quote(name, safe='')}", "POST", upload=root / "assets" / name)
         expect(uploaded["name"] == name and uploaded["state"] == "uploaded" and
@@ -418,7 +419,7 @@ def verify_attestation(api, version, source, distribution, release_id):
             time.sleep(10)
         for name in sorted(asset_names(version)):
             gh("verify-asset", version, str(directory / name), check=True)
-    print("Signed release and all eight asset attestations verified")
+    print("Signed release and all asset attestations verified")
 
 
 def main():

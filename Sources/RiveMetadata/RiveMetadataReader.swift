@@ -40,7 +40,7 @@ struct NativeMetadata: Decodable {
 
 struct MetadataRow: Decodable {
     enum Kind: String, Decodable {
-        case artboard, timeline, machine, viewModel, viewModelProperty
+        case artboard, timeline, machine, viewModel, viewModelProperty, viewModelInstance, dataEnum, dataEnumCase
     }
 
     let kind: Kind
@@ -55,4 +55,7 @@ struct MetadataRow: Decodable {
     let workStart: Int?
     let workEnd: Int?
     let propertyType: String?
+    let enumIndex: Int?
+    let isGlobal: Bool?
+    let enumIsCustom: Bool?
 }

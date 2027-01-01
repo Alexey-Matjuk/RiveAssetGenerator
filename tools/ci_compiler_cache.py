@@ -16,14 +16,15 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 
 CAP = 1536 * 1024 * 1024
 MAX_SIZE = "1G"
-SCHEMA = "rive-cxx-objects-v1"
+SCHEMA = "rive-cxx-objects-v2"
 REPO = Path(__file__).resolve().parents[1]
-HOSTS = ("macos-aarch64", "macos-x86_64", "linux-x86_64")
+HOSTS = ("macos-aarch64", "linux-x86_64")
 # Index output is not a compilation product needed by CI; disabling it makes
 # compiler caching safe. Keep debug information, with a canonical debug cwd.
 # SwiftBuild does not send Clang compilations through CC in the hosted
@@ -45,6 +46,21 @@ def toolchain_clang():
     return clang
 
 
+def platform_identity():
+    # Hosted Linux runners can use different cloud VMs and kernel builds
+    # for the *same* runner image. The kernel release is not a C/C++ compile
+    # input for our user-space runtime. Keep OS ABI, distribution, machine,
+    # exact image, compiler, SDK, build recipe and ccache's content checks.
+    if platform.system() != "Linux":
+        return platform.platform()
+    distro = platform.freedesktop_os_release()
+    libc, version = platform.libc_ver()
+    values = ("Linux", platform.machine(), distro.get("ID"), distro.get("VERSION_ID"), libc, version)
+    if not all(values):
+        raise ValueError("Missing Linux distribution or libc ABI identity")
+    return json.dumps(values, separators=(",", ":"))
+
+
 def cache_key(host, config, sdk, sdk_checksum, clang, repo=REPO):
     # The Runtime commit and the compilation recipe are stable across unrelated
     # generator changes. ccache itself hashes individual compiler inputs.
@@ -63,7 +79,7 @@ def cache_key(host, config, sdk, sdk_checksum, clang, repo=REPO):
             raise ValueError("Static SDK requires its exact archive checksum")
         toolchain.append(capture("swift", "sdk", "list"))
     fingerprint = hashlib.sha256()
-    for part in [SCHEMA.encode(), host.encode(), config.encode(), platform.platform().encode(),
+    for part in [SCHEMA.encode(), host.encode(), config.encode(), platform_identity().encode(),
                  os.environ.get("ImageOS", "").encode(), os.environ.get("ImageVersion", "").encode(),
                  sdk.encode(), sdk_checksum.encode(), json.dumps(BUILD_FLAGS).encode(),
                  Path(__file__).read_bytes(), source, *toolchain]:
@@ -118,7 +134,7 @@ def probe(config, sdk, clang):
         (package / "Sources/Probe").mkdir()
         (source / "include/CProbe.h").write_text("#ifdef __cplusplus\nextern \"C\" {\n#endif\nint probe(void);\n#ifdef __cplusplus\n}\n#endif\n")
         (source / "probe.cpp").write_text('#include <array>\n#include <numeric>\nextern "C" int probe() { std::array<int,3> v{10,20,12}; return std::accumulate(v.begin(),v.end(),0); }\n')
-        (package / "Sources/Probe/main.swift").write_text('import CProbe\nprecondition(probe() == 42)\nprint("Object cache probe PASS")\n')
+        (package / "Sources/Probe/main.swift").write_text('import CProbe\nguard probe() == 42 else { fatalError("Object cache probe produced the wrong value") }\nprint("Object cache probe PASS")\n')
         (package / "Package.swift").write_text('''// swift-tools-version: 6.2
 import PackageDescription
 let package = Package(name: "CacheProbe", targets: [.target(name: "CProbe", publicHeadersPath: "include"), .executableTarget(name: "Probe", dependencies: ["CProbe"])], cxxLanguageStandard: .cxx17)
@@ -159,6 +175,9 @@ def prepare(args):
     try:
         clang = toolchain_clang()
         key = cache_key(args.host, args.config, args.sdk, args.sdk_checksum, clang)
+        print(f"Compiler cache identity: host={args.host}; config={args.config}; "
+              f"platform={platform_identity()}; image={os.environ.get('ImageOS', '')}/"
+              f"{os.environ.get('ImageVersion', '')}; key={key}")
         if not probe(args.config, args.sdk, clang):
             raise ValueError("Compiler object-cache probe did not demonstrate a warm hit")
         args.cache.mkdir(parents=True, exist_ok=True)
@@ -168,6 +187,43 @@ def prepare(args):
         output(enabled="false", key="")
 
 
+# Match the Swift frontend's source-located timing diagnostics, not arbitrary
+# compiler/tool failures. See debug_long_function_body, debug_long_closure_body
+# and debug_long_expression in Swift's DiagnosticsSema.def.
+SWIFT_SOURCE_LOCATION = rb"(?:/|(?:Sources|Tests|Plugins)/)[^\r\n]+\.swift:\d+:\d+"
+SWIFT_TIMING_ERROR = re.compile(
+    rb"^\s*(?:" + SWIFT_SOURCE_LOCATION + rb": error: |error: " + SWIFT_SOURCE_LOCATION + rb" )"
+    rb"[^\r\n]+ took \d+ms to type-check \(limit: 150ms\)\s*$"
+)
+ANSI_ESCAPE = re.compile(rb"\x1b\[[0-9;]*m")
+
+
+class SwiftTimingFailure(Exception):
+    def __init__(self, returncode):
+        self.returncode = returncode
+
+
+def call_cached_build(command, env):
+    if env.get("RIVE_CI_SWIFT_WARNINGS_AS_ERRORS") != "1":
+        return subprocess.call(command, env=env)
+
+    # Tee the original bytes immediately to the CI log. Do not buffer the whole
+    # build, hide diagnostics, or replace the actual compiler's exit status.
+    timing_error = False
+    sys.stdout.flush()
+    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT) as process:
+        for line in process.stdout:
+            sys.stdout.buffer.write(line)
+            sys.stdout.buffer.flush()
+            if SWIFT_TIMING_ERROR.search(ANSI_ESCAPE.sub(b"", line)):
+                timing_error = True
+        result = process.wait()
+    if result and timing_error:
+        raise SwiftTimingFailure(result)
+    return result
+
+
 def execute(command, cache=None):
     started = time.monotonic()
     hits = misses = 0
@@ -175,7 +231,7 @@ def execute(command, cache=None):
         with tempfile.TemporaryDirectory(prefix="rive-cc-wrapper-") as tmp:
             env = env_for_cache(cache, wrapper_for(toolchain_clang(), Path(tmp)))
             capture("ccache", "--zero-stats", env=env)
-            result = subprocess.call(command + BUILD_FLAGS, env=env)
+            result = call_cached_build(command + BUILD_FLAGS, env)
             hits, misses = cache_counts(env)
     else:
         result = subprocess.call(command, env=env_for_cache())
@@ -192,6 +248,9 @@ def run(args):
     selected = args.scratch if use_cache else (Path(str(args.scratch) + "-uncached") if args.scratch else None)
     try:
         result = execute(command + (["--scratch-path", str(selected)] if selected else []), args.cache if use_cache else None)
+    except SwiftTimingFailure as error:
+        print("Swift frontend timing limit exceeded; preserving compiler failure without cache fallback.", flush=True)
+        return error.returncode
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         if not use_cache:
             raise

@@ -4,28 +4,36 @@ public struct RiveCatalogEntry: Codable, Equatable, Sendable {
     public let resource: String
     public let identifier: String
     public let metadata: RiveFileMetadata
-    public let includesMetadata: Bool
 
-    public init(resource: String, identifier: String, metadata: RiveFileMetadata, includesMetadata: Bool) {
+    public init(resource: String, identifier: String, metadata: RiveFileMetadata) {
         self.resource = resource; self.identifier = identifier; self.metadata = metadata
-        self.includesMetadata = includesMetadata
     }
 }
 
 public struct RiveCatalogConfiguration: Codable, Equatable, Sendable {
     public var aliases: [String: String]
-    public var includeMetadata: Bool
+    public let configurationWarningsAsErrors: Bool
+    private var unknownKeys: [String] = []
 
-    public init(aliases: [String: String] = [:], includeMetadata: Bool = false) {
-        self.aliases = aliases; self.includeMetadata = includeMetadata
+    public init(aliases: [String: String] = [:], configurationWarningsAsErrors: Bool = false) {
+        self.aliases = aliases
+        self.configurationWarningsAsErrors = configurationWarningsAsErrors
+    }
+
+    /// Configuration diagnostics are not part of the generated catalog or encoded configuration.
+    public var configurationWarnings: [String] {
+        guard !unknownKeys.isEmpty else { return [] }
+        let names = unknownKeys.map { String(reflecting: $0) }.joined(separator: ", ")
+        return ["Unknown catalog configuration keys: \(names)"]
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case aliases, includeMetadata
+        case aliases
+        case configurationWarningsAsErrors
     }
 
-    // A dynamic key container sees typos and unsupported keys instead of
-    // silently dropping them, as a fixed enum-key decoder would.
+    // A dynamic key container sees typos and unsupported keys independently
+    // of the typed fields. Unknown values are deliberately not interpreted.
     private struct AnyKey: CodingKey {
         let stringValue: String
         var intValue: Int? { nil }
@@ -34,14 +42,17 @@ public struct RiveCatalogConfiguration: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: any Decoder) throws {
-        let keys = try decoder.container(keyedBy: AnyKey.self).allKeys.map(\.stringValue)
-        let unknown = Set(keys).subtracting(CodingKeys.allCases.map(\.rawValue))
-        guard unknown.isEmpty else {
-            throw RiveMetadataError("Unknown catalog configuration keys: \(unknown.sorted().joined(separator: ", "))")
-        }
+        // Validate known fields, including an explicitly present null or
+        // wrong type. Read the severity policy before interpreting unknown keys.
         let values = try decoder.container(keyedBy: CodingKeys.self)
         aliases = values.contains(.aliases) ? try values.decode([String: String].self, forKey: .aliases) : [:]
-        includeMetadata = values.contains(.includeMetadata) ? try values.decode(Bool.self, forKey: .includeMetadata) : false
+        configurationWarningsAsErrors = values.contains(.configurationWarningsAsErrors)
+            ? try values.decode(Bool.self, forKey: .configurationWarningsAsErrors) : false
+        let keys = try decoder.container(keyedBy: AnyKey.self).allKeys.map(\.stringValue)
+        unknownKeys = Set(keys).subtracting(CodingKeys.allCases.map(\.rawValue)).sorted()
+        if configurationWarningsAsErrors, let warning = configurationWarnings.first {
+            throw RiveMetadataError(warning)
+        }
     }
 }
 
@@ -77,16 +88,14 @@ public struct RiveCatalogBuilder: Sendable {
             }
             do {
                 let metadata = try reader.read(Data(contentsOf: file))
-                let include = configuration.includeMetadata
-                entries.append(.init(resource: resource, identifier: identifier,
-                    metadata: include ? metadata : metadata.coreOnly(), includesMetadata: include))
+                entries.append(.init(resource: resource, identifier: identifier, metadata: metadata))
             } catch {
                 throw RiveMetadataError("\(file.lastPathComponent): \(error.localizedDescription)")
             }
         }
         let missing = Set(aliases.keys).subtracting(resources)
         guard missing.isEmpty else { throw RiveMetadataError("Configured resources missing: \(missing.sorted().joined(separator: ", "))") }
-        return entries.sorted { $0.resource < $1.resource }
+        return entries
     }
 
     /// ASCII Swift/Kotlin-safe base; arbitrary Unicode and punctuation remain
@@ -119,7 +128,7 @@ public struct RiveCatalogBuilder: Sendable {
     // are escaped by each language emitter instead of silently changing them.
     private static func reserved(_ value: String) -> Bool {
         ["metadata", "size", "allCases", "rawValue", "hashValue", "hash", "description", "debugDescription",
-         "Timeline", "Artboard", "Metadata", "StateMachine", "ViewModel", "Property", "self", "Self", "super", "Type", "Protocol",
+         "Timeline", "Artboard", "Metadata", "StateMachine", "ViewModel", "Property", "EnumDefinition", "self", "Self", "super", "Type", "Protocol",
          "init", "deinit", "subscript", "Any"].contains(value) || value.hasPrefix("__riveMetadata_")
     }
 }

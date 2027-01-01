@@ -11,8 +11,26 @@ struct RiveCatalogCLI {
         }
     }
 
+    private static func decodeConfiguration(_ url: URL) throws -> RiveCatalogConfiguration {
+        do {
+            return try JSONDecoder().decode(RiveCatalogConfiguration.self, from: Data(contentsOf: url))
+        } catch let error as DecodingError {
+            let context: DecodingError.Context
+            switch error {
+            case .dataCorrupted(let value), .typeMismatch(_, let value),
+                 .valueNotFound(_, let value), .keyNotFound(_, let value):
+                context = value
+            @unknown default:
+                throw error
+            }
+            let path = context.codingPath.map { String(reflecting: $0.stringValue) }.joined(separator: ".")
+            let location = path.isEmpty ? "root" : path
+            throw RiveMetadataError("Invalid catalog configuration \(String(reflecting: url.path)) at \(location): \(context.debugDescription)")
+        }
+    }
+
     private static func run() throws {
-        var args = Array(CommandLine.arguments.dropFirst())
+        var args = CommandLine.arguments.dropFirst()
         var format = "swift", output: String?, config: String?
         var bundleMode = SwiftBundleMode.target
         var resourceRoots: [URL] = []
@@ -41,7 +59,12 @@ struct RiveCatalogCLI {
             throw RiveMetadataError("Usage: rive-catalog --format json|swift --output <file> [--config <json>] [--swift-bundle target|module] [--swift-resource-root <directory>] <.riv files>")
         }
         let configURL = config.map { URL(fileURLWithPath: $0).standardizedFileURL }
-        let configuration = try configURL.map { try JSONDecoder().decode(RiveCatalogConfiguration.self, from: Data(contentsOf: $0)) } ?? .init()
+        let configuration = try configURL.map(decodeConfiguration) ?? .init()
+        if let configURL {
+            for warning in configuration.configurationWarnings {
+                FileHandle.standardError.write(Data("warning: \(warning) (\(String(reflecting: configURL.path)))\n".utf8))
+            }
+        }
         let root = configURL?.deletingLastPathComponent() ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
         let catalog = try RiveCatalogBuilder().build(files: files, configuration: configuration)
         let bytes: Data

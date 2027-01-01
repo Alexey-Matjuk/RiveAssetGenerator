@@ -7,16 +7,9 @@ public struct RiveFileMetadata: Codable, Equatable, Sendable {
     public let artboards: [Artboard]
     public let unknownObjectTypes: [Int]
     public let viewModels: [ViewModel]
+    /// Runtime enum indexes are offsets into this file-level inventory.
+    public var enums: [EnumDefinition] = []
 
-
-    /// Keep the shape and scoped names needed for native loading; omit
-    /// optional inspection details from generated catalogs, not the reader.
-    func coreOnly() -> Self {
-        .init(majorVersion: majorVersion, minorVersion: minorVersion, artboards: artboards.map { board in
-            .init(name: board.name, width: board.width, height: board.height,
-                  stateMachines: board.stateMachines.map { .init(name: $0.name) })
-        }, unknownObjectTypes: unknownObjectTypes, viewModels: [])
-    }
 
     public struct Artboard: Codable, Equatable, Sendable {
         public var name: String
@@ -53,11 +46,29 @@ public struct RiveFileMetadata: Codable, Equatable, Sendable {
     public struct ViewModel: Codable, Equatable, Sendable {
         public let name: String
         public var properties: [Property] = []
+        public var instances: [Instance] = []
+        public var isGlobal: Bool = false
 
         public struct Property: Codable, Equatable, Sendable {
             public let name: String
             public let type: String
+            /// Declared target of a nested ViewModel property, if known.
+            public var viewModelIndex: Int? = nil
+            /// File-level custom enum definition, if known.
+            public var enumIndex: Int? = nil
         }
+
+        public struct Instance: Codable, Equatable, Sendable {
+            public let name: String
+            public let index: Int
+            public let isDefault: Bool
+        }
+    }
+
+    public struct EnumDefinition: Codable, Equatable, Sendable {
+        public let name: String
+        /// Authored keys in runtime order, as used by the SDK.
+        public var cases: [String] = []
     }
 }
 

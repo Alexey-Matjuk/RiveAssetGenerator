@@ -66,6 +66,10 @@ public final class RiveAssetsPlugin implements Plugin<Project> {
             } else {
                 throw new GradleException("Rive catalog requires a supported Kotlin target (JVM, Android, or Multiplatform)");
             }
+            // Generated public model types must be visible to downstream libraries.
+            String api = multiplatform ? "commonMainApi" : project.getConfigurations().findByName("api") != null ? "api" : "implementation";
+            project.getDependencies().add(api, "io.github.alexey-matjuk:rive-asset-core:" + pluginVersion());
+            if (compose) project.getDependencies().add(api, "io.github.alexey-matjuk:rive-asset-runtime:" + pluginVersion());
             generate.configure(task -> task.getAssets().from(resources));
             // A declared directory produced by another task can be empty at
             // configuration time; do not lose its CLI dependency in that case.
@@ -96,9 +100,7 @@ public final class RiveAssetsPlugin implements Plugin<Project> {
         String arch = architecture.toLowerCase(Locale.ROOT);
         boolean arm = arch.equals("aarch64") || arch.equals("arm64");
         boolean x64 = arch.equals("x86_64") || arch.equals("amd64");
-        if ((os.contains("mac") || os.contains("darwin")) && (arm || x64)) {
-            return "macos-" + (arm ? "aarch64" : "x86_64");
-        }
+        if ((os.contains("mac") || os.contains("darwin")) && arm) return "macos-aarch64";
         if (os.contains("linux") && x64) return "linux-x86_64";
         throw new GradleException("No rive-catalog release for " + osName + " / " + architecture +
             ". Provide riveAssets.executable for a compatible host.");

@@ -38,18 +38,7 @@ def checked_artifact(api, env, version, run_id, source, head):
            not env.get("ARTIFACT_ID") and not env.get("ARTIFACT_DIGEST"), "Unexpected Maven workflow caller")
     run = api.json(f"/actions/runs/{run_id}")
     path = run.get("path")
-    expect(path in (github.SOURCE_WORKFLOW, github.COMBINED_WORKFLOW), "Not a release build run")
-    repo = github.validate_run_identity(api, run_id, source, path, "completed", "success")
-    artifacts = api.json(f"/actions/runs/{run_id}/artifacts?per_page=100")
-    expect(artifacts["total_count"] == len(artifacts["artifacts"]), "Unexpected artifact pagination")
-    matches = [a for a in artifacts["artifacts"] if a["name"] == f"release-kit-{version}"]
-    expect(len(matches) == 1, "Expected one release kit")
-    artifact = matches[0]
-    github.validate_artifact(artifact, repo, run_id, source, version)
-    exact = api.json(f"/actions/artifacts/{artifact['id']}")
-    expect(all(exact[k] == artifact[k] for k in ("id", "name", "digest", "size_in_bytes", "expired", "workflow_run")),
-           "Artifact metadata changed")
-    return artifact
+    return github.validate_run(api, run_id, source, version, workflow_path=path)
 
 
 def checked_release(api, root, version, source):
@@ -70,7 +59,7 @@ class Portal:
         self.opener = build_opener(github.NoRedirect())
 
     def request(self, endpoint, params, data=None, content_type=None):
-        headers = {"Authorization": self.authorization, "User-Agent": "RiveAssetGenerator-release"}
+        headers = {"Authorization": self.authorization, "User-Agent": "TypeRive-release"}
         if content_type:
             headers["Content-Type"] = content_type
         request = Request(f"{PORTAL}/{endpoint}?{urlencode(params)}", data=data, headers=headers, method="POST")
@@ -90,7 +79,7 @@ class Portal:
         boundary = uuid4().hex
         data = (f'--{boundary}\r\nContent-Disposition: form-data; name="bundle"; filename="{bundle.name}"\r\n'
                 'Content-Type: application/octet-stream\r\n\r\n').encode() + bundle.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
-        result = self.request("upload", {"name": f"RiveAssetGenerator {version}", "publishingType": "AUTOMATIC"},
+        result = self.request("upload", {"name": f"TypeRive {version}", "publishingType": "AUTOMATIC"},
                               data, "multipart/form-data; boundary=" + boundary)
         return str(UUID(result.decode().strip()))
 
@@ -116,7 +105,7 @@ def public_artifacts(repository, files, *, allow_partial=False):
     opener = build_opener(github.NoRedirect())
     for file in files:
         name = file.relative_to(repository).as_posix()
-        request = Request(MAVEN + quote(name, safe="/"), headers={"User-Agent": "RiveAssetGenerator-release"})
+        request = Request(MAVEN + quote(name, safe="/"), headers={"User-Agent": "TypeRive-release"})
         try:
             with opener.open(request, timeout=90) as response:
                 expected = file.stat().st_size
@@ -201,7 +190,7 @@ def main():
             # Wait for public propagation; never rerun the upload.
             for _ in range(30):
                 if public_artifacts(repository, files, allow_partial=True):
-                    print("All ten Maven artifacts are public and byte-identical to the verified kit.")
+                    print(f"All {len(files)} Maven artifacts are public and byte-identical to the verified kit.")
                     return
                 time.sleep(20)
             raise ValueError("Central published, but artifacts are still propagating; inspect deployment")

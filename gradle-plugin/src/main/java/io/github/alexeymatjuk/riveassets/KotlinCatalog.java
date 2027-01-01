@@ -13,39 +13,6 @@ final class KotlinCatalog {
         "throw", "true", "try", "typealias", "typeof", "val", "var", "when", "while"
     );
 
-    private static final String TYPES = """
-        data class RiveAsset(
-            val resource: String, val identifier: String, val metadata: RiveMetadata,
-            val includesMetadata: Boolean
-        )
-        data class RiveMetadata(
-            val majorVersion: Int, val minorVersion: Int, val artboards: List<RiveArtboard>,
-            val unknownObjectTypes: List<Int>, val viewModels: List<RiveViewModel>
-        )
-        data class RiveSize(val width: Double, val height: Double)
-        data class RiveArtboard(
-            val name: String, val width: Double, val height: Double, val viewModelIndex: Int?,
-            val timelines: List<RiveTimeline>, val stateMachines: List<RiveStateMachine>
-        ) {
-            val size: RiveSize get() = RiveSize(width, height)
-        }
-        data class RiveTimeline(
-            val name: String, val frames: Int, val fps: Int, val speed: Double, val loopMode: Int,
-            val workStart: Int?, val workEnd: Int?, val duration: Double
-        )
-        data class RiveStateMachine(val name: String)
-        data class RiveViewModel(val name: String, val properties: List<RiveProperty>)
-        data class RiveProperty(val name: String, val type: String)
-
-        /** One scoped local selection. Null names let the SDK choose authored defaults. */
-        sealed interface RivePath {
-            val resource: String
-            val artboardName: String?
-            val stateMachineName: String?
-            val size: RiveSize
-        }
-        """;
-
     private final List<String> helpers = new ArrayList<>();
 
     static String render(String packageName, Object json) {
@@ -68,34 +35,26 @@ final class KotlinCatalog {
                 .map(part -> "`" + part + "`").collect(java.util.stream.Collectors.joining("."));
             source.append("import ").append(qualified).append(".R as AndroidResourceIds\n\n");
         }
-        source.append(TYPES).append("\nobject RiveAssets {\n");
+        source.append("import io.github.alexeymatjuk.riveassets.core.*\n");
+        if (androidNamespace != null) source.append("import io.github.alexeymatjuk.riveassets.runtime.*\n");
+        source.append("\nobject RiveAssets {\n");
         Set<String> ids = new HashSet<>();
         List<String> symbols = new ArrayList<>();
         for (Object item : assets) {
             var asset = map(item);
-            if (!asset.keySet().equals(Set.of("resource", "identifier", "metadata", "includesMetadata"))) {
-                throw new GradleException("Invalid CLI JSON: expected resource, identifier, metadata and includesMetadata");
+            if (!asset.keySet().equals(Set.of("resource", "identifier", "metadata"))) {
+                throw new GradleException("Invalid CLI JSON: expected resource, identifier and metadata (use a version-matched rive-catalog)");
             }
             String id = string(asset, "identifier");
             if (!validIdentifier(id) || !ids.add(id)) {
                 throw new GradleException("Invalid or duplicate Rive asset identifier: " + id);
             }
-            // A fixed prefix avoids Kotlin keywords, JVM accessor names and catalog helper collisions.
-            String symbol = "asset_" + id;
-            symbols.add("RiveAssets." + symbol);
-            source.append("    val ").append(symbol).append(": RiveAsset by lazy {\n        ")
-                .append(asset(asset)).append("\n    }\n");
         }
-        source.append(KotlinPaths.render(assets, androidSources));
+        source.append(KotlinPaths.render(assets, androidSources, this::metadata, symbols));
         source.append("    val entries: List<RiveAsset> by lazy { ")
             .append(sequence("RiveAsset", symbols, Object::toString)).append(" }\n}\n");
         helpers.forEach(helper -> source.append("\n").append(helper).append("\n"));
         return source.toString();
-    }
-
-    private String asset(Map<?,?> value) {
-        return call("RiveAsset", quote(string(value,"resource")), quote(string(value,"identifier")),
-            metadata(map(value.get("metadata"))), bool(value.get("includesMetadata")));
     }
 
     private String metadata(Map<?,?> value) {
@@ -104,7 +63,8 @@ final class KotlinCatalog {
         return call("RiveMetadata", integer(value,"majorVersion"), integer(value,"minorVersion"),
             sequence("RiveArtboard", boards, x -> artboard(map(x))),
             integers(value.get("unknownObjectTypes")),
-            sequence("RiveViewModel", list(value.get("viewModels")), x -> viewModel(map(x))));
+            sequence("RiveViewModel", list(value.get("viewModels")), x -> viewModel(map(x))),
+            sequence("RiveEnumDefinition", list(value.get("enums")), x -> enumDefinition(map(x))));
     }
 
     private String artboard(Map<?,?> value) {
@@ -132,7 +92,26 @@ final class KotlinCatalog {
     private String viewModel(Map<?,?> value) {
         return call("RiveViewModel", quote(string(value,"name")),
             sequence("RiveProperty", list(value.get("properties")), x -> {
-                var p = map(x); return call("RiveProperty", quote(string(p,"name")), quote(string(p,"type")));
+                var p = map(x);
+                if (p.get("viewModelIndex") == null && p.get("enumIndex") == null) {
+                    return call("RiveProperty", quote(string(p,"name")), quote(string(p,"type")));
+                }
+                return call("RiveProperty", quote(string(p,"name")), quote(string(p,"type")),
+                    optionalInteger(p,"viewModelIndex"), optionalInteger(p,"enumIndex"));
+            }),
+            sequence("RiveViewModelInstance", list(value.get("instances")), x -> instance(map(x))),
+            bool(value.get("isGlobal")));
+    }
+
+    private String instance(Map<?,?> value) {
+        return call("RiveViewModelInstance", quote(string(value,"name")), integer(value,"index"), bool(value.get("isDefault")));
+    }
+
+    private String enumDefinition(Map<?,?> value) {
+        return call("RiveEnumDefinition", quote(string(value,"name")),
+            sequence("String", list(value.get("cases")), x -> {
+                if (x instanceof String key) return quote(key);
+                throw new GradleException("Invalid CLI JSON: expected enum key string");
             }));
     }
 
@@ -204,5 +183,23 @@ final class KotlinCatalog {
             }
         }
         return out.append('"').toString();
+    }
+
+    static Map<String,List<Map<?,?>>> groupByName(List<?> rows) {
+        var result = new LinkedHashMap<String,List<Map<?,?>>>();
+        for (Object item : rows) {
+            var row = map(item);
+            result.computeIfAbsent(string(row, "name"), ignored -> new ArrayList<>()).add(row);
+        }
+        return result;
+    }
+
+    static String unique(String base, Set<String> names) {
+        String candidate = base;
+        int suffix = 2;
+        // JVM emits nested class files. Protect case-insensitive developer
+        // filesystems as well as Kotlin's case-sensitive symbol namespace.
+        while (!names.add(candidate.toLowerCase(Locale.ROOT))) candidate = base + "_" + suffix++;
+        return candidate;
     }
 }

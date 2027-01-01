@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "io.github.alexey-matjuk"
-version = providers.gradleProperty("releaseVersion").orElse("0.1.0-SNAPSHOT").get()
+version = providers.gradleProperty("releaseVersion").orElse("0.2.0-SNAPSHOT").get()
 
 repositories {
     google()
@@ -33,7 +33,7 @@ gradlePlugin {
         create("riveAssets") {
             id = "io.github.alexey-matjuk.rive-assets"
             implementationClass = "io.github.alexeymatjuk.riveassets.RiveAssetsPlugin"
-            displayName = "Rive asset catalog generator"
+            displayName = "TypeRive"
             description = "Generate typed Kotlin metadata from Rive assets with rive-catalog."
         }
     }
@@ -68,9 +68,9 @@ if (releaseSourceCommit != null) {
 
 publishing.publications.withType<MavenPublication>().configureEach {
     pom {
-        name.set("RiveAssetGenerator")
+        name.set("TypeRive")
         description.set("Build-time typed Rive asset catalog generation.")
-        url.set("https://github.com/Alexey-Matjuk/RiveAssetGenerator")
+        url.set("https://github.com/Alexey-Matjuk/TypeRive")
         developers {
             developer {
                 id.set("Alexey-Matjuk")
@@ -79,9 +79,9 @@ publishing.publications.withType<MavenPublication>().configureEach {
             }
         }
         scm {
-            connection.set("scm:git:https://github.com/Alexey-Matjuk/RiveAssetGenerator.git")
-            developerConnection.set("scm:git:ssh://git@github.com/Alexey-Matjuk/RiveAssetGenerator.git")
-            url.set("https://github.com/Alexey-Matjuk/RiveAssetGenerator")
+            connection.set("scm:git:https://github.com/Alexey-Matjuk/TypeRive.git")
+            developerConnection.set("scm:git:ssh://git@github.com/Alexey-Matjuk/TypeRive.git")
+            url.set("https://github.com/Alexey-Matjuk/TypeRive")
             tag.set("source/${project.version}")
         }
         if (releaseSourceCommit != null) {
@@ -113,7 +113,11 @@ providers.gradleProperty("cliArtifactsDir").orNull?.let { artifactsDir ->
         artifactId = "rive-catalog-cli"
         // This module consists of classified host ZIPs, not a Java library.
         pom { packaging = "pom" }
-        val hosts = providers.gradleProperty("cliHosts").orElse("macos-aarch64,macos-x86_64,linux-x86_64").get().split(",")
+        val supportedHosts = setOf("macos-aarch64", "linux-x86_64")
+        val hosts = providers.gradleProperty("cliHosts").orElse(supportedHosts.joinToString(",")).get().split(",")
+        require(hosts.isNotEmpty() && hosts.toSet().size == hosts.size && hosts.all { it in supportedHosts }) {
+            "Unsupported or duplicate CLI host: ${hosts.joinToString()}"
+        }
         for (host in hosts) {
             artifact(file("$artifactsDir/rive-catalog-$host.zip")) {
                 classifier = host

@@ -1,0 +1,506 @@
+name: Native validation lane
+
+on:
+  workflow_call:
+    inputs:
+      host:
+        required: true
+        type: string
+      runner:
+        required: true
+        type: string
+      lane:
+        required: true
+        type: string
+      scope:
+        required: true
+        type: string
+      warm_only:
+        description: Warm the branch's shared object cache, never satisfy required CI.
+        type: boolean
+        default: false
+    outputs:
+      cache_outcome:
+        description: Observed cache-only outcome; empty in ordinary CI.
+        value: ${{ jobs.validation.outputs.cache_outcome }}
+
+permissions:
+  contents: read
+
+env:
+  SWIFT_VERSION: '6.4.4'
+  STATIC_SDK_CHECKSUM: '3360d7f1266fa76c74dd5ab91faab000486d536b3fcebea7166e36580c398e2c'
+
+jobs:
+  validation:
+    name: Validate
+    runs-on: ${{ inputs.runner }}
+    env:
+      RIVE_CI_SWIFT_WARNINGS_AS_ERRORS: '1'
+    outputs:
+      cache_outcome: ${{ steps.cache-warm-result.outputs.outcome }}
+    steps:
+      - name: Verify validation lane and runner
+        id: lane
+        env:
+          HOST: ${{ inputs.host }}
+          LANE: ${{ inputs.lane }}
+          SCOPE: ${{ inputs.scope }}
+          WARM_ONLY: ${{ inputs.warm_only }}
+          EVENT: ${{ github.event_name }}
+          SOURCE_REF: ${{ github.ref }}
+          REPOSITORY: ${{ github.repository }}
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_OWNER: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          case "$HOST:$(uname -s):$(uname -m):$SCOPE" in
+            macos-aarch64:Darwin:arm64:apple|macos-aarch64:Darwin:arm64:full|linux-x86_64:Linux:x86_64:android|linux-x86_64:Linux:x86_64:full) ;;
+            *) echo "Unexpected validation host or scope" >&2; exit 1 ;;
+          esac
+          case "$LANE" in debug|release) ;; *) echo "Unexpected validation lane" >&2; exit 1 ;; esac
+          # Cache-only invocations must come from a branch in the owner's
+          # repository, never from PR code or pull_request_target.
+          cache_write_allowed=false
+          case "$WARM_ONLY" in
+            false)
+              if [[ "$REPOSITORY" == Alexey-Matjuk/TypeRive ]]; then
+                if [[ "$EVENT" == push && "$SOURCE_REF" == refs/heads/main ]]; then
+                  cache_write_allowed=true
+                elif [[ "$EVENT" == pull_request && "$SOURCE_REF" =~ ^refs/pull/[0-9]+/merge$ &&
+                        "$PR_HEAD_REPOSITORY" == "$REPOSITORY" && "$PR_OWNER" == Alexey-Matjuk ]]; then
+                  cache_write_allowed=true
+                fi
+              fi
+              ;;
+            true)
+              [[ "$REPOSITORY" == Alexey-Matjuk/TypeRive && "$SCOPE" == full ]]
+              case "$EVENT" in push|workflow_dispatch) ;; *) echo "Untrusted cache warming event" >&2; exit 1 ;; esac
+              case "$SOURCE_REF" in refs/heads/main|refs/heads/release/*) ;; *) echo "Untrusted cache warming ref" >&2; exit 1 ;; esac
+              cache_write_allowed=true
+              ;;
+            *) echo "Unexpected validation mode" >&2; exit 1 ;;
+          esac
+          printf 'cache_write_allowed=%s\n' "$cache_write_allowed" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        id: checkout
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Select and verify Xcode for Swift Testing UI validation
+        id: xcode-setup
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          developer="/Applications/Xcode_27.3.app/Contents/Developer"
+          test -d "$developer"
+          version="$(DEVELOPER_DIR="$developer" xcodebuild -version)"
+          printf '%s\n' "$version"
+          grep -Fxq 'Xcode 27.3' <<<"$version"
+          grep -Fxq 'Build version 27C47' <<<"$version"
+          echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$developer" xcrun simctl list runtimes
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        id: java-setup
+        if: ${{ !inputs.warm_only && inputs.lane == 'release' && (runner.os == 'Linux' || (runner.os == 'macOS' && inputs.scope == 'full')) }}
+        with:
+          distribution: temurin
+          java-version: '21'
+      # Detect missing emulator prerequisites before the expensive native build.
+      - name: Prepare hosted Android SDK and emulator
+        id: android-sdk
+        if: ${{ !inputs.warm_only && inputs.lane == 'release' && runner.os == 'Linux' }}
+        timeout-minutes: 15
+        run: ./gradle-plugin/smoke/android-ui.sh "file://$PWD/gradle-plugin/build/test-repository" 0.0.0-pr-local "$RUNNER_TEMP/rive-android-ui" --prepare-only
+      - name: Import pinned Swift signing keys on Linux
+        id: swift-keys
+        if: runner.os == 'Linux'
+        run: ./tools/import_swift_signing_keys.sh
+      # The pinned setup-swift action has no structured retryable error.
+      # Execute its checksum-verified distribution via the narrowly scoped
+      # wrapper, with default GPG verification unchanged.
+      - name: Set up pinned Swift toolchain
+        id: swift-setup
+        timeout-minutes: 8
+        run: python3 tools/ci_swift_setup.py --version "$SWIFT_VERSION" --attempt 1 --action "$RUNNER_TEMP/setup-swift.js"
+      - name: Retry interrupted Swift toolchain download once
+        id: swift-retry
+        if: steps.swift-setup.outputs.retry == 'true'
+        timeout-minutes: 8
+        run: python3 tools/ci_swift_setup.py --version "$SWIFT_VERSION" --attempt 2 --action "$RUNNER_TEMP/setup-swift.js"
+      - name: Verify exact installed Swift version
+        id: swift-verify
+        run: python3 tools/ci_swift_setup.py --version "$SWIFT_VERSION" --verify
+      - name: Verify Swift compiler warning enforcement
+        id: swift-warning-policy
+        run: bash tools/ci_swift_warning_probe.sh
+      - name: Check generated SwiftPM host manifests with the native toolchain
+        id: swiftpm-manifests
+        if: ${{ !inputs.warm_only && inputs.lane == 'debug' }}
+        run: python3 -m unittest discover -s Tests/CI -p 'test_swiftpm_distribution.py'
+      - name: Install ccache for native compiler outputs
+        id: ccache-install
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if ! command -v ccache >/dev/null; then
+            if [[ "$(uname -s)" == Darwin ]]; then
+              HOMEBREW_NO_AUTO_UPDATE=1 brew install ccache
+            else
+              sudo apt-get update -qq
+              sudo apt-get install -y ccache
+            fi
+          fi
+          ccache --version
+      - name: Verify the pinned Rive runtime source snapshot
+        id: source-pin
+        run: python3 tools/check_rive_runtime.py
+      - name: Probe debug compiler cache
+        id: debug-cache
+        if: inputs.lane == 'debug'
+        env:
+          HOST: ${{ inputs.host }}
+        run: |
+          set -euo pipefail
+          swift --version
+          python3 tools/ci_compiler_cache.py prepare --host "$HOST" --config debug --cache "$RUNNER_TEMP/rive-objects-debug"
+      - name: Restore debug compiler cache
+        id: restore-debug
+        if: inputs.lane == 'debug' && steps.debug-cache.outputs.enabled == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/rive-objects-debug
+          key: ${{ steps.debug-cache.outputs.key }}
+      - name: Run deterministic native Swift tests
+        id: native-debug
+        if: inputs.lane == 'debug' && (!inputs.warm_only || (steps.debug-cache.outputs.enabled == 'true' && steps.restore-debug.outputs.cache-hit != 'true'))
+        env:
+          CACHE_ENABLED: ${{ steps.debug-cache.outputs.enabled }}
+        run: |
+          set -euo pipefail
+          args=(--enabled "$CACHE_ENABLED" --cache "$RUNNER_TEMP/rive-objects-debug" --disabled "$RUNNER_TEMP/rive-objects-debug-disabled")
+          python3 tools/ci_compiler_cache.py run "${args[@]}" --scratch "$RUNNER_TEMP/rive-native-debug" \
+            --result "$RUNNER_TEMP/rive-debug-build-root" -- ./tools/ci_swift_test.sh
+          build_root="$(cat "$RUNNER_TEMP/rive-debug-build-root")"
+          if [[ "$build_root" == "$RUNNER_TEMP/rive-native-debug" ]]; then
+            bin_path="$(swift build --build-system native --scratch-path "$build_root" --show-bin-path)"
+          else
+            bin_path="$(swift build --scratch-path "$build_root" --show-bin-path)"
+          fi
+          test -x "$bin_path/rive-catalog"
+          echo "executable=$bin_path/rive-catalog" >> "$GITHUB_OUTPUT"
+      - name: Verify SwiftPM plugin and resource isolation
+        id: swiftpm-resources
+        if: ${{ !inputs.warm_only && inputs.lane == 'debug' }}
+        env:
+          RIVE_CI_SMOKE_EXECUTABLE: ${{ steps.native-debug.outputs.executable }}
+        run: |
+          set -euo pipefail
+          # SwiftBuild compiles .xcassets; the native backend copies raw catalogs.
+          # Test the actual plugin and resource bundle with SwiftBuild using the
+          # executable compiled and tested above, not another Runtime build.
+          RIVE_CI_SMOKE_FIXTURE="$RUNNER_TEMP/rive-resource-smoke" ./Tests/Smoke/swiftpm-resources.sh
+      - name: Verify generated Apple bindings against the pinned SDK
+        id: apple-bindings
+        if: ${{ !inputs.warm_only && inputs.lane == 'debug' && runner.os == 'macOS' }}
+        env:
+          RIVE_CI_SMOKE_EXECUTABLE: ${{ steps.native-debug.outputs.executable }}
+        run: |
+          set -euo pipefail
+          RIVE_APPLE_SDK_DOWNLOAD_DIR="$RUNNER_TEMP/rive-apple-sdk" ./Tests/Smoke/apple-bindings.sh
+      - name: Build the iOS example and UI test bundle
+        id: ios-build
+        if: ${{ !inputs.warm_only && inputs.lane == 'debug' && runner.os == 'macOS' }}
+        timeout-minutes: 10
+        env:
+          RIVE_CI_SMOKE_EXECUTABLE: ${{ steps.native-debug.outputs.executable }}
+          RIVE_APPLE_SDK: ${{ runner.temp }}/rive-apple-sdk/RiveRuntime.xcframework
+          RIVE_IOS_EXAMPLE_FIXTURE: ${{ runner.temp }}/rive-ios-example
+          RIVE_IOS_EXAMPLE_PHASE: build
+        run: ./Tests/Smoke/ios-example.sh
+      - name: Verify source-backed SwiftPM plugin on full manual validation
+        id: source-plugin
+        if: ${{ !inputs.warm_only && inputs.lane == 'debug' && github.event_name == 'workflow_dispatch' }}
+        run: ./Tests/Smoke/swiftpm-resources.sh
+      - name: Test iOS example UI on the preinstalled simulator
+        id: ios-ui
+        if: ${{ !cancelled() && !inputs.warm_only && inputs.lane == 'debug' && runner.os == 'macOS' && steps.ios-build.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          RIVE_CI_SMOKE_EXECUTABLE: ${{ steps.native-debug.outputs.executable }}
+          RIVE_APPLE_SDK: ${{ runner.temp }}/rive-apple-sdk/RiveRuntime.xcframework
+          RIVE_IOS_EXAMPLE_FIXTURE: ${{ runner.temp }}/rive-ios-example
+          RIVE_IOS_EXAMPLE_PHASE: test
+          RIVE_IOS_EXAMPLE_RESULT_BUNDLE: ${{ runner.temp }}/rive-ios-example/BindingExample.xcresult
+        run: ./Tests/Smoke/ios-example.sh
+      - name: Preserve iOS UI result bundle on failure
+        id: ios-artifact
+        if: ${{ failure() && !inputs.warm_only && inputs.lane == 'debug' && steps.ios-ui.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-ui-failure-${{ inputs.host }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/rive-ios-example/BindingExample.xcresult
+            ${{ runner.temp }}/rive-ios-example/ui-test-results.json
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Install pinned static SDK for Linux validation
+        id: static-sdk
+        if: inputs.lane == 'release' && runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          swift sdk install https://download.swift.org/swift-6.4.4-release/static-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz --checksum "$STATIC_SDK_CHECKSUM"
+      - name: Probe release-validation compiler cache
+        id: release-cache
+        if: inputs.lane == 'release'
+        env:
+          HOST: ${{ inputs.host }}
+        run: |
+          set -euo pipefail
+          # Keep the array nonempty for macOS Bash 3.2 with nounset.
+          probe_args=(--host "$HOST" --config release --cache "$RUNNER_TEMP/rive-objects-release")
+          if [[ "$HOST" == linux-x86_64 ]]; then
+            probe_args+=(--sdk x86_64-swift-linux-musl --sdk-checksum "$STATIC_SDK_CHECKSUM")
+          fi
+          python3 tools/ci_compiler_cache.py prepare "${probe_args[@]}"
+      - name: Restore release-validation compiler cache
+        id: restore-release
+        if: inputs.lane == 'release' && steps.release-cache.outputs.enabled == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/rive-objects-release
+          key: ${{ steps.release-cache.outputs.key }}
+      - name: Build and exercise release host executable
+        id: release-host
+        if: inputs.lane == 'release' && (!inputs.warm_only || (steps.release-cache.outputs.enabled == 'true' && steps.restore-release.outputs.cache-hit != 'true'))
+        env:
+          HOST: ${{ inputs.host }}
+          CACHE_ENABLED: ${{ steps.release-cache.outputs.enabled }}
+        run: |
+          set -euo pipefail
+          mkdir -p host-stage
+          case "$HOST:$(uname -m)" in
+            macos-aarch64:arm64|linux-x86_64:x86_64) ;;
+            *) echo "Incorrect runner architecture"; exit 1 ;;
+          esac
+          build_args=(-c release -Xswiftc -warnings-as-errors -Xswiftc -Xfrontend -Xswiftc -warn-long-function-bodies=150 -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=150)
+          if [[ "$HOST" == linux-x86_64 ]]; then build_args+=(--swift-sdk x86_64-swift-linux-musl); fi
+          python3 tools/ci_compiler_cache.py run --enabled "$CACHE_ENABLED" --cache "$RUNNER_TEMP/rive-objects-release" \
+            --disabled "$RUNNER_TEMP/rive-objects-release-disabled" --scratch "$RUNNER_TEMP/rive-native-release" \
+            --result "$RUNNER_TEMP/rive-release-build-root" -- swift build "${build_args[@]}" --product rive-catalog
+          build_root="$(cat "$RUNNER_TEMP/rive-release-build-root")"
+          # Resolve the executable using the same backend as the successful build.
+          if [[ "$build_root" == "$RUNNER_TEMP/rive-native-release" ]]; then
+            build_args+=(--build-system native)
+          fi
+          cp "$(swift build "${build_args[@]}" --scratch-path "$build_root" --show-bin-path)/rive-catalog" host-stage/
+          if [ "$HOST" = linux-x86_64 ]; then
+            strip --strip-unneeded host-stage/rive-catalog
+            readelf -l host-stage/rive-catalog > host-stage/program-headers.txt
+            readelf -d host-stage/rive-catalog > host-stage/dynamic-section.txt
+            if grep -q INTERP host-stage/program-headers.txt; then exit 1; fi
+            if grep -q NEEDED host-stage/dynamic-section.txt; then exit 1; fi
+          else
+            otool -L host-stage/rive-catalog | tee host-stage/dylibs.txt
+            if awk 'NR>1 && $1 !~ /^\/(usr\/lib|System\/Library)\// { print; bad=1 } END { exit !bad }' host-stage/dylibs.txt; then
+              echo "Non-system dynamic library required by host executable"; exit 1
+            fi
+          fi
+          file host-stage/rive-catalog
+          bytes=$(wc -c < host-stage/rive-catalog)
+          test "$bytes" -gt 0; test "$bytes" -le $((128 * 1024 * 1024))
+          echo "$HOST executable: $bytes bytes"
+          python3 gradle-plugin/smoke/fixture.py host-stage/sample.riv
+          printf '{}\n' > host-stage/RiveCatalog.json
+          if [ "$HOST" = linux-x86_64 ]; then
+            docker run --rm --network none -v "$PWD/host-stage:/smoke" ubuntu:24.04 \
+              /smoke/rive-catalog --format json --config /smoke/RiveCatalog.json --output /smoke/catalog.json /smoke/sample.riv
+          else
+            (cd host-stage; env -i PATH=/usr/bin:/bin HOME="$HOME" ./rive-catalog --format json --config RiveCatalog.json --output catalog.json sample.riv)
+          fi
+          python3 - <<'PYTHON'
+          import json
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          import os
+          output = json.loads(Path("host-stage/catalog.json").read_text())
+          assert len(output) == 1 and output[0]["resource"] == "sample" and set(output[0]) == {"resource", "identifier", "metadata"}
+          boards = output[0]["metadata"]["artboards"]
+          assert len(boards) == 2 and boards[0]["width"] == 320
+          assert boards[0]["timelines"][0]["duration"] == 2
+          host = os.environ["HOST"]
+          notices = ["LICENSE", "LICENSE.Rive"]
+          if host == "linux-x86_64":
+              notices.append("LICENSE.StaticSDK")
+          with ZipFile(Path("host-stage") / ("rive-catalog-" + host + ".zip"), "w", ZIP_DEFLATED) as archive:
+              archive.write("host-stage/rive-catalog", "rive-catalog")
+              for notice in notices:
+                  archive.write(notice, notice)
+          PYTHON
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        id: gradle-setup
+        if: ${{ !inputs.warm_only && inputs.lane == 'release' && (runner.os == 'Linux' || (runner.os == 'macOS' && inputs.scope == 'full')) }}
+        with:
+          gradle-version: '8.14.1'
+      - name: Verify Gradle macOS host resolution and Kotlin consumer
+        id: macos-gradle-host
+        if: ${{ !inputs.warm_only && inputs.lane == 'release' && runner.os == 'macOS' && inputs.scope == 'full' }}
+        run: |
+          set -euo pipefail
+          version=0.0.0-pr-local
+          # Publish only the portable Core target; no Android SDK is required.
+          gradle -p android-libraries --no-daemon --configure-on-demand -PreleaseVersion="$version" \
+            :rive-asset-core:publishAllPublicationsToLocalTestRepository
+          gradle -p gradle-plugin --no-daemon -PreleaseVersion="$version" -PcliArtifactsDir="$PWD/host-stage" -PcliHosts=macos-aarch64 \
+            publishAllPublicationsToLocalTestRepository
+          ./gradle-plugin/smoke/run.sh "file://$PWD/gradle-plugin/build/test-repository" "$version" \
+            --host-archive "$PWD/host-stage/rive-catalog-macos-aarch64.zip"
+      - name: Compile Kotlin consumer using the actual Linux host artifact
+        id: kotlin-consumer
+        if: ${{ !inputs.warm_only && inputs.lane == 'release' && runner.os == 'Linux' }}
+        run: |
+          set -euo pipefail
+          version=0.0.0-pr-local
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ ! -d "$sdk/platforms/android-36" ]]; then
+            sdkmanager "platforms;android-36"
+          fi
+          gradle -p android-libraries --no-daemon -PreleaseVersion="$version" \
+            :rive-asset-core:jvmTest :rive-asset-runtime:testReleaseUnitTest publishAllPublicationsToLocalTestRepository
+          gradle -p gradle-plugin --no-daemon -PreleaseVersion="$version" -PcliArtifactsDir="$PWD/host-stage" -PcliHosts=linux-x86_64 \
+            test validatePlugins publishAllPublicationsToLocalTestRepository
+          ./gradle-plugin/smoke/run.sh "file://$PWD/gradle-plugin/build/test-repository" "$version"
+          ./gradle-plugin/smoke/kmp.sh "file://$PWD/gradle-plugin/build/test-repository" "$version"
+      - name: Compile Android Compose consumer and test binding synchronization
+        id: android-consumer
+        if: ${{ !inputs.warm_only && inputs.lane == 'release' && runner.os == 'Linux' }}
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ ! -d "$sdk/platforms/android-36" ]]; then
+            sdkmanager "platforms;android-36"
+          fi
+          ./gradle-plugin/smoke/android.sh "file://$PWD/gradle-plugin/build/test-repository" 0.0.0-pr-local
+      - name: Build and package the Android rating example
+        id: android-example
+        if: ${{ !inputs.warm_only && inputs.lane == 'release' && runner.os == 'Linux' }}
+        run: |
+          set -euo pipefail
+          gradle -p Examples/Android --no-daemon --configuration-cache --console=plain \
+            -PriveExampleRepository="file://$PWD/gradle-plugin/build/test-repository" \
+            -PriveExamplePluginVersion=0.0.0-pr-local :app:assembleDebug
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import hashlib
+          app = Path("Examples/Android/app")
+          original = (app / "src/main/res/raw/rating_animation_all.riv").read_bytes()
+          assert hashlib.sha256(original).hexdigest() == "9328c5e94bb640f883220e79fc36f1d6d00defb84b37788a1be49f3eef21fc35"
+          notice = (app / "src/main/assets/rive_rating_sample_license.txt").read_bytes()
+          with ZipFile(app / "build/outputs/apk/debug/app-debug.apk") as apk:
+              resource = [name for name in apk.namelist() if name.endswith("/rating_animation_all.riv")]
+              assert len(resource) == 1 and apk.read(resource[0]) == original
+              assert apk.read("assets/rive_rating_sample_license.txt") == notice
+          print("Android rating example packaged the exact Rive resource and its license")
+          PYTHON
+
+      - name: Test Android example UI on hosted emulator
+        id: android-ui
+        if: ${{ !inputs.warm_only && inputs.lane == 'release' && runner.os == 'Linux' }}
+        timeout-minutes: 20
+        run: ./gradle-plugin/smoke/android-ui.sh "file://$PWD/gradle-plugin/build/test-repository" 0.0.0-pr-local "$RUNNER_TEMP/rive-android-ui"
+      - name: Preserve Android UI diagnostics on failure
+        id: android-artifact
+        if: ${{ failure() && !inputs.warm_only && inputs.lane == 'release' && (steps.android-sdk.outcome == 'failure' || steps.android-ui.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-ui-failure-${{ inputs.host }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rive-android-ui
+          retention-days: 7
+          if-no-files-found: warn
+
+      # Cache writes are scoped by GitHub to the run ref. Normal main pushes
+      # seed the shared default branch. The trusted warmer also seeds main
+      # and release bases, and owner PRs can save only to their own merge ref.
+      # Fork and ordinary manual CI restore only. Publication never caches.
+      - name: Check compiler cache size limits
+        id: cache-size
+        if: ${{ !inputs.warm_only || steps.native-debug.outcome == 'success' || steps.release-host.outcome == 'success' }}
+        env:
+          CONFIG: ${{ inputs.lane }}
+          DEBUG_ENABLED: ${{ steps.debug-cache.outputs.enabled }}
+          RELEASE_ENABLED: ${{ steps.release-cache.outputs.enabled }}
+        run: |
+          set -euo pipefail
+          enabled="$DEBUG_ENABLED"
+          [[ "$CONFIG" == release ]] && enabled="$RELEASE_ENABLED"
+          # Each cache has a 1.5 GiB raw cap: four host/config entries <=6 GiB.
+          python3 tools/ci_compiler_cache.py eligible --enabled "$enabled" \
+            --cache "$RUNNER_TEMP/rive-objects-$CONFIG" --disabled "$RUNNER_TEMP/rive-objects-$CONFIG-disabled"
+      - name: Save validated debug compiler cache
+        id: save-debug
+        if: inputs.lane == 'debug' && steps.lane.outputs.cache_write_allowed == 'true' && steps.cache-size.outputs.save == 'true' && steps.restore-debug.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/rive-objects-debug
+          key: ${{ steps.debug-cache.outputs.key }}
+      - name: Save validated release compiler cache
+        id: save-release
+        if: inputs.lane == 'release' && steps.lane.outputs.cache_write_allowed == 'true' && steps.cache-size.outputs.save == 'true' && steps.restore-release.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/rive-objects-release
+          key: ${{ steps.release-cache.outputs.key }}
+
+      - name: Report shared cache outcome
+        id: cache-warm-result
+        if: ${{ always() && inputs.warm_only }}
+        env:
+          CONFIG: ${{ inputs.lane }}
+          HOST: ${{ inputs.host }}
+          DEBUG_HIT: ${{ steps.restore-debug.outputs.cache-hit }}
+          RELEASE_HIT: ${{ steps.restore-release.outputs.cache-hit }}
+          DEBUG_SAVE: ${{ steps.save-debug.outcome }}
+          RELEASE_SAVE: ${{ steps.save-release.outcome }}
+        run: |
+          set -euo pipefail
+          hit="$DEBUG_HIT"
+          save="$DEBUG_SAVE"
+          if [[ "$CONFIG" == release ]]; then
+            hit="$RELEASE_HIT"
+            save="$RELEASE_SAVE"
+          fi
+          if [[ "$hit" == true ]]; then
+            outcome=restored
+            result="exact shared cache restored"
+          elif [[ "$save" == success ]]; then
+            outcome=save-completed
+            result="cache save step completed; next CI verifies reuse"
+          else
+            outcome=not-seeded
+            result="cache not seeded; ordinary CI still builds from source"
+          fi
+          printf 'outcome=%s\n' "$outcome" >> "$GITHUB_OUTPUT"
+          printf 'Shared compiler cache (%s/%s): %s\n' "$HOST" "$CONFIG" "$result"
+          printf '### Shared compiler cache (%s/%s)\n\n%s. This run is not the required CI gate.\n\n' "$HOST" "$CONFIG" "$result" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report job validation summary
+        if: ${{ always() }}
+        env:
+          CI_STEP_OUTCOMES: ${{ toJSON(steps) }}
+          CI_JOB_STATUS: ${{ job.status }}
+          CI_SUMMARY_HOST: ${{ inputs.host }}
+          CI_SUMMARY_LANE: ${{ inputs.lane }}
+          CI_WARM_ONLY: ${{ inputs.warm_only }}
+        run: |
+          if [[ -f tools/ci_job_summary.py ]]; then
+            python3 tools/ci_job_summary.py --host "$CI_SUMMARY_HOST" --lane "$CI_SUMMARY_LANE" --status "$CI_JOB_STATUS" --warm-only "$CI_WARM_ONLY"
+          else
+            printf '### %s: %s\n\nCheckout did not provide the summary tool. Inspect job logs: %s/%s/actions/runs/%s\n' \
+              "$CI_SUMMARY_HOST" "$CI_JOB_STATUS" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+          fi

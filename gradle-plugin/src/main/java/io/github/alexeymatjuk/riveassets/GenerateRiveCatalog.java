@@ -12,6 +12,7 @@ import org.gradle.api.tasks.*;
 import org.gradle.process.ExecOperations;
 
 import javax.inject.Inject;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -102,10 +103,22 @@ public abstract class GenerateRiveCatalog extends DefaultTask {
                 args.add(getConfigFile().get().getAsFile().getAbsolutePath());
             }
             inputs.forEach(file -> args.add(file.getAbsolutePath()));
-            getExecOperations().exec(spec -> {
-                spec.setExecutable(executable);
-                spec.args(args);
-            });
+            // The shared CLI emits compiler-style diagnostics on stderr.
+            // Forward warnings at Gradle's warning level even on a successful
+            // subprocess, and retain all other diagnostics on failure.
+            var diagnostics = new ByteArrayOutputStream();
+            try {
+                getExecOperations().exec(spec -> {
+                    spec.setExecutable(executable);
+                    spec.args(args);
+                    spec.setErrorOutput(diagnostics);
+                });
+            } finally {
+                diagnostics.toString(StandardCharsets.UTF_8).lines().forEach(line -> {
+                    if (line.startsWith("warning: ")) getLogger().warn(line);
+                    else getLogger().error(line);
+                });
+            }
             if (!json.isFile()) throw new GradleException("rive-catalog did not write its JSON result");
             catalog = new JsonSlurper().parse(json, StandardCharsets.UTF_8.name());
         }
@@ -122,9 +135,6 @@ public abstract class GenerateRiveCatalog extends DefaultTask {
         var directory = getOutputDirectory().get().getAsFile().toPath();
         Files.createDirectories(directory);
         writeSource(directory.resolve("RiveAssets.kt"), source);
-        var adapter = directory.resolve("RiveCompose.kt");
-        if (androidCompose) writeSource(adapter, AndroidComposeCatalog.render(getPackageName().get()));
-        else Files.deleteIfExists(adapter);
     }
 
     private void writeSource(java.nio.file.Path output, String source) throws IOException {

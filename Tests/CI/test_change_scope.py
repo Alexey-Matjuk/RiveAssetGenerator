@@ -7,7 +7,8 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from ci_change_scope import AUTOMATION, AUTOMATION_PATHS, DOCS, FULL, change_scope, scope_for_raw_diff
+from ci_change_scope import (ANDROID, APPLE, AUTOMATION, AUTOMATION_PATHS, DOCS, FULL,
+                             change_scope, scope_for_raw_diff, validation_matrix)
 from check_docs import check
 
 
@@ -54,6 +55,127 @@ class ChangeScopeTests(unittest.TestCase):
         (self.repo / "docs/nested/new.md").unlink()
         self.commit()
         self.assertEqual(self.scope(), DOCS)
+
+    def test_example_readmes_only_are_docs(self):
+        for name in ("Examples/iOS/README.md", "Examples/Android/README.md"):
+            self.write(name, "# Example\n")
+        self.commit()
+        self.assertEqual(self.scope(), DOCS)
+        self.write("Examples/iOS/README.md", "# Updated\n")
+        self.commit()
+        self.assertEqual(self.scope(), DOCS)
+
+    def test_example_readme_mixed_with_code_or_unknown_paths_is_full(self):
+        for name in ("Examples/iOS/RiveCatalog.json", "Examples/iOS/run.sh",
+                     "Examples/Android/other.md", "Examples/Android/README.MD"):
+            with self.subTest(name=name):
+                self.git("reset", "--hard", self.base)
+                self.write("Examples/iOS/README.md", "# Example\n")
+                self.write(name, "changed")
+                self.commit()
+                self.assertEqual(self.scope(), FULL)
+
+    def test_platform_owned_paths_with_docs(self):
+        paths = {
+            APPLE: ("Sources/RiveAssetRuntime/RiveBinding.swift",
+                    "Examples/iOS/RiveBindingExample/App.swift",
+                    "Examples/iOS/RiveBindingExampleUITests/BindingExampleUITests.swift",
+                    "Examples/iOS/RiveBindingExample.xcodeproj/project.pbxproj",
+                    "Examples/iOS/RiveBindingExample.xcodeproj/project.xcproj",
+                    "Tests/Smoke/apple-bindings.sh", "Tests/Smoke/ios-example.sh"),
+            ANDROID: ("android-libraries/rive-asset-core/src/commonMain/kotlin/Core.kt",
+                      "android-libraries/rive-asset-runtime/src/test/kotlin/Test.kt",
+                      "gradle-plugin/src/main/java/Emitter.java", "gradle-plugin/build.gradle.kts",
+                      "gradle-plugin/smoke/android-ui.sh", "Examples/Android/app/build.gradle.kts",
+                      "Examples/Android/app/src/main/AndroidManifest.xml"),
+        }
+        for expected, names in paths.items():
+            for name in names:
+                with self.subTest(name=name):
+                    self.git("reset", "--hard", self.base)
+                    self.write("Examples/iOS/README.md", "# Example\\n")
+                    self.write(name, "changed")
+                    self.commit()
+                    self.assertEqual(self.scope(), expected)
+                    self.assertEqual(self.scope("pull_request"), expected)
+
+    def test_shared_and_unknown_paths_always_require_both(self):
+        for name in ("Sources/RiveCatalogCLI/SwiftEmitter.swift",
+                     "Sources/RiveMetadata/Metadata.swift", "Sources/RiveRuntimeC/MetadataBridge.cpp",
+                     "Sources/RiveAssetCore/RiveCatalogMetadata.swift",
+                     "Plugins/RiveCatalogPlugin/plugin.swift", "Package.swift", "Package.resolved",
+                     "Tests/RiveCatalogCLITests/SwiftEmitterTests.swift",
+                     "Tests/Smoke/swiftpm-resources.sh", "gradle-plugin/smoke/fixture.py",
+                     ".github/workflows/native-metadata.yml", "tools/ci_gate.py",
+                     "Examples/Android/unknown.txt"):
+            with self.subTest(name=name):
+                self.git("reset", "--hard", self.base)
+                self.write("Sources/RiveAssetRuntime/RiveAssetView.swift", "changed")
+                self.write(name, "changed")
+                self.commit()
+                self.assertEqual(self.scope(), FULL)
+
+    def test_cross_platform_mix_rename_and_delete(self):
+        apple = "Sources/RiveAssetRuntime/Old.swift"
+        android = "android-libraries/rive-asset-runtime/Old.kt"
+        self.write(apple, "initial")
+        self.write(android, "initial")
+        base = self.commit()
+        self.assertEqual(self.scope(), FULL)
+        (self.repo / apple).unlink()
+        self.commit()
+        self.assertEqual(self.scope(base=base), APPLE)
+        self.git("reset", "--hard", base)
+        self.git("mv", apple, "android-libraries/rive-asset-runtime/from_apple.swift")
+        self.commit()
+        self.assertEqual(self.scope(base=base), FULL)
+
+    def test_platform_modes_fail_closed(self):
+        name = "gradle-plugin/smoke/android-ui.sh"
+        self.write(name, "initial")
+        (self.repo / name).chmod(0o755)
+        base = self.commit()
+        self.assertEqual(self.scope(), ANDROID)
+        self.write(name, "new")
+        self.commit()
+        self.assertEqual(self.scope(base=base), ANDROID)
+        (self.repo / name).chmod(0o644)
+        self.commit()
+        self.assertEqual(self.scope(base=base), FULL)
+        self.git("reset", "--hard", self.base)
+        path = self.repo / "Sources/RiveAssetRuntime/link.swift"
+        path.parent.mkdir(parents=True)
+        path.symlink_to("../../README.md")
+        self.commit()
+        self.assertEqual(self.scope(), FULL)
+
+    def test_platform_matrix_and_manual(self):
+        hosts = lambda scope, event="pull_request": [entry["host"] for entry in
+                                                      validation_matrix(scope, event)["include"]]
+        self.assertEqual(hosts(DOCS), [])
+        self.assertEqual(hosts(AUTOMATION), [])
+        self.assertEqual(hosts(APPLE), ["macos-aarch64"])
+        self.assertEqual(hosts(ANDROID), ["linux-x86_64"])
+        self.assertEqual(hosts(FULL), ["macos-aarch64", "linux-x86_64"])
+        self.assertEqual(hosts(FULL, "workflow_dispatch"),
+                         ["macos-aarch64", "linux-x86_64"])
+
+    def test_example_readme_modes_and_links_fail_closed(self):
+        name = "Examples/iOS/README.md"
+        self.write(name, "[Broken](missing.md)\n")
+        self.commit()
+        self.assertEqual(self.scope(), DOCS)
+        self.assertIn("missing.md", check(self.repo)[0])
+        self.git("reset", "--hard", self.base)
+        self.write(name, "# Example\n")
+        os.chmod(self.repo / name, 0o755)
+        self.commit()
+        self.assertEqual(self.scope(), FULL)
+        self.git("reset", "--hard", self.base)
+        (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / name).symlink_to("../../README.md")
+        self.commit()
+        self.assertEqual(self.scope(), FULL)
 
     def test_code_mixed_with_docs(self):
         self.write("README.md", "# Changed\n")
