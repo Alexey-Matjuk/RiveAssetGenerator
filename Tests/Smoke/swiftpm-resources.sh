@@ -219,8 +219,11 @@ fi
 # our manifests/plugin, so compile build-time Swift (including the actual
 # plugin) strictly there, without affecting a remote SDK manifest.
 if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
-    set -- -Xswiftc -warnings-as-errors -Xswiftc -Xfrontend -Xswiftc -warn-long-function-bodies=150 -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=150 "$@"
+    source "$repo/tools/ci_swift_timing.sh"
+    rive_ci_add_package_timing Package.swift
+    set -- -Xswiftc -warnings-as-errors "$@"
     if [[ -n "${RIVE_CI_SMOKE_EXECUTABLE:-}" ]]; then
+        rive_ci_add_package_timing "$dependency/Package.swift"
         set -- -Xbuild-tools-swiftc -warnings-as-errors -Xbuild-tools-swiftc -Xfrontend -Xbuild-tools-swiftc -warn-long-function-bodies=150 -Xbuild-tools-swiftc -Xfrontend -Xbuild-tools-swiftc -warn-long-expression-type-checking=150 "$@"
     fi
 fi

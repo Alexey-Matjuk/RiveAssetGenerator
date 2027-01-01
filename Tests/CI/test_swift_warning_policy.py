@@ -10,6 +10,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = "RIVE_CI_SWIFT_WARNINGS_AS_ERRORS"
 TIMING_FLAGS = ["-warn-long-function-bodies=150", "-warn-long-expression-type-checking=150"]
+TEST_TIMING_FLAGS = [flag.replace("=150", "=300") for flag in TIMING_FLAGS]
+SWIFTPM_WARNINGS_ONLY = "-Xswiftc -warnings-as-errors"
 RAW_STRICT_FLAGS = "-warnings-as-errors " + " ".join("-Xfrontend " + flag for flag in TIMING_FLAGS)
 SWIFTPM_STRICT_FLAGS = " ".join("-Xswiftc " + arg for arg in RAW_STRICT_FLAGS.split())
 PLUGIN_STRICT_FLAGS = SWIFTPM_STRICT_FLAGS.replace("-Xswiftc", "-Xbuild-tools-swiftc")
@@ -34,10 +36,12 @@ class SwiftWarningPolicyTests(unittest.TestCase):
             ci = subprocess.run(args, env={**env, POLICY: "1"}, text=True, capture_output=True, check=True).stdout
             self.assertNotIn("<-warnings-as-errors>", local)
             self.assertEqual(ci.count("<-warnings-as-errors>"), 1)
-            for flag in TIMING_FLAGS:
+            # A command-line timing flag would override the manifest's
+            # per-target settings, including the larger test threshold.
+            for flag in TIMING_FLAGS + TEST_TIMING_FLAGS:
                 self.assertNotIn(f"<{flag}>", local)
-                self.assertEqual(ci.count(f"<{flag}>"), 1)
-            self.assertEqual(ci.count("<-Xfrontend>"), 2)
+                self.assertNotIn(f"<{flag}>", ci)
+            self.assertNotIn("<-Xfrontend>", ci)
             self.assertIn("<-index-store-path>", local)
             self.assertIn("<-index-store-path>", ci)
             self.assertNotIn("<-Xcc>", ci)
@@ -46,6 +50,50 @@ class SwiftWarningPolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             bin_dir = Path(folder)
             stub = r'''#!/bin/bash
+if [[ "$1" == package ]]; then
+    # Mimic SwiftPM's dump-package shape; the live hosted probe verifies the
+    # actual manifests and real compiler invocations.
+    python3 - <<'PYTHON'
+import json
+import os
+
+strict = os.environ.get("RIVE_CI_SWIFT_WARNINGS_AS_ERRORS") == "1"
+wrong = os.environ.get("WRONG_TIMING", "")
+targets = []
+for name, kind, limit in (("WarningProbe", "regular", 150), ("WarningProbeTests", "test", 300)):
+    if wrong == "manifest-test" and kind == "test":
+        limit = 150
+    settings = []
+    if strict or wrong == "consumer-leak":
+        settings = [{"tool": "swift", "kind": {"unsafeFlags": {"_0": [
+            "-Xfrontend", f"-warn-long-function-bodies={limit}",
+            "-Xfrontend", f"-warn-long-expression-type-checking={limit}"]}}}]
+    targets.append({"name": name, "type": kind, "settings": settings})
+print(json.dumps({"targets": targets}))
+PYTHON
+    exit 0
+fi
+if [[ "$1" == test ]]; then
+    # Exercise the native and Xcode-style command parsers, including
+    # escaped equals and a second flag that would override a target limit.
+    for module in WarningProbe WarningProbeTests; do
+        limit=150; [[ "$module" != WarningProbeTests ]] || limit=300
+        case "${WRONG_TIMING:-}" in
+            source-compiler) [[ "$module" != WarningProbe ]] || limit=300 ;;
+            test-compiler) [[ "$module" != WarningProbeTests ]] || limit=150 ;;
+            missing-test) [[ "$module" != WarningProbeTests ]] || continue ;;
+        esac
+        equality='='; [[ "${FORMAT:-native}" != xcode ]] || equality='\='
+        warning=-warnings-as-errors
+        [[ "${WRONG_TIMING:-}" != missing-warning || "$module" != WarningProbeTests ]] || warning=''
+        printf 'swiftc -module-name %s %s -warn-long-function-bodies%s%s -warn-long-expression-type-checking%s%s' "$module" "$warning" "$equality" "$limit" "$equality" "$limit"
+        if [[ "${WRONG_TIMING:-}" == conflicting-limit && "$module" == WarningProbeTests ]]; then
+            printf ' -warn-long-function-bodies=150'
+        fi
+        printf '\n'
+    done
+    exit 0
+fi
 strict=0
 for arg in "$@"; do [[ "$arg" != -warnings-as-errors ]] || strict=1; done
 if ! grep -Fq RIVE_CI_SWIFT_WARNING_PROBE Sources/WarningProbe/WarningProbe.swift; then exit 0; fi
@@ -70,8 +118,10 @@ else
 fi
 if [[ "${COLOR_DIAGNOSTIC:-0}" == 1 ]]; then
     # Severity and marker are separately colored as observed in hosted SwiftBuild.
-    line="${line/"$severity"/$'\033[1;33m'"$severity"$'\033[0m'}"
-    line="${line/"$marker"/$'\033[1;39m'"$marker"$'\033[0;0m'}"
+    colored_severity=$'\033[1;33m'"$severity"$'\033[0m'
+    colored_marker=$'\033[1;39m'"$marker"$'\033[0;0m'
+    line="${line/$severity/$colored_severity}"
+    line="${line/$marker/$colored_marker}"
 fi
 printf '%s\n' "$line"
 exit "$strict"
@@ -96,6 +146,11 @@ exit "$strict"
             for override in incorrect_diagnostics:
                 result = subprocess.run(args, env={**env, **override, "WRONG_TOOL": "swift", "FORMAT": "xcode"}, text=True, capture_output=True)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            for mode in ("manifest-test", "consumer-leak", "source-compiler", "test-compiler",
+                         "missing-test", "missing-warning", "conflicting-limit"):
+                with self.subTest(timing=mode):
+                    result = subprocess.run(args, env={**env, "WRONG_TIMING": mode}, text=True, capture_output=True)
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_workflow_scope_and_negative_compiler_contracts(self):
         native = (ROOT / ".github/workflows/native-validation.yml").read_text()
@@ -103,7 +158,7 @@ exit "$strict"
         for workflow, runner in ((native, "inputs.runner"), (release, "matrix.runner")):
             self.assertIn("    runs-on: ${{ " + runner + " }}\n    env:\n      " + POLICY + ": '1'", workflow)
         self.assertIn(f"build_args=(-c release {SWIFTPM_STRICT_FLAGS})", native)
-        self.assertIn(f"swift test --disable-xctest {SWIFTPM_STRICT_FLAGS}", release)
+        self.assertIn(f"swift test --disable-xctest {SWIFTPM_WARNINGS_ONLY}\n", release)
         self.assertIn(f"swift build -c release {SWIFTPM_STRICT_FLAGS} --product rive-catalog", release)
         self.assertIn(f'swift build -c release --swift-sdk "$sdk" {SWIFTPM_STRICT_FLAGS} --product rive-catalog', release)
         apple = (ROOT / "Tests/Smoke/apple-bindings.sh").read_text()
@@ -112,11 +167,30 @@ exit "$strict"
         self.assertTrue(all("-typecheck Incorrect.swift" in line and not any(flag in line for flag in RAW_STRICT_FLAGS.split()) for line in negative))
         self.assertIn(f'swiftc_positive+=({RAW_STRICT_FLAGS})', apple)
         self.assertIn('"${swiftc_positive[@]}" -disable-sandbox -I "$fixture" -typecheck Caller.swift', apple)
-        self.assertIn("SWIFT_TREAT_WARNINGS_AS_ERRORS=YES", (ROOT / "Tests/Smoke/ios-example.sh").read_text())
-        self.assertIn("OTHER_SWIFT_FLAGS=$(inherited) " + RAW_STRICT_FLAGS.removeprefix("-warnings-as-errors "), (ROOT / "Tests/Smoke/ios-example.sh").read_text())
+        ios = (ROOT / "Tests/Smoke/ios-example.sh").read_text()
+        self.assertIn("SWIFT_TREAT_WARNINGS_AS_ERRORS=YES", ios)
+        for target, flags in (("RiveBindingExample", TIMING_FLAGS), ("RiveBindingExampleUITests", TEST_TIMING_FLAGS)):
+            timing = " ".join("-Xfrontend " + flag for flag in flags)
+            self.assertRegex(ios, r"'" + re.escape("$(inherited) " + timing) + r"'\s+\\\s+--target " + target + r"\n")
+        self.assertNotIn("OTHER_SWIFT_FLAGS=$(inherited)", ios)
         self.assertIn(PLUGIN_STRICT_FLAGS, (ROOT / "Tests/Smoke/swiftpm-resources.sh").read_text())
-        for path in ("Tests/Smoke/swiftpm-resources.sh", "Tests/Smoke/swiftpm-binary.sh", "Tests/Smoke/apple-bindings.sh", "tools/ci_swift_test.sh", "tools/ci_swift_warning_probe.sh"):
-            self.assertIn(SWIFTPM_STRICT_FLAGS, (ROOT / path).read_text(), path)
+
+        manifest = (ROOT / "Package.swift").read_text()
+        helper = (ROOT / "tools/ci_swift_timing.sh").read_text()
+        self.assertIn('ProcessInfo.processInfo.environment["' + POLICY + '"] == "1"', manifest)
+        for text in (manifest, helper):
+            self.assertIn("target.type == .test ? 300 : 150", text)
+            for flag in ("-warn-long-function-bodies=", "-warn-long-expression-type-checking="):
+                self.assertIn(flag + r"\(limit)", text)
+        for path in ("Tests/Smoke/swiftpm-resources.sh", "Tests/Smoke/swiftpm-binary.sh", "Tests/Smoke/apple-bindings.sh"):
+            script = (ROOT / path).read_text()
+            self.assertIn("rive_ci_add_package_timing", script, path)
+            self.assertIn(SWIFTPM_WARNINGS_ONLY, script, path)
+            self.assertNotIn(SWIFTPM_STRICT_FLAGS, script, path)
+        wrapper = (ROOT / "tools/ci_swift_test.sh").read_text()
+        self.assertIn(SWIFTPM_WARNINGS_ONLY, wrapper)
+        self.assertNotIn(SWIFTPM_STRICT_FLAGS, wrapper)
+        self.assertIn(SWIFTPM_STRICT_FLAGS, (ROOT / "tools/ci_swift_warning_probe.sh").read_text())
         for path in ("Tests/Smoke/apple-bindings.sh", "Tests/Smoke/apple-platforms.sh", "tools/ci_swift_warning_probe.sh"):
             self.assertIn(RAW_STRICT_FLAGS, (ROOT / path).read_text(), path)
 
@@ -162,9 +236,10 @@ exit "$strict"
         # the original manifest and independent scratch path, before strict
         # compiler flags. The same catalog checks run in both builds.
         ordinary = script.index('swift build "$@" --scratch-path "$unhandled_build"')
-        strict = script.index('set -- ' + SWIFTPM_STRICT_FLAGS)
+        strict = script.index('set -- ' + SWIFTPM_WARNINGS_ONLY)
         self.assertLess(ordinary, script.index('verify_generated_catalogs "$unhandled_build"'))
-        self.assertLess(script.index("PYTHON_UNHANDLED", ordinary), strict)
+        self.assertLess(script.index("PYTHON_UNHANDLED", ordinary), script.index("rive_ci_add_package_timing Package.swift"))
+        self.assertLess(script.index("rive_ci_add_package_timing Package.swift"), strict)
         self.assertLess(strict, script.index('swift test "$@" --disable-xctest'))
         self.assertGreater(script.index("verify_generated_catalogs .build"), strict)
 

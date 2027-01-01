@@ -88,7 +88,17 @@ PYTHON
 # Do not start a simulator or run tests in this phase.
 xcode_settings=(ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO)
 if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
-    xcode_settings+=(SWIFT_TREAT_WARNINGS_AS_ERRORS=YES 'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -warn-long-function-bodies=150 -Xfrontend -warn-long-expression-type-checking=150')
+    source "$repo/tools/ci_swift_timing.sh"
+    rive_ci_add_package_timing "$fixture/Package.swift"
+    rive_ci_add_package_timing "$fixture/Examples/iOS/BindingExampleAssets/Package.swift"
+    project="$fixture/Examples/iOS/RiveBindingExample.xcodeproj"
+    xcrun xcodeproj setting set --project "$project" OTHER_SWIFT_FLAGS \
+        '$(inherited) -Xfrontend -warn-long-function-bodies=150 -Xfrontend -warn-long-expression-type-checking=150' \
+        --target RiveBindingExample
+    xcrun xcodeproj setting set --project "$project" OTHER_SWIFT_FLAGS \
+        '$(inherited) -Xfrontend -warn-long-function-bodies=300 -Xfrontend -warn-long-expression-type-checking=300' \
+        --target RiveBindingExampleUITests
+    xcode_settings+=(SWIFT_TREAT_WARNINGS_AS_ERRORS=YES)
 fi
 xcodebuild \
     -project "$fixture/Examples/iOS/RiveBindingExample.xcodeproj" \

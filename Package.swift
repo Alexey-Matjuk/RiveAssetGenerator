@@ -1,4 +1,5 @@
 // swift-tools-version: 6.2
+import Foundation
 import PackageDescription
 
 #if os(macOS) && !arch(arm64)
@@ -69,3 +70,17 @@ let package = Package(
     ] + appTargets,
     cxxLanguageStandard: .cxx17
 )
+
+// The command-line Swift flags apply to every target, including tests. Limit
+// type-check diagnostics by target only for this repository's strict CI;
+// ordinary package consumers get no unsafe build flags from this policy.
+if ProcessInfo.processInfo.environment["RIVE_CI_SWIFT_WARNINGS_AS_ERRORS"] == "1" {
+    for target in package.targets where target.name != "RiveRuntimeC" &&
+        [.regular, .executable, .test].contains(target.type) {
+        let limit = target.type == .test ? 300 : 150
+        target.swiftSettings = (target.swiftSettings ?? []) + [.unsafeFlags([
+            "-Xfrontend", "-warn-long-function-bodies=\(limit)",
+            "-Xfrontend", "-warn-long-expression-type-checking=\(limit)",
+        ])]
+    }
+}

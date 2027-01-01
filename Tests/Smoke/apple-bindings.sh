@@ -506,7 +506,9 @@ SWIFT
     cd Package
     swift_args=(--disable-sandbox)
     if [[ "${RIVE_CI_SWIFT_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
-        swift_args+=(-Xswiftc -warnings-as-errors -Xswiftc -Xfrontend -Xswiftc -warn-long-function-bodies=150 -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=150)
+        source "$repo/tools/ci_swift_timing.sh"
+        rive_ci_add_package_timing Package.swift
+        swift_args+=(-Xswiftc -warnings-as-errors)
     fi
     swift build "${swift_args[@]}" --product Host
     swift run "${swift_args[@]}" --skip-build Host

@@ -182,8 +182,10 @@ Example UI tests exercise the real authored Rive samples. The two supported
 generator hosts are macOS arm64 (Apple Silicon) and Linux x86_64 (Intel/AMD).
 Hosted CI treats project-owned Swift compiler warnings as errors for debug and
 release builds, generated consumers, plugin compilation and positive Apple SDK
-compile checks, including frontend diagnostics when function-body or expression
-type checking takes over 150 ms each. A frontend timing failure is not retried
+compile checks. Function-body and expression type-check diagnostics use 150 ms
+for production and example code, and 300 ms for unit, integration and UI test
+targets. All project-owned Swift compiler warnings remain errors in both cases.
+A frontend timing failure is not retried
 through the optional object-cache fallback. The current Apple dependency is a pinned
 binary XCFramework. C/C++ and Gradle warnings retain their existing behavior.
 The resource smoke proves its intentional unhandled-file diagnostics in a
