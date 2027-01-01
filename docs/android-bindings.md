@@ -1,6 +1,6 @@
 # Android typed bindings
 
-See the [shared comparison setup](bindings.md) for the asset, binding semantics, supported types and code counts.
+See the [shared comparison setup](bindings.md) for the asset, binding semantics, supported types and code counts. TypeRive uses one active binding per property; see [repeated bindings and developer warnings](bindings.md#repeated-bindings).
 
 ## Jetpack Compose
 

@@ -77,7 +77,7 @@ class TriggerListenerTest {
         assertSame(latest, final.bindings[0].target)
         assertSame(volume, final.bindings[1].target)
         assertEquals(RiveBindingInitialSource.Rive, final.bindings[0].initialSource)
-        val warning = "RiveAssetGenerator: Duplicate binding for \"Progress\". Previous binding ignored; the last binding wins."
+        val warning = "TypeRive: Duplicate binding for \"Progress\". Previous binding ignored; the last binding wins."
         assertEquals(listOf(warning, warning), Log.warnings)
         Log.warnings.clear()
     }

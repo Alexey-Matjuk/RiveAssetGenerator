@@ -1,4 +1,4 @@
-# iOS binding example
+# TypeRive iOS binding example
 
 A small Xcode application showing the same Rive artboard in three screens: SwiftUI with `@State`/`Binding`, SwiftUI with `@Observable`/`@Bindable`, and UIKit with an `@Observable` model.
 

@@ -1,6 +1,6 @@
 # Apple typed bindings
 
-See the [shared comparison setup](bindings.md) for the asset, binding semantics, supported types and code counts.
+See the [shared comparison setup](bindings.md) for the asset, binding semantics, supported types and code counts. TypeRive uses one active binding per property; see [repeated bindings and developer warnings](bindings.md#repeated-bindings).
 
 Plain playback and SwiftUI's `Binding` adapter support iOS 14+. The paired Apple snippets below use iOS 17 for their view lifecycle/Observation APIs, but the generated SwiftUI adapter does not require raising the target to iOS 17. Binding directly to an `@Observable` model via a writable reference key path requires iOS 17+. The UIKit adapter uses manual Observation tracking, so that binding does not require UIKit's automatic observation Info.plist opt-in. See [Apple platform support](apple-platform-support.md) for the verified deployment floors on iPadOS, macOS, tvOS, visionOS and Mac Catalyst, and the corresponding Observation floors. These are compile/deployment checks, not rendered-device tests.
 

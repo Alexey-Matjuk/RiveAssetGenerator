@@ -216,7 +216,7 @@ class WorkflowSelectionTests(unittest.TestCase):
         uname_stub = 'uname() { case "$1" in -s) echo Linux;; -m) echo x86_64;; esac; }\n'
         env = {**os.environ, "HOST": "linux-x86_64", "LANE": "debug", "SCOPE": "full",
                "WARM_ONLY": "true", "EVENT": "push", "SOURCE_REF": "refs/heads/release/0.2.0",
-               "REPOSITORY": "Alexey-Matjuk/RiveAssetGenerator",
+               "REPOSITORY": "Alexey-Matjuk/TypeRive",
                "PR_HEAD_REPOSITORY": "", "PR_OWNER": ""}
         ordinary_pr = {"EVENT": "pull_request", "WARM_ONLY": "false", "SOURCE_REF": "refs/pull/39/merge"}
         owner_pr = {**ordinary_pr, "PR_HEAD_REPOSITORY": env["REPOSITORY"], "PR_OWNER": "Alexey-Matjuk"}
@@ -226,7 +226,7 @@ class WorkflowSelectionTests(unittest.TestCase):
             ({"EVENT": "workflow_dispatch"}, True, True),
             (ordinary_pr, True, False),
             (owner_pr, True, True),
-            ({**owner_pr, "PR_HEAD_REPOSITORY": "fork/RiveAssetGenerator"}, True, False),
+            ({**owner_pr, "PR_HEAD_REPOSITORY": "fork/TypeRive"}, True, False),
             ({**owner_pr, "PR_OWNER": "another"}, True, False),
             ({**owner_pr, "SOURCE_REF": "refs/heads/main"}, True, False),
             ({"WARM_ONLY": "false", "SOURCE_REF": "refs/heads/main"}, True, True),
@@ -237,7 +237,7 @@ class WorkflowSelectionTests(unittest.TestCase):
             ({"SOURCE_REF": "refs/pull/39/merge"}, False, False),
             ({"SOURCE_REF": "refs/heads/feature/arbitrary"}, False, False),
             ({"SOURCE_REF": "refs/tags/release/0.2.0"}, False, False),
-            ({"REPOSITORY": "fork/RiveAssetGenerator"}, False, False),
+            ({"REPOSITORY": "fork/TypeRive"}, False, False),
             ({"SCOPE": "android"}, False, False),
             ({"WARM_ONLY": ""}, False, False),
         ):
@@ -260,7 +260,7 @@ class WorkflowSelectionTests(unittest.TestCase):
                                        ("linux_debug", "linux-x86_64", "ubuntu-24.04", "debug"),
                                        ("linux_release", "linux-x86_64", "ubuntu-24.04", "release")):
             block = re.search(rf"^  {key}:\n((?:    .+\n)+)", WARM, re.M)[1]
-            self.assertIn("github.repository == 'Alexey-Matjuk/RiveAssetGenerator'", block)
+            self.assertIn("github.repository == 'Alexey-Matjuk/TypeRive'", block)
             self.assertIn("github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')", block)
             self.assertIn("uses: ./.github/workflows/native-validation.yml", block)
             self.assertIn(f"      host: {host}\n      runner: {runner}\n      lane: {cfg}\n      scope: full\n      warm_only: true", block)

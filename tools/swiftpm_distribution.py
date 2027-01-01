@@ -25,7 +25,7 @@ HOST_CONDITIONS = {
 NOTICES = {"LICENSE": 64 * 1024, "LICENSE.Rive": 64 * 1024,
            "LICENSE.StaticSDK": 256 * 1024}
 MAX_BINARY = 128 * 1024 * 1024
-PUBLIC_REPOSITORY = "https://github.com/Alexey-Matjuk/RiveAssetGenerator"
+PUBLIC_REPOSITORY = "https://github.com/Alexey-Matjuk/TypeRive"
 ROOT = "RiveCatalog.artifactbundle/"
 PLUGIN = "Plugins/RiveCatalogPlugin/plugin.swift"
 LIBRARY_SOURCES = (
@@ -54,7 +54,7 @@ import PackageDescription
 
 {selection}
 #else
-#error("RiveAssetGenerator has no prebuilt tool for this build host.")
+#error("TypeRive has no prebuilt tool for this build host.")
 #endif
 
 // The app-side SDK is available on Apple build hosts only. The Linux host
@@ -71,7 +71,7 @@ let appDependencies: [Package.Dependency] = []
 let appTargets: [Target] = []
 #endif
 
-let package = Package(name: "RiveAssetGenerator", platforms: [.iOS(.v14), .macOS("13.1"), .tvOS(.v16), .visionOS(.v1), .macCatalyst(.v14)], products: [
+let package = Package(name: "TypeRive", platforms: [.iOS(.v14), .macOS("13.1"), .tvOS(.v16), .visionOS(.v1), .macCatalyst(.v14)], products: [
     .library(name: "RiveAssetCore", targets: ["RiveAssetCore"]),
     .plugin(name: "RiveCatalogPlugin", targets: ["RiveCatalogPlugin"]),
 ] + appProducts, dependencies: appDependencies, targets: [
@@ -83,7 +83,7 @@ let package = Package(name: "RiveAssetGenerator", platforms: [.iOS(.v14), .macOS
 
 
 def package_readme(version, source_sha):
-    return ("# RiveAssetGenerator\n\n"
+    return ("# TypeRive\n\n"
         f"SwiftPM binary distribution `{version}`. [Source]({PUBLIC_REPOSITORY}/tree/{source_sha}).\n\n"
         "Attach `RiveCatalogPlugin` to the consuming target and link `RiveAssetCore` "
         "(metadata only) or `RiveAssetRuntime` (Apple playback and data binding). The host tool is downloaded "

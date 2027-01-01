@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only verification of RiveAssetGenerator direct-host release kit, Python 3.10+."""
+"""Read-only verification of TypeRive direct-host release kit, Python 3.10+."""
 import argparse
 import contextlib
 import hashlib

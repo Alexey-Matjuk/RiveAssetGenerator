@@ -19,7 +19,7 @@ concurrency:
 jobs:
   apple_debug:
     name: 01 Apple · Debug
-    if: github.repository == 'Alexey-Matjuk/RiveAssetGenerator' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+    if: github.repository == 'Alexey-Matjuk/TypeRive' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
     uses: ./.github/workflows/native-validation.yml
     with:
       host: macos-aarch64
@@ -30,7 +30,7 @@ jobs:
 
   apple_release:
     name: 02 Apple · Release
-    if: github.repository == 'Alexey-Matjuk/RiveAssetGenerator' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+    if: github.repository == 'Alexey-Matjuk/TypeRive' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
     uses: ./.github/workflows/native-validation.yml
     with:
       host: macos-aarch64
@@ -41,7 +41,7 @@ jobs:
 
   linux_debug:
     name: 03 Linux · Debug
-    if: github.repository == 'Alexey-Matjuk/RiveAssetGenerator' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+    if: github.repository == 'Alexey-Matjuk/TypeRive' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
     uses: ./.github/workflows/native-validation.yml
     with:
       host: linux-x86_64
@@ -52,7 +52,7 @@ jobs:
 
   linux_release:
     name: 04 Linux · Release
-    if: github.repository == 'Alexey-Matjuk/RiveAssetGenerator' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+    if: github.repository == 'Alexey-Matjuk/TypeRive' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
     uses: ./.github/workflows/native-validation.yml
     with:
       host: linux-x86_64

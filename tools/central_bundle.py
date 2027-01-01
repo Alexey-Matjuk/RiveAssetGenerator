@@ -33,13 +33,16 @@ def compiled_libraries(version):
 def expected_artifact_count(version, hosts=len(HOSTS)):
     return 7 + hosts + (16 if compiled_libraries(version) else 0)
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
-REPO_URL = "https://github.com/Alexey-Matjuk/RiveAssetGenerator"
+REPO_URL = "https://github.com/Alexey-Matjuk/TypeRive"
 
 
 def publication(repository, release, complete):
     version = release["version"]
     expect(re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?", version),
            "Invalid version")
+    # Immutable 0.1.x POMs retain their original branding. New kits must use TypeRive.
+    project_name = "TypeRive" if compiled_libraries(version) else "RiveAssetGenerator"
+    repo_url = REPO_URL if compiled_libraries(version) else "https://github.com/Alexey-Matjuk/RiveAssetGenerator"
     hosts = release["hosts"]
     expect(hosts and set(hosts) <= set(HOSTS), "Unknown or missing hosts")
     if complete:
@@ -55,8 +58,8 @@ def publication(repository, release, complete):
             return root.findtext("m:" + path.replace("/", "/m:"), namespaces=NS)
         checks = {
             "groupId": group, "artifactId": artifact, "version": version,
-            "packaging": packaging, "name": "RiveAssetGenerator", "url": REPO_URL,
-            "developers/developer/name": "Alexey Matjuk", "scm/url": REPO_URL,
+            "packaging": packaging, "name": project_name, "url": repo_url,
+            "developers/developer/name": "Alexey Matjuk", "scm/url": repo_url,
             "scm/tag": f"source/{version}", "licenses/license/name": "MIT",
             "properties/rive.sourceCommit": release["sourceCommit"],
             "properties/rive.sourceTree": release["sourceTree"],

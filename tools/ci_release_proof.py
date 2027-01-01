@@ -10,7 +10,7 @@ import re
 import subprocess
 import zipfile
 
-REPOSITORY = "Alexey-Matjuk/RiveAssetGenerator"
+REPOSITORY = "Alexey-Matjuk/TypeRive"
 WORKFLOW = ".github/workflows/native-metadata.yml"
 PROOF_FILE = "release-ci-proof.json"
 SCHEMA = 1

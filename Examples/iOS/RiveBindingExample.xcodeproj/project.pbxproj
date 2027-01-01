@@ -120,7 +120,7 @@
             mainGroup = A40000000000000000000001;
             packageReferences = (
                 A80000000000000000000001 /* XCLocalSwiftPackageReference "BindingExampleAssets" */,
-                A80000000000000000000002 /* XCLocalSwiftPackageReference "RiveAssetGenerator" */
+                A80000000000000000000002 /* XCLocalSwiftPackageReference "TypeRive" */
             );
             productRefGroup = A40000000000000000000003;
             projectDirPath = "";
@@ -295,7 +295,7 @@
             isa = XCLocalSwiftPackageReference;
             relativePath = BindingExampleAssets;
         };
-        A80000000000000000000002 /* XCLocalSwiftPackageReference "RiveAssetGenerator" */ = {
+        A80000000000000000000002 /* XCLocalSwiftPackageReference "TypeRive" */ = {
             isa = XCLocalSwiftPackageReference;
             relativePath = "../..";
         };

@@ -24,7 +24,7 @@ HOSTS = {
 PLUGIN = "Plugins/RiveCatalogPlugin/plugin.swift"
 LIBRARY_SOURCES = ('Sources/RiveAssetCore/RiveCatalogMetadata.swift', 'Sources/RiveAssetCore/RiveSelection.swift', 'Sources/RiveAssetRuntime/NativeRive.swift', 'Sources/RiveAssetRuntime/RiveAssetUIView.swift', 'Sources/RiveAssetRuntime/RiveAssetView.swift', 'Sources/RiveAssetRuntime/RiveBinding.swift', 'Sources/RiveAssetRuntime/RiveWorkerSource.swift')
 ROOT = "RiveCatalog.artifactbundle/"
-URL = "https://github.com/Alexey-Matjuk/RiveAssetGenerator/releases/download"
+URL = "https://github.com/Alexey-Matjuk/TypeRive/releases/download"
 
 
 def sha(data):
@@ -110,6 +110,7 @@ class SwiftPMDistributionTests(unittest.TestCase):
         self.assertEqual(record["version"], version)
         readme = (package / "README.md").read_text()
         source = record["sourceCommit"]
+        self.assertTrue(readme.startswith("# TypeRive\n\n"))
         self.assertIn(f"/blob/{source}/README.md#", readme)
         self.assertEqual(check_release_readme(readme, PUBLIC_REPOSITORY, source,
             {str(path.relative_to(package)) for path in package.rglob("*") if path.is_file()},
@@ -120,10 +121,11 @@ class SwiftPMDistributionTests(unittest.TestCase):
         self.assertEqual(record["librarySourceSHA256"], {name: sha((package / name).read_bytes()) for name in LIBRARY_SOURCES})
         self.assertEqual(record["pluginSHA256"], sha((package / PLUGIN).read_bytes()))
         manifest = (package / "Package.swift").read_text()
+        self.assertIn('Package(name: "TypeRive"', manifest)
         self.assertIn('.macOS("13.1")', manifest)
         self.assertEqual(record["packageManifestSHA256"], sha(manifest.encode()))
         self.assertIn('    binary,\n    .plugin(name: "RiveCatalogPlugin",', manifest)
-        self.assertIn('#else\n#error("RiveAssetGenerator has no prebuilt tool for this build host.")\n#endif', manifest)
+        self.assertIn('#else\n#error("TypeRive has no prebuilt tool for this build host.")\n#endif', manifest)
         self.assertNotIn("artifactbundleindex", manifest)
         self.assertEqual(len(re.findall(r"^#(?:if|elseif) ", manifest, re.M)), len(hosts) + 1)
         self.assertEqual(manifest.count("Target.binaryTarget("), len(hosts))

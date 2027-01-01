@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
-          test "$GITHUB_REPOSITORY" = Alexey-Matjuk/RiveAssetGenerator
+          test "$GITHUB_REPOSITORY" = Alexey-Matjuk/TypeRive
           test "$GITHUB_REF" = refs/heads/main
           test "$GITHUB_REF_PROTECTED" = true
           test "$GITHUB_ACTOR" = Alexey-Matjuk

@@ -271,7 +271,7 @@ class ReleaseProofTests(unittest.TestCase):
         gh.write_text("""#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
-path = sys.argv[-1].split("RiveAssetGenerator", 1)[1]
+path = sys.argv[-1].split("TypeRive", 1)[1]
 if path == "/actions/artifacts/99/zip":
     sys.stdout.buffer.write(Path(os.environ["FAKE_ARCHIVE"]).read_bytes())
 else:

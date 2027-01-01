@@ -51,7 +51,7 @@ for module in ("RiveAssetCore", "RiveAssetRuntime"):
     shutil.copytree(repo / "Sources" / module, fixture / "Sources" / module)
 (fixture / "Package.swift").write_text("""// swift-tools-version: 6.2
 import PackageDescription
-let package = Package(name: "RiveAssetGenerator", platforms: [.iOS(.v14), .macOS("13.1"), .tvOS(.v16), .visionOS(.v1), .macCatalyst(.v14)],
+let package = Package(name: "TypeRive", platforms: [.iOS(.v14), .macOS("13.1"), .tvOS(.v16), .visionOS(.v1), .macCatalyst(.v14)],
     products: [.plugin(name: "RiveCatalogPlugin", targets: ["RiveCatalogPlugin"]),
                .library(name: "RiveAssetCore", targets: ["RiveAssetCore"]),
                .library(name: "RiveAssetRuntime", targets: ["RiveAssetRuntime"])],
