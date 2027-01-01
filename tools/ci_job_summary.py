@@ -107,6 +107,8 @@ def render(host, status, steps, run_url=None, attempt="1", lane=None, warm_only=
                 category = {
                     "emulator_acceleration_unavailable": "emulator infrastructure; KVM acceleration unavailable",
                     "emulator_boot_failed": "emulator provisioning/boot failed before tests",
+                    "emulator_window_not_ready": "emulator window not ready before tests",
+                    "emulator_launcher_anr": "emulator launcher3 ANR observed; validation did not pass",
                     "emulator_preexisting_device": "emulator infrastructure; unexpected existing device",
                     "android_sdk_setup_failed": "Android SDK setup failed before tests (cause unclassified)",
                 }.get(output(steps, name, "failure_kind"), category)
