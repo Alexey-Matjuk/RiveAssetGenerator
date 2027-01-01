@@ -27,7 +27,8 @@ public class KotlinCatalogTest {
                   "timelines":[{"name":"Flight","frames":48,"fps":24,"speed":1,"loopMode":1,
                     "workStart":0,"workEnd":48,"duration":2}],
                   "stateMachines":[{"name":"Launch"}]}],
-                "viewModels":[{"name":"Controls","properties":[{"name":"target","type":"ViewModelPropertyNumber"}]}]
+                "viewModels":[{"name":"Controls","properties":[{"name":"target","type":"ViewModelPropertyNumber"}],
+                  "instances":[],"isGlobal":false}], "enums":[]
               }
             }]
             """);
@@ -81,10 +82,35 @@ public class KotlinCatalogTest {
         assertFalse(source.contains("RiveTimeline(\""));
     }
 
+    @Test public void requiresBindingInventoryEvenWhenEmpty() {
+        var asset = coreAsset();
+        var model = new java.util.HashMap<String,Object>(Map.of("name", "Controls",
+            "properties", List.of(), "instances", List.of(), "isGlobal", false));
+        var metadata = new java.util.HashMap<String,Object>(Map.of("majorVersion", 7, "minorVersion", 4,
+            "artboards", List.of(Map.of("name", "Panel", "width", 320, "height", 540, "viewModelIndex", 0,
+                "timelines", List.of(), "stateMachines", List.of())),
+            "unknownObjectTypes", List.of(), "viewModels", List.of(model), "enums", List.of()));
+        asset.put("metadata", metadata);
+        assertTrue(KotlinCatalog.render("test.assets", List.of(asset)).contains(
+            "RiveViewModel(\"Controls\", emptyList(), emptyList(), false)"));
+        var sources = Map.of("sample", new AndroidSources.Source(true, "sample"));
+        assertTrue(KotlinCatalog.render("test.assets", List.of(asset), "test.app", sources).contains("ControlsInstances"));
+        for (String key : List.of("enums", "instances", "isGlobal")) {
+            var row = key.equals("enums") ? metadata : model;
+            var value = row.remove(key);
+            assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset)));
+            assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset), "test.app", sources));
+            row.put(key, null);
+            assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset)));
+            assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset), "test.app", sources));
+            row.put(key, value);
+        }
+    }
+
     @Test public void eachAssetRequiresValidDimensionsAndAnArtboard() {
         var asset = coreAsset();
         var metadata = new java.util.HashMap<String,Object>(Map.of("majorVersion", 7, "minorVersion", 4,
-            "unknownObjectTypes", List.of(), "viewModels", List.of()));
+            "unknownObjectTypes", List.of(), "viewModels", List.of(), "enums", List.of()));
         asset.put("metadata", metadata);
         metadata.put("artboards", List.of());
         assertThrows(GradleException.class, () -> KotlinCatalog.render("test.assets", List.of(asset)));
@@ -117,7 +143,7 @@ public class KotlinCatalogTest {
             "metadata", Map.of("majorVersion", 7, "minorVersion", 4,
                 "artboards", List.of(Map.of("name", "Panel", "width", 320, "height", 540,
                     "timelines", List.of(), "stateMachines", List.of(Map.of("name", "Main")))),
-                "unknownObjectTypes", List.of(), "viewModels", List.of())));
+                "unknownObjectTypes", List.of(), "viewModels", List.of(), "enums", List.of())));
     }
 
     @Test public void splitsLongListsAndPreservesEntries() {
@@ -127,7 +153,7 @@ public class KotlinCatalogTest {
             "metadata", Map.of("majorVersion",7,"minorVersion",4,
                 "artboards", List.of(Map.of("name", "Panel", "width", 320, "height", 540,
                     "timelines", List.of(), "stateMachines", List.of())),
-                "unknownObjectTypes", List.of(), "viewModels", List.of())));
+                "unknownObjectTypes", List.of(), "viewModels", List.of(), "enums", List.of())));
         var source = KotlinCatalog.render("test.assets", assets);
         assertTrue(source.contains("RiveAssets.Example59"));
         assertTrue(source.contains("private fun catalogList"));

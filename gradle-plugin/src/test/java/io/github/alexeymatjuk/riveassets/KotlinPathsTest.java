@@ -134,14 +134,14 @@ public class KotlinPathsTest {
     }
 
     @Test public void bindingSchemasAreScopedAndOptInWithTypedPropertiesAndPresets() {
-        var model = Map.of("name", "Chest", "instances", List.of(
+        var model = Map.of("name", "Chest", "isGlobal", false, "instances", List.of(
                 Map.of("name", "Closed", "index", 0, "isDefault", true),
                 Map.of("name", "Open", "index", 1, "isDefault", false)),
             "properties", List.of(Map.of("name", "Progress", "type", "ViewModelPropertyNumber"),
                 Map.of("name", "Child", "type", "ViewModelPropertyViewModel", "viewModelIndex", 1),
                 Map.of("name", "Mode", "type", "ViewModelPropertyEnumCustom", "enumIndex", 0),
                 Map.of("name", "Completed", "type", "ViewModelPropertyTrigger")));
-        var child = Map.of("name", "Details", "instances", List.of(), "properties", List.of(
+        var child = Map.of("name", "Details", "isGlobal", false, "instances", List.of(), "properties", List.of(
             Map.of("name", "Visible", "type", "ViewModelPropertyBoolean"),
             Map.of("name", "Dismissed", "type", "ViewModelPropertyTrigger"),
             Map.of("name", "Parent", "type", "ViewModelPropertyViewModel", "viewModelIndex", 0)));
@@ -190,7 +190,7 @@ public class KotlinPathsTest {
     private static Map<String,Object> asset(String resource, String id, Map<String,Object>... boards) {
         return Map.of("resource", resource, "identifier", id, "metadata",
             Map.of("majorVersion", 7, "minorVersion", 4, "artboards", List.of(boards),
-                "unknownObjectTypes", List.of(), "viewModels", List.of()));
+                "unknownObjectTypes", List.of(), "viewModels", List.of(), "enums", List.of()));
     }
 
     private static Map<String,Object> board(String name, String... machines) {

@@ -64,7 +64,7 @@ final class KotlinCatalog {
             sequence("RiveArtboard", boards, x -> artboard(map(x))),
             integers(value.get("unknownObjectTypes")),
             sequence("RiveViewModel", list(value.get("viewModels")), x -> viewModel(map(x))),
-            sequence("RiveEnumDefinition", optionalList(value, "enums"), x -> enumDefinition(map(x))));
+            sequence("RiveEnumDefinition", list(value.get("enums")), x -> enumDefinition(map(x))));
     }
 
     private String artboard(Map<?,?> value) {
@@ -99,8 +99,8 @@ final class KotlinCatalog {
                 return call("RiveProperty", quote(string(p,"name")), quote(string(p,"type")),
                     optionalInteger(p,"viewModelIndex"), optionalInteger(p,"enumIndex"));
             }),
-            sequence("RiveViewModelInstance", optionalList(value,"instances"), x -> instance(map(x))),
-            value.containsKey("isGlobal") ? bool(value.get("isGlobal")) : "false");
+            sequence("RiveViewModelInstance", list(value.get("instances")), x -> instance(map(x))),
+            bool(value.get("isGlobal")));
     }
 
     private String instance(Map<?,?> value) {
@@ -148,9 +148,6 @@ final class KotlinCatalog {
     static List<?> list(Object value) {
         if (value instanceof List<?> result) return result;
         throw new GradleException("Invalid CLI JSON: expected array");
-    }
-    private static List<?> optionalList(Map<?,?> value, String key) {
-        return value.containsKey(key) ? list(value.get(key)) : List.of();
     }
     static String string(Map<?,?> value, String key) {
         if (value.get(key) instanceof String result) return result;
