@@ -34,12 +34,8 @@ final class RiveAsyncValue<Value: Sendable> {
 
     func resolve(_ factory: @escaping @MainActor () async throws -> Value) async throws -> Value {
         if let value { return value }
-        if task == nil {
-            generation += 1
-            task = Task { @MainActor in try await factory() }
-        }
+        let pending = pendingTask(factory)
         let token = generation
-        let pending = task!
         do {
             let resolved = try await pending.value
             guard token == generation else { throw CancellationError() }
@@ -50,6 +46,14 @@ final class RiveAsyncValue<Value: Sendable> {
             if token == generation { task = nil }
             throw error
         }
+    }
+
+    private func pendingTask(_ factory: @escaping @MainActor () async throws -> Value) -> Task<Value, Error> {
+        if let task { return task }
+        generation += 1
+        let pending = Task<Value, Error> { @MainActor in try await factory() }
+        task = pending
+        return pending
     }
 
     deinit { task?.cancel() }
