@@ -15,6 +15,9 @@ private final class Storage {
     var value: Float
     var received: [Float] = []
     init(_ value: Float) { self.value = value }
+    var binding: Binding<Float> {
+        .init(get: { self.value }, set: { self.received.append($0); self.value = $0 })
+    }
     var destination: RiveBindingDestination<Float> {
         .init(get: { self.value }, set: { self.received.append($0); self.value = $0 }, observe: nil)
     }
@@ -84,6 +87,11 @@ private final class TriggerHarness {
 
     func emit(_ path: String) { events[path]?.yield(()) }
     func fail(_ path: String, _ error: Error) { events[path]?.finish(throwing: error) }
+}
+
+private struct TestValueProperties {
+    var progress: RivePropertyKey<Float> { .number("Progress") }
+    var volume: RivePropertyKey<Float> { .number("Volume") }
 }
 
 private struct TestTriggerProperties {
@@ -157,14 +165,20 @@ struct BindingChannelTests {
             throw TestError.unexpectedFactory
         }
         #expect(cached == 7)
+        try await expectFailedInitializationRetried()
+        await expectOriginalWorkerSourceRetained()
+    }
 
+    private func expectFailedInitializationRetried() async throws {
         let retry = RiveAsyncValue<Int>()
         await #expect(throws: TestError.failed) {
             _ = try await retry.resolve { throw TestError.failed }
         }
         let recovered = try await retry.resolve { 9 }
         #expect(recovered == 9)
+    }
 
+    private func expectOriginalWorkerSourceRetained() async {
         // The view's original custom source is captured once. Retrying a
         // failed initialization must not substitute a closure from a later
         // SwiftUI value update, even if that update selects another asset.
@@ -367,6 +381,48 @@ struct BindingChannelTests {
         #expect(!gate.contains(oldA) && !gate.contains(oldB) && gate.contains(newA))
         gate.invalidate()
         #expect(!gate.contains(newA))
+    }
+
+    @Test
+    func repeatedBindingRetainsOnlyLatestDestination() async throws {
+        let base: RiveBindingConfiguration<TestValueProperties> = .init(properties: TestValueProperties(),
+            plan: .init(selection: LayoutFixture().selection, model: "Controls", preset: .authoredDefault))
+        let first = Storage(0.25)
+        let second = Storage(0.5)
+        let latest = Storage(0.75)
+        let volume = Storage(0.1)
+        let original = base.bind(\.progress, to: first.binding)
+        let repeated = original.bind(\.progress, to: second.binding)
+        let independent = repeated.bind(\.volume, to: volume.binding)
+        let final = independent.bind(\.progress, to: latest.binding)
+
+        #expect(original.plan.bindings.count == 1)
+        #expect(repeated.plan.bindings.count == 1)
+        #expect(final.plan.bindings.map { $0.identity.path } == ["Progress", "Volume"])
+        #expect(independent.plan.mountID() == final.plan.mountID())
+        try await expectLatestBindingSync(final, first: first, second: second, latest: latest, volume: volume)
+    }
+
+    private func expectLatestBindingSync(
+        _ configuration: RiveBindingConfiguration<TestValueProperties>,
+        first: Storage, second: Storage, latest: Storage, volume: Storage
+    ) async throws {
+        let binding = try #require(configuration.plan.bindings.first { $0.identity.path == "Progress" })
+        let destination = try #require(binding.destination as? RiveBindingDestination<Float>)
+        let independent = try #require(configuration.plan.bindings.first { $0.identity.path == "Volume" })
+        let other = try #require(independent.destination as? RiveBindingDestination<Float>)
+        #expect(other.get() == volume.value)
+        let native = Port()
+        let channel = RiveValueChannel(port: native.port, destination: destination,
+            initial: binding.identity.initial, onError: { Issue.record("Unexpected binding error: \($0)") })
+        try await channel.initialize()
+        #expect(native.writes == [0.75])
+        channel.observe()
+        native.native(0.4)
+        try await eventual("native change did not reach latest binding") { latest.value == 0.4 }
+        #expect(first.value == 0.25 && second.value == 0.5 && volume.value == 0.1)
+        #expect(first.received.isEmpty && second.received.isEmpty)
+        channel.stop()
     }
 
     @Test

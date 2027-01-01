@@ -2,6 +2,7 @@ package io.github.alexeymatjuk.riveassets.runtime
 
 import io.github.alexeymatjuk.riveassets.core.*
 import android.graphics.Color
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,14 +72,20 @@ class RiveConfiguration<P> internal constructor(
     internal val bindings: List<RiveBinding<*>> = emptyList(),
     internal val triggers: List<RiveTriggerBinding> = emptyList()
 ) {
+    /** One binding per property; a repeated declaration warns and replaces the previous binding. */
     fun <T : Any> bind(
         property: KProperty1<P, RiveBindingKey<T>>,
         to: MutableState<T>,
         initialSource: RiveBindingInitialSource = RiveBindingInitialSource.Binding
     ): RiveConfiguration<P> {
         val key = property.get(properties)
-        require(bindings.none { it.property.path == key.path }) { "Already bound: ${key.path}" }
-        return RiveConfiguration(path, source, properties, triggerKeys, bindings + RiveBinding(key, to, initialSource), triggers)
+        val binding = RiveBinding(key, to, initialSource)
+        val updated = if (bindings.none { it.property.path == key.path }) bindings + binding
+        else {
+            Log.w("RiveAssetGenerator", "Duplicate binding for \"${key.path}\". Previous binding ignored; the last binding wins.")
+            bindings.map { if (it.property.path == key.path) binding else it }
+        }
+        return RiveConfiguration(path, source, properties, triggerKeys, updated, triggers)
     }
 
     /** Observe a native trigger firing. The latest callback for a path replaces the earlier one. */
