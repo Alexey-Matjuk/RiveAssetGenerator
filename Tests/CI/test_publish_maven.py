@@ -58,9 +58,36 @@ class TestMavenPublication(unittest.TestCase):
         api.responses[f"/actions/workflows/{Path(path).name}"] = {"id": run["workflow_id"], "path": path}
         env = {"GITHUB_WORKFLOW_SHA": SOURCE, "GITHUB_WORKFLOW_REF": f"{maven.github.REPOSITORY}/{maven.WORKFLOW}@refs/heads/main"}
         self.assertEqual(maven.checked_artifact(api, env, VERSION, RUN_ID, SOURCE, SOURCE)["id"], 9)
-        run["conclusion"] = "failure"
         with self.assertRaises(ValueError):
-            maven.checked_artifact(api, env, VERSION, RUN_ID, SOURCE, SOURCE)
+            maven.github.validate_run(api, RUN_ID, SOURCE, VERSION)
+        for key, wrong in (("conclusion", "failure"), ("status", "in_progress"), ("path", "other.yml"),
+                           ("actor", {"login": "someone-else"}), ("triggering_actor", {"login": "someone-else"})):
+            with self.subTest(key=key):
+                original = run[key]
+                run[key] = wrong
+                with self.assertRaises(ValueError):
+                    maven.checked_artifact(api, env, VERSION, RUN_ID, SOURCE, SOURCE)
+                run[key] = original
+
+    def test_manual_recovery_requires_exact_unambiguous_build_artifact(self):
+        env = {"GITHUB_WORKFLOW_SHA": SOURCE, "GITHUB_WORKFLOW_REF": f"{maven.github.REPOSITORY}/{maven.WORKFLOW}@refs/heads/main"}
+        self.assertEqual(maven.checked_artifact(FakeGitHub(), env, VERSION, RUN_ID, SOURCE, SOURCE)["id"], 9)
+        for fault in ("pagination", "duplicate", "origin", "readback"):
+            with self.subTest(fault=fault):
+                api = FakeGitHub()
+                artifacts = api.responses[f"/actions/runs/{RUN_ID}/artifacts?per_page=100"]
+                if fault == "pagination":
+                    artifacts["total_count"] = 2
+                elif fault == "duplicate":
+                    artifacts["total_count"] = 2
+                    artifacts["artifacts"] *= 2
+                elif fault == "origin":
+                    artifacts["artifacts"][0]["workflow_run"]["id"] = RUN_ID + 1
+                else:
+                    api.responses["/actions/artifacts/9"]["digest"] = "sha256:" + "0" * 64
+                with self.assertRaises(ValueError):
+                    maven.checked_artifact(api, env, VERSION, RUN_ID, SOURCE, SOURCE)
+                self.assertTrue(all(method == "GET" for method, _ in api.calls))
 
     def test_rejected_untrusted_workflow(self):
         api = FakeGitHub()
