@@ -12,6 +12,10 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from check_docs import check_release_readme
+from swiftpm_distribution import PUBLIC_REPOSITORY
+
 REPO = Path(__file__).resolve().parents[2]
 HOSTS = {
     "macos-aarch64": ("os(macOS) && arch(arm64)", ["arm64-apple-macosx"]),
@@ -70,6 +74,9 @@ class SwiftPMDistributionTests(unittest.TestCase):
             shutil.copyfile(REPO / name, self.repo / name)
         for notice in ("LICENSE", "LICENSE.Rive", "LICENSE.StaticSDK"):
             shutil.copyfile(REPO / notice, self.repo / notice)
+        for document in ("README.md", "docs/development.md"):
+            (self.repo / document).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO / document, self.repo / document)
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-qm", "Packaging fixture")
         self.archives = self.root / "host-artifacts"
@@ -101,6 +108,12 @@ class SwiftPMDistributionTests(unittest.TestCase):
         self.assertEqual(record["sourceTree"], git(self.repo, "rev-parse", "HEAD^{tree}"))
         self.assertEqual(record["runtimeCommit"], self.runtime_commit)
         self.assertEqual(record["version"], version)
+        readme = (package / "README.md").read_text()
+        source = record["sourceCommit"]
+        self.assertIn(f"/blob/{source}/README.md#", readme)
+        self.assertEqual(check_release_readme(readme, PUBLIC_REPOSITORY, source,
+            {str(path.relative_to(package)) for path in package.rglob("*") if path.is_file()},
+            lambda name: subprocess.check_output(["git", "-C", str(self.repo), "show", f"{source}:{name}"])), [])
         self.assertEqual(set(record["hosts"]), set(hosts))
         self.assertEqual(set(record), {"sourceCommit", "sourceTree", "runtimeCommit", "version", "hosts",
                                       "pluginSHA256", "packageManifestSHA256", "librarySourceSHA256"})

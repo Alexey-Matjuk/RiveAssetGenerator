@@ -486,7 +486,8 @@ class CompleteKitTests(unittest.TestCase):
             (runtime / "fixture").write_text("Runtime fixture")
             git(runtime, "add", "."); git(runtime, "commit", "-qm", "Runtime")
             git(repo, "-c", "protocol.file.allow=always", "submodule", "add", str(runtime), "Sources/RiveRuntimeC/Runtime")
-            for rel in (PLUGIN, *LIBRARY_SOURCES, "LICENSE", "LICENSE.Rive", "LICENSE.StaticSDK", "tools/swiftpm_distribution.py", "tools/central_bundle.py", "tools/verify_release_kit.py"):
+            for rel in (PLUGIN, *LIBRARY_SOURCES, "LICENSE", "LICENSE.Rive", "LICENSE.StaticSDK", "tools/swiftpm_distribution.py", "tools/central_bundle.py", "tools/verify_release_kit.py",
+                        "tools/check_docs.py", "tools/ci_change_scope.py", "README.md", "docs/development.md"):
                 (repo / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(REPO / rel, repo / rel)
             (repo / ".gitignore").write_text("__pycache__/\n")
@@ -526,6 +527,8 @@ class CompleteKitTests(unittest.TestCase):
             # Publication workflow can advance main after preparation, without
             # running any historical source or requiring another native build.
             (repo / "publish-workflow.txt").write_text("new trusted publishing workflow")
+            original_readme = (repo / "README.md").read_text()
+            (repo / "README.md").write_text(original_readme.replace("## Quick Start", "## Getting Started"))
             git(repo, "add", "."); git(repo, "commit", "-qm", "Publisher on main")
             archive = root / "kit.zip"
             with ZipFile(archive, "w") as zipped:

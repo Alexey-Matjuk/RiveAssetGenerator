@@ -82,6 +82,17 @@ let package = Package(name: "RiveAssetGenerator", platforms: [.iOS(.v14), .macOS
 '''.encode()
 
 
+def package_readme(version, source_sha):
+    return ("# RiveAssetGenerator\n\n"
+        f"SwiftPM binary distribution `{version}`. [Source]({PUBLIC_REPOSITORY}/tree/{source_sha}).\n\n"
+        "Attach `RiveCatalogPlugin` to the consuming target and link `RiveAssetCore` "
+        "(metadata only) or `RiveAssetRuntime` (Apple playback and data binding). The host tool is downloaded "
+        "from the release and is not linked into the app.\n\n"
+        f"[Quick start]({PUBLIC_REPOSITORY}/blob/{source_sha}/README.md#quick-start) · "
+        f"[Development & releases]({PUBLIC_REPOSITORY}/blob/{source_sha}/docs/development.md)\n\n"
+        "[MIT](LICENSE) · [Rive/Skia notices](LICENSE.Rive) · [Linux static SDK notices](LICENSE.StaticSDK)\n")
+
+
 def expect(condition, message):
     if not condition:
         raise ValueError(message)
@@ -271,14 +282,7 @@ def build_distribution(repo, archives, output, version, test_host=None):
     for directory in (package, assets):
         (directory / "RELEASE.json").write_bytes(json_bytes(record))
     write_checksum(assets / "RELEASE.json")
-    (package / "README.md").write_text("# RiveAssetGenerator\n\n"
-        f"SwiftPM binary distribution `{version}`. [Source]({PUBLIC_REPOSITORY}/tree/{source['sourceCommit']}).\n\n"
-        "Attach `RiveCatalogPlugin` to the consuming target and link `RiveAssetCore` "
-        "(metadata only) or `RiveAssetRuntime` (Apple playback and data binding). The host tool is downloaded "
-        "from the release and is not linked into the app.\n\n"
-        f"[Quick start]({PUBLIC_REPOSITORY}/blob/{source['sourceCommit']}/README.md#setup) · "
-        f"[Development & releases]({PUBLIC_REPOSITORY}/blob/{source['sourceCommit']}/docs/development.md)\n\n"
-        "[MIT](LICENSE) · [Rive/Skia notices](LICENSE.Rive) · [Linux static SDK notices](LICENSE.StaticSDK)\n")
+    (package / "README.md").write_text(package_readme(version, source["sourceCommit"]), encoding="utf-8")
     for host, record in records.items():
         print(host, record["swiftPMArchive"], record["swiftPMArchiveSHA256"])
     print("Source", source["sourceCommit"], "runtime", source["runtimeCommit"])
