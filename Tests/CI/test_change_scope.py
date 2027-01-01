@@ -81,6 +81,7 @@ class ChangeScopeTests(unittest.TestCase):
                     "Examples/iOS/RiveBindingExample/App.swift",
                     "Examples/iOS/RiveBindingExampleUITests/BindingExampleUITests.swift",
                     "Examples/iOS/RiveBindingExample.xcodeproj/project.pbxproj",
+                    "Examples/iOS/RiveBindingExample.xcodeproj/project.xcproj",
                     "Tests/Smoke/apple-bindings.sh", "Tests/Smoke/ios-example.sh"),
             ANDROID: ("android-libraries/rive-asset-core/src/commonMain/kotlin/Core.kt",
                       "android-libraries/rive-asset-runtime/src/test/kotlin/Test.kt",
