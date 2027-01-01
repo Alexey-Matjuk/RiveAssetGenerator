@@ -15,6 +15,7 @@ from zipfile import BadZipFile, ZipFile
 
 import swiftpm_distribution as distribution
 import central_bundle as central
+from check_docs import check_release_readme
 
 MAX_KIT = 1024 * 1024 * 1024
 MAX_FILES = 4096
@@ -177,16 +178,11 @@ def verify(root, checkout, source_sha, version):
            "Host-conditional manifest differs from reviewed packager output")
     expect(b"artifactbundleindex" not in manifest, "Unexpected artifact index")
     readme = (package / "README.md").read_text()
-    repo_url = distribution.PUBLIC_REPOSITORY
-    expect(readme == "# RiveAssetGenerator\n\n"
-           f"SwiftPM binary distribution `{version}`. [Source]({repo_url}/tree/{source_sha}).\n\n"
-           "Attach `RiveCatalogPlugin` to the consuming target and link `RiveAssetCore` "
-           "(metadata only) or `RiveAssetRuntime` (Apple playback and data binding). The host tool is downloaded "
-           "from the release and is not linked into the app.\n\n"
-           f"[Quick start]({repo_url}/blob/{source_sha}/README.md#setup) · "
-           f"[Development & releases]({repo_url}/blob/{source_sha}/docs/development.md)\n\n"
-           "[MIT](LICENSE) · [Rive/Skia notices](LICENSE.Rive) · [Linux static SDK notices](LICENSE.StaticSDK)\n",
+    expect(readme == distribution.package_readme(version, source_sha),
            "Thin README differs from reviewed packager output")
+    errors = check_release_readme(readme, distribution.PUBLIC_REPOSITORY, source_sha,
+                                  expected_package, source_bytes)
+    expect(not errors, "\n".join(errors))
 
     def checked_sidecar(path, checksum):
         expect(SHA.fullmatch(checksum) and file_digest(path) == checksum, f"SHA-256 mismatch: {path.name}")
