@@ -38,18 +38,7 @@ def checked_artifact(api, env, version, run_id, source, head):
            not env.get("ARTIFACT_ID") and not env.get("ARTIFACT_DIGEST"), "Unexpected Maven workflow caller")
     run = api.json(f"/actions/runs/{run_id}")
     path = run.get("path")
-    expect(path in (github.SOURCE_WORKFLOW, github.COMBINED_WORKFLOW), "Not a release build run")
-    repo = github.validate_run_identity(api, run_id, source, path, "completed", "success")
-    artifacts = api.json(f"/actions/runs/{run_id}/artifacts?per_page=100")
-    expect(artifacts["total_count"] == len(artifacts["artifacts"]), "Unexpected artifact pagination")
-    matches = [a for a in artifacts["artifacts"] if a["name"] == f"release-kit-{version}"]
-    expect(len(matches) == 1, "Expected one release kit")
-    artifact = matches[0]
-    github.validate_artifact(artifact, repo, run_id, source, version)
-    exact = api.json(f"/actions/artifacts/{artifact['id']}")
-    expect(all(exact[k] == artifact[k] for k in ("id", "name", "digest", "size_in_bytes", "expired", "workflow_run")),
-           "Artifact metadata changed")
-    return artifact
+    return github.validate_run(api, run_id, source, version, workflow_path=path)
 
 
 def checked_release(api, root, version, source):

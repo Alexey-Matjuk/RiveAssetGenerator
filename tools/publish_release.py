@@ -197,9 +197,10 @@ def validate_artifact(artifact, repo, run_id, source, version):
            origin["head_sha"] == source, "Artifact does not belong to the approved run")
 
 
-def validate_run(api, run_id, source, version):
-    # Standalone recovery keeps requiring a completed, successful Build run.
-    repo = validate_run_identity(api, run_id, source, SOURCE_WORKFLOW, "completed", "success")
+def validate_run(api, run_id, source, version, *, workflow_path=SOURCE_WORKFLOW):
+    # GitHub recovery defaults to Build only; Maven also accepts a completed combined run.
+    expect(workflow_path in (SOURCE_WORKFLOW, COMBINED_WORKFLOW), "Not a release build run")
+    repo = validate_run_identity(api, run_id, source, workflow_path, "completed", "success")
     artifacts = api.json(f"/actions/runs/{run_id}/artifacts?per_page=100")
     expect(artifacts["total_count"] == len(artifacts["artifacts"]), "Unexpected paginated release artifacts")
     matches = [a for a in artifacts["artifacts"] if a["name"] == f"release-kit-{version}"]
