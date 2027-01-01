@@ -24,11 +24,14 @@ APK resource packaging (Android SDK 36 required).
 
 ## CI
 
-The [CI workflow](../.github/workflows/native-metadata.yml) selects its
-validation scope automatically on pull requests and pushes to `main`.
-The [change classifier](../tools/ci_change_scope.py) reads the Git diff using
+The [CI workflow](../.github/workflows/native-metadata.yml) selects the
+validation scope of ordinary pull requests automatically. The
+[change classifier](../tools/ci_change_scope.py) reads the Git diff using
 the trusted base commit's classifier; missing or ambiguous history defaults
-to both platforms.
+to both platforms. A pull request from `release/*` into `main` always runs
+both platforms, even for documentation-only changes. A push to `main`
+runs full standard validation unless the exact release merge has verified
+already-passing CI.
 
 | Mode | When | Native hosts / app checks |
 | --- | --- | --- |
@@ -36,6 +39,9 @@ to both platforms.
 | Apple | Only Apple runtime, iOS example/tests and Apple-only smoke tests | macOS arm64; native tests, Apple integration and iOS UI |
 | Android | Only Kotlin libraries, Gradle plugin, Android example/tests and Android-only smoke tests | Linux x86_64; native host tests, Kotlin/Android integration and Android UI |
 | Standard (both) | Common generator, metadata/native runtime, SwiftPM Core/plugin, shared dependencies/fixtures, CI rules, unknown paths, or mixed platform changes | macOS arm64 and Linux x86_64; both platform suites |
+| Release PR | `release/*` → `main`, regardless of changes | macOS arm64 and Linux x86_64; both platform suites |
+| Main push | No matching proof of passing release CI | macOS arm64 and Linux x86_64; both platform suites |
+| Verified release merge | Main push with the exact fully validated release tree and base | None; required CI reports the previous complete run |
 | Full | Manual CI | macOS arm64 and Linux x86_64; both platform suites plus source-backed SwiftPM consumers |
 
 The classifier routes only explicitly platform-owned paths, never individual
@@ -47,11 +53,11 @@ mixed with platform code requires Standard validation. Docs alongside
 platform code do not broaden the selected platform. Both old and new sides
 of a rename are classified.
 
-Every CI run checks tracked relative Markdown links (not external links),
-Python tests for the CI/release tools, and the classifier.
-The tests execute the actual workflow scope shell and gate using real temporary
-Git histories for Fast, Apple, Android, shared and manual changes. Fast also
-checks diff whitespace.
+Every non-reused CI run checks tracked relative Markdown links (not external
+links), Python tests for the CI/release tools, and the classifier. Fast also
+checks diff whitespace. The tests execute the actual workflow scope shell and
+gate using temporary Git histories for Fast, Apple, Android, shared, release
+and manual changes.
 
 Each selected host runs two independent validation jobs in parallel, using the
 same [reusable native workflow](../.github/workflows/native-validation.yml).
@@ -67,7 +73,9 @@ macOS Gradle consumer; Apple-only validation still checks the release executable
 The final required `CI` job waits for all four named results. It validates the
 exact selected host plan and requires every selected debug/release job to pass
 and every unselected job to be explicitly skipped. Cancellation, failure,
-incomplete results and unexpected skips never pass. The final Markdown table
+incomplete results and unexpected skips never pass. The only reuse exception
+is a verified release merge to `main`: the gate requires all four jobs to be
+explicitly skipped in the new run and links to the earlier fully passing run. The final Markdown table
 and log lines always list these four lanes in the same order (Apple debug,
 Apple release, Linux debug, Linux release), regardless of which job finished
 first; each lane's stage report also follows a fixed order. The platform jobs
@@ -84,9 +92,27 @@ incomplete/cancelled validation and links to the run. No raw step output or
 credentials are copied into the summary. Android consumer builds include
 Gradle stack traces in the job log for underlying packaging and compiler errors.
 
+The successful full standard release PR gate records a small immutable
+Actions artifact containing the actual tested merge tree, base and head
+commits, PR and run/attempt identity. On a push to `main`,
+[release CI proof verification](../tools/ci_release_proof.py) checks the
+merged same-repository release PR, the exact CI workflow, its completed
+successful run and all six successful jobs, the artifact digest and its
+contents. The recorded base must equal the pre-push main commit, and the
+recorded Git tree must equal the pushed tree (including workflow files,
+submodule references and modes). Merge and squash commits may have different
+commit SHAs without changing their trees. Missing, expired, invalid or
+unavailable evidence, a newer base, or any differing tree results in full
+standard CI, not a skipped or failed verification gate. Manual CI always
+runs fully and never uses this proof. Real release publication is not used
+to test the routing: disposable local Git repositories and mocked GitHub
+responses cover both the reuse and full-fallback paths.
+
 Release artifact preparation remains an independent comprehensive two-host
 build and consumer/package validation, with no classifier or compiler cache.
-Run full manual CI (including both UI suites) before publishing a release.
+Publish only after the release PR's complete CI and either verified reuse or
+full standard CI on the merged main commit. Full manual CI remains available
+when additional source-backed SwiftPM validation is needed.
 
 The pinned Swift toolchain setup validates the exact requested version.
 A verified transient Swift download failure can retry setup once; the
@@ -116,7 +142,10 @@ elapsed build time.
 allow the default-branch cache to be restored by all branches and PRs with
 the same compatible key; PRs can also restore their target base branch's cache.
 GitHub deliberately isolates caches created by a PR to that PR's merge ref.
-Successful trusted main pushes save to the shared default-branch cache.
+Successful trusted main pushes that execute native validation save to the
+shared default-branch cache. A verified release merge does not launch extra
+native runners solely to seed caches; the existing manual warmer can seed
+the default branch if its compiler cache is cold.
 The [cache warming workflow](../.github/workflows/warm-compiler-cache.yml)
 also seeds trusted `release/*` base branches on push, so PRs against a
 release branch can share its cache without re-running the full UI suite
@@ -165,7 +194,7 @@ normal consumer builds.
 
 | Test group | macOS arm64 | Linux x86_64 | Verifies |
 | --- | :---: | :---: | --- |
-| CI tools and documentation | — | ✓ (every run) | Python tests for scope, gate, cache, toolchain setup, release packaging and publication; tracked relative Markdown links |
+| CI tools and documentation | — | ✓ (non-reused runs) | Python tests for scope, gate, cache, toolchain setup, release packaging and publication; tracked relative Markdown links |
 | Generator unit tests | ✓ | ✓ | Swift Testing: metadata reader, typed source emitters, CLI |
 | [SwiftPM resources](../Tests/Smoke/swiftpm-resources.sh) | ✓ | ✓ | Swift Testing checks metadata and resource ownership in a real generated consumer; incremental plugin builds use the freshly built executable; manual CI also tests source-backed SwiftPM |
 | Release-mode generator | ✓ | ✓ | Build and run the CLI and validate host architecture, size and dynamic dependencies (static Linux binary) |

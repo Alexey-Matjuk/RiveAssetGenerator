@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 
 from ci_change_scope import ANDROID, APPLE, AUTOMATION, DOCS, FULL
 
@@ -38,7 +39,8 @@ def lane_result(lanes, key):
     return value if isinstance(value, str) and value in RESULTS else "unknown"
 
 
-def evaluate(classify, scope, lanes, matrix=None, event="pull_request"):
+def evaluate(classify, scope, lanes, matrix=None, event="pull_request",
+             base_ref="", head_ref="", reuse_run=""):
     values = [lane_result(lanes, key) for key, _, _ in LANES]
     if classify == "cancelled" or "cancelled" in values:
         return False, "cancelled", "Required validation was cancelled or superseded; no passing result."
@@ -48,13 +50,20 @@ def evaluate(classify, scope, lanes, matrix=None, event="pull_request"):
         return False, "incomplete", "Change classification did not return a recognized scope."
     if event not in {"pull_request", "push", "workflow_dispatch"}:
         return False, "incomplete", "Unexpected validation event."
-    if event == "workflow_dispatch" and scope != FULL:
-        return False, "incomplete", "Manual validation must select every native host."
+    full_required = event in {"push", "workflow_dispatch"} or (
+        event == "pull_request" and base_ref == "main" and head_ref.startswith("release/"))
+    if full_required and scope != FULL:
+        return False, "incomplete", "Release, main push and manual validation require full scope."
     expected = required_matrix(scope, event)
     if matrix != expected:
         return False, "incomplete", "Selected native host matrix does not match the required scope."
     if not isinstance(lanes, dict) or set(lanes) != {key for key, _, _ in LANES}:
         return False, "incomplete", "Native job results are missing or unexpected."
+    if reuse_run:
+        if (event != "push" or scope != FULL or not re.fullmatch(r"[1-9][0-9]*", reuse_run) or
+                any(value != "skipped" for value in values)):
+            return False, "incomplete", "Unexpected release proof or native job result."
+        return True, "reused", "The exact merged tree already passed full release CI."
     selected = selected_lanes(scope, event)
     if any(lane_result(lanes, key) == "failure" for key in selected):
         return False, "failed", "Native validation failed; inspect the platform job summary and failed step."
@@ -81,6 +90,9 @@ def main():
     parser.add_argument("--lanes", required=True)
     parser.add_argument("--matrix", required=True)
     parser.add_argument("--event", required=True)
+    parser.add_argument("--base-ref", default="")
+    parser.add_argument("--head-ref", default="")
+    parser.add_argument("--reuse-run", default="")
     args = parser.parse_args()
     try:
         matrix = json.loads(args.matrix)
@@ -90,11 +102,16 @@ def main():
         lanes = json.loads(args.lanes)
     except (ValueError, TypeError):
         lanes = None
-    success, kind, detail = evaluate(args.classify, args.scope, lanes, matrix, args.event)
+    success, kind, detail = evaluate(args.classify, args.scope, lanes, matrix, args.event,
+                                     args.base_ref, args.head_ref, args.reuse_run)
     print(f"CI result: {kind.upper()}: {detail}")
-    native = ("skipped" if not selected_lanes(args.scope, args.event) else "success") if success else kind
+    native = ("reused" if kind == "reused" else
+              ("skipped" if not selected_lanes(args.scope, args.event) else "success") if success else kind)
     print(f"Classification={args.classify}; scope={args.scope}; native={native}")
     rows = lane_rows(lanes, args.scope, args.event)
+    if kind == "reused":
+        rows = [(label, "previously passed", result) for label, _, result in rows]
+        print(f"Verified release CI run: {args.reuse_run}")
     for label, requirement, result in rows:
         print(f"{label}: {result} ({requirement})")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -102,9 +119,14 @@ def main():
         with open(summary, "a", encoding="utf-8") as out:
             out.write(f"### CI: {kind.upper()}\n\n{detail}\n\n")
             out.write(f"Classification: {args.classify}; scope: {args.scope}; native: {native}.\n\n")
+            if kind == "reused":
+                server, repo = os.environ.get("GITHUB_SERVER_URL"), os.environ.get("GITHUB_REPOSITORY")
+                if server and repo:
+                    out.write(f"[Full release CI already passed]({server}/{repo}/actions/runs/{args.reuse_run}).\n\n")
             if isinstance(matrix, dict) and matrix == required_matrix(args.scope, args.event):
                 hosts = ", ".join(row["host"] for row in matrix["include"]) or "none"
-                out.write(f"Selected hosts: {hosts}.\n\n")
+                label = "Previously validated hosts" if kind == "reused" else "Selected hosts"
+                out.write(f"{label}: {hosts}.\n\n")
             out.write("| Validation lane | Selection | Result |\n| --- | --- | --- |\n")
             for label, requirement, result in rows:
                 out.write(f"| {label} | {requirement} | {result} |\n")

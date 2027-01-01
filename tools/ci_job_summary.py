@@ -11,6 +11,7 @@ from pathlib import Path
 STAGES = {
     "lane": ("Verify validation lane and runner", "classification / runner configuration"),
     "checkout": ("Checkout repository", "checkout / infrastructure (cause unclassified)"),
+    "release-reuse": ("Verify exact previously tested release merge", "release CI proof lookup"),
     "scope": ("Select validation scope", "classification / configuration"),
     "docs-check": ("Check Markdown and offline CI tests", "validation / test"),
     "whitespace": ("Check diff whitespace", "validation"),
@@ -126,6 +127,10 @@ def render(host, status, steps, run_url=None, attempt="1", lane=None, warm_only=
     elif status == "cancelled":
         lines += ["Validation was interrupted or superseded; not a passing result.", ""]
     elif status == "success":
+        prior = output(steps, "release-reuse", "run_id")
+        if host == "classification" and isinstance(prior, str) and re.fullmatch(r"[1-9][0-9]*", prior):
+            lines += ["The exact merged tree already passed complete release CI; "
+                      "documentation and native jobs do not repeat.", ""]
         lines += ["Cache-only workflow completed; this is not the required CI gate." if warm_only
                   else "Selected checks completed successfully.", ""]
     elif status in {"unknown", "skipped"}:
