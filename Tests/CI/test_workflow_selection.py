@@ -58,14 +58,14 @@ class WorkflowSelectionTests(unittest.TestCase):
         self.git("commit", "-qm", "fixture", "--allow-empty")
         return self.git("rev-parse", "HEAD")
 
-    def select(self, paths, event="pull_request"):
+    def select(self, paths, event="pull_request", base_ref="main", head_ref="feature/fixture"):
         self.git("reset", "--hard", self.base)
         for path in paths:
             self.write(path, "changed\n")
         head = self.commit()
         output = self.runner_temp / "output"
         output.write_text("")
-        env = {**os.environ, "EVENT_NAME": event, "BASE_SHA": self.base, "HEAD_SHA": head,
+        env = {**os.environ, "EVENT_NAME": event, "BASE_REF": base_ref, "HEAD_REF": head_ref, "BASE_SHA": self.base, "HEAD_SHA": head,
                "RUNNER_TEMP": str(self.runner_temp), "GITHUB_OUTPUT": str(output)}
         subprocess.run(["bash", "-c", SCOPE_SCRIPT], cwd=self.repo, env=env,
                        check=True, stdout=subprocess.PIPE, text=True)
@@ -165,7 +165,7 @@ class WorkflowSelectionTests(unittest.TestCase):
         for key, scope, host, runner, lane in cases:
             block = re.search(rf"^  {key}:\n((?:    .+\n)+)", WORKFLOW, re.M)[1]
             self.assertIn("    needs: classify\n", block)
-            self.assertIn(f"    if: needs.classify.outputs.scope == 'full' || needs.classify.outputs.scope == '{scope}'\n", block)
+            self.assertIn(f"    if: needs.classify.outputs.reuse_run == '' && (needs.classify.outputs.scope == 'full' || needs.classify.outputs.scope == '{scope}')\n", block)
             self.assertIn("    uses: ./.github/workflows/native-validation.yml\n", block)
             self.assertNotIn("warm_only", block)
             self.assertIn(f"      host: {host}\n      runner: {runner}\n      lane: {lane}\n", block)
@@ -175,7 +175,11 @@ class WorkflowSelectionTests(unittest.TestCase):
         self.assertIn("name: CI", WORKFLOW.split("  ci:\n", 1)[1])
         # No arbitrary runner/matrix job can substitute for a missing phase.
         self.assertNotIn("fail-fast:", WORKFLOW)
-        self.assertNotIn("continue-on-error", WORKFLOW)
+        # Only optional proof artifact storage may fail without affecting
+        # CI; no classification, build, test, or required gate may do so.
+        proof_upload = WORKFLOW.split("      - name: Preserve release validation proof", 1)[1].split("      - name:", 1)[0]
+        self.assertEqual(WORKFLOW.count("continue-on-error"), 1)
+        self.assertIn("continue-on-error: true", proof_upload)
         self.assertEqual(NATIVE.count("      RIVE_CI_SWIFT_WARNINGS_AS_ERRORS: '1'"), 1)
 
     def test_all_required_test_steps_have_the_correct_lane_and_dependencies(self):
@@ -308,6 +312,55 @@ class WorkflowSelectionTests(unittest.TestCase):
             cwd=self.repo, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0, result.stdout)
 
-    def test_main_push_uses_same_safe_platform_rules(self):
-        self.verify(self.select(["gradle-plugin/build.gradle.kts"], "push"), "android",
-                    ["linux-x86_64"], "push")
+    def test_main_push_without_proof_uses_every_host(self):
+        for path in ("README.md", "gradle-plugin/build.gradle.kts", "Sources/RiveAssetRuntime/Rive.swift"):
+            self.verify(self.select([path], "push"), "full",
+                        ["macos-aarch64", "linux-x86_64"], "push")
+
+    def test_release_pr_to_main_forces_full_scope_for_every_change(self):
+        for path in ("README.md", "gradle-plugin/build.gradle.kts", "Sources/RiveAssetRuntime/Rive.swift"):
+            self.verify(self.select([path], head_ref="release/fake"), "full",
+                        ["macos-aarch64", "linux-x86_64"])
+
+    def test_ordinary_pr_into_release_keeps_scoped_checks(self):
+        self.verify(self.select(["README.md"], base_ref="release/fake"), "docs", [])
+        self.verify(self.select(["gradle-plugin/build.gradle.kts"], base_ref="release/fake"),
+                    "android", ["linux-x86_64"])
+
+    def test_full_scope_and_proof_gate_enforced_independently(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "tools"))
+        from ci_gate import evaluate, required_matrix
+        all_hosts = ["macos-aarch64", "linux-x86_64"]
+        full = required_matrix("full", "push")
+        skipped = lane_results([])
+        self.assertTrue(evaluate("success", "full", skipped, full, "push", reuse_run="42")[0])
+        for scope in ("docs", "automation", "apple", "android"):
+            self.assertFalse(evaluate("success", scope, lane_results([]),
+                                      required_matrix(scope, "pull_request"),
+                                      "pull_request", "main", "release/fake")[0])
+            self.assertFalse(evaluate("success", scope, lane_results([]),
+                                      required_matrix(scope, "push"), "push")[0])
+        self.assertFalse(evaluate("success", "full", skipped, full, "push")[0])
+        self.assertFalse(evaluate("success", "full", skipped, full, "push", reuse_run="42;bad")[0])
+        self.assertFalse(evaluate("success", "full", skipped, full, "pull_request",
+                                  "main", "release/fake", "42")[0])
+        self.assertFalse(evaluate("success", "full", skipped, full, "workflow_dispatch", reuse_run="42")[0])
+        self.assertFalse(evaluate("success", "full", lane_results(all_hosts), full, "push", reuse_run="42")[0])
+        self.assertFalse(evaluate("failure", "full", skipped, full, "push", reuse_run="42")[0])
+        self.assertFalse(evaluate("success", "full", {**skipped, "apple_debug": "failure"},
+                                  full, "push", reuse_run="42")[0])
+        self.assertTrue(evaluate("success", "full", lane_results(all_hosts), full, "push")[0])
+
+    def test_release_proof_is_only_used_from_main_push_and_saved_after_passed_gate(self):
+        step = WORKFLOW.split("        id: release-reuse\n", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("if: github.event_name == 'push' && github.ref == 'refs/heads/main'", step)
+        self.assertIn("python3 tools/ci_release_proof.py verify || echo", step)
+        self.assertIn("id: docs-check\n        if: steps.release-reuse.outputs.run_id == ''", WORKFLOW)
+        proof = WORKFLOW.split("        id: release-proof\n", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("if: success() && github.event_name == 'pull_request' && github.base_ref == 'main'", proof)
+        self.assertIn("startsWith(github.head_ref, 'release/')", proof)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", proof)
+        self.assertLess(WORKFLOW.index("python3 tools/ci_gate.py"), WORKFLOW.index("python3 tools/ci_release_proof.py record"))
+        self.assertIn("name: release-ci-proof-${{ github.run_id }}-${{ github.run_attempt }}", WORKFLOW)
+        self.assertNotIn("pull_request_target:", WORKFLOW)
