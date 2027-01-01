@@ -95,7 +95,7 @@ public struct RiveCatalogBuilder: Sendable {
         }
         let missing = Set(aliases.keys).subtracting(resources)
         guard missing.isEmpty else { throw RiveMetadataError("Configured resources missing: \(missing.sorted().joined(separator: ", "))") }
-        return entries.sorted { $0.resource < $1.resource }
+        return entries
     }
 
     /// ASCII Swift/Kotlin-safe base; arbitrary Unicode and punctuation remain

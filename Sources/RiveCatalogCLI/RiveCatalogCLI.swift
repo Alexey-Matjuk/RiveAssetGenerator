@@ -30,7 +30,7 @@ struct RiveCatalogCLI {
     }
 
     private static func run() throws {
-        var args = Array(CommandLine.arguments.dropFirst())
+        var args = CommandLine.arguments.dropFirst()
         var format = "swift", output: String?, config: String?
         var bundleMode = SwiftBundleMode.target
         var resourceRoots: [URL] = []
