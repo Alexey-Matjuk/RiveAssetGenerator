@@ -56,6 +56,13 @@ if [[ "$mode" == --prepare-only ]]; then
     exit 0
 fi
 export ANDROID_SERIAL=emulator-5556
+# Build the app/test APKs before booting the emulator, so the readiness check
+# immediately precedes installation and instrumentation instead of compilation.
+gradle_args=(-p "$root/Examples/Android" --no-daemon --console=plain
+    -PriveExampleRepository="$repository" -PriveExamplePluginVersion="$version"
+    -Pandroid.enableAdditionalTestOutput=true -PriveExampleUiTests=true)
+gradle "${gradle_args[@]}" :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee "$artifacts/gradle-ui-build.txt"
+
 # Avoid silently testing a different or unaccelerated device.
 "$adb" devices -l | tee "$artifacts/devices-before.txt"
 if "$adb" devices | awk 'NR>1 && NF>1 { found=1 } END { exit !found }'; then
@@ -129,14 +136,17 @@ until [[ "$(timeout 5s "$adb" -s "$ANDROID_SERIAL" shell getprop sys.boot_comple
 done
 test "$("$adb" -s "$ANDROID_SERIAL" shell getprop ro.build.version.sdk | tr -d '\r')" = 36
 test "$("$adb" -s "$ANDROID_SERIAL" shell getprop ro.product.cpu.abi | tr -d '\r')" = x86_64
-"$adb" -s "$ANDROID_SERIAL" shell input keyevent 82
 "$adb" devices -l | tee "$artifacts/devices-ready.txt"
 # connectedDebugAndroidTest must run against this emulator, never silently skip.
 test "$("$adb" devices | awk 'NR>1 && $2=="device" { print $1 }')" = "$ANDROID_SERIAL"
 
-gradle -p "$root/Examples/Android" --no-daemon --console=plain \
-    -PriveExampleRepository="$repository" -PriveExamplePluginVersion="$version" \
-    -Pandroid.enableAdditionalTestOutput=true -PriveExampleUiTests=true :app:connectedDebugAndroidTest 2>&1 | tee "$artifacts/gradle-ui.txt"
+# shellcheck source=android-ui-readiness.sh
+source "$root/gradle-plugin/smoke/android-ui-readiness.sh"
+android_ui_ready
+if ! gradle "${gradle_args[@]}" :app:connectedDebugAndroidTest 2>&1 | tee "$artifacts/gradle-ui.txt"; then
+    android_ui_classify_failure
+    exit 1
+fi
 python3 - "$root/Examples/Android/app/build/outputs/androidTest-results" <<'PY'
 import pathlib
 import sys

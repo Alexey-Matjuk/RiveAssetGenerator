@@ -243,8 +243,11 @@ API 36 x86_64 AOSP emulator on that same runner using Google's supported
 [`swangle` graphics mode](https://developer.android.com/studio/run/emulator-acceleration)
 (SwiftShader with ANGLE), installs the example and its instrumentation test APK,
 and retains per-test screenshots, sampled pixel diagnostics and logs for seven
-days. The AOSP image omits unused Google Play services and passed all three
-unchanged tests in a same-APK comparison at the same API and viewport.
+days. Before instrumentation, it requires stable launcher window focus and may
+recover only a verified launcher3 ANR once on the disposable emulator; unresolved
+readiness or any failing test still fails CI. The AOSP image omits unused Google
+Play services and passed all three unchanged tests in a same-APK comparison at
+the same API and viewport.
 This graphics mode was selected by actual hosted rendering comparisons; direct and
 deprecated indirect SwiftShader both produced blank Rive scenes in the stock
 SDK and generated adapter on the tested runner. Neither UI suite requires a

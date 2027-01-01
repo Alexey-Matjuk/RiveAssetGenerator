@@ -52,6 +52,8 @@ class JobSummaryTests(unittest.TestCase):
         for kind, expected in (
             ("emulator_acceleration_unavailable", "KVM acceleration unavailable"),
             ("emulator_boot_failed", "provisioning/boot failed before tests"),
+            ("emulator_window_not_ready", "emulator window not ready before tests"),
+            ("emulator_launcher_anr", "launcher3 ANR observed; validation did not pass"),
             ("emulator_preexisting_device", "unexpected existing device"),
             ("android_sdk_setup_failed", "SDK setup failed before tests"),
             ("untrusted", "assertion or runner cause unclassified"),
