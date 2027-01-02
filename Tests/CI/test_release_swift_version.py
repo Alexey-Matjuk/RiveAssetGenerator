@@ -1,4 +1,4 @@
-"""Regression for Swiftly's transient selector and strict release provenance."""
+"""Regression for tool-generated Swift files and strict release provenance."""
 import json
 import os
 from pathlib import Path
@@ -43,13 +43,33 @@ class ReleaseSwiftVersionTests(unittest.TestCase):
         self.git("add", "tracked.txt")
         self.git("commit", "-qm", "Fixture source")
         self.selector = self.repo / ".swift-version"
+        self.lockfile = self.repo / "Package.resolved"
+        self.preserved = self.root / "host-Package.resolved"
+        self.host = "macos-aarch64"
+        shutil.copyfile(REPO / "Package.swift", self.repo / "Package.swift")
+        self.git("add", "Package.swift")
+        self.git("commit", "-qm", "Reviewed manifest")
 
     def git(self, *args):
         return subprocess.check_output(["git", "-C", str(self.repo), *args], stderr=subprocess.STDOUT).decode()
 
     def run_shell(self, script):
         return subprocess.run(["/bin/bash", "-c", "set -euo pipefail\n" + script], cwd=self.repo,
-                              env={**os.environ, "SWIFT_VERSION": VERSION}, text=True, capture_output=True, timeout=15)
+                              env={**os.environ, "SWIFT_VERSION": VERSION, "HOST": self.host,
+                                   "RUNNER_TEMP": str(self.root)}, text=True, capture_output=True, timeout=15)
+
+    def make_lockfile(self):
+        checkout = self.root / "build-before-smoke/checkouts/rive-ios"
+        checkout.mkdir(parents=True)
+        subprocess.run(["git", "-C", str(checkout), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "-c", "user.name=Regression Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "SDK fixture"], check=True)
+        revision = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
+        lock = {"version": 3, "originHash": "fixture", "pins": [{
+            "identity": "rive-ios", "kind": "remoteSourceControl",
+            "location": "https://github.com/rive-app/rive-ios.git",
+            "state": {"revision": revision, "version": "6.32.1"}}]}
+        self.lockfile.write_text(json.dumps(lock))
+        return lock
 
     def assert_success(self, result):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -78,12 +98,16 @@ class ReleaseSwiftVersionTests(unittest.TestCase):
         package = [sys.executable, str(self.repo / "tools/swiftpm_distribution.py"), "host", "--host", "linux-x86_64", "--binary", str(binary), "--output", str(self.root / "artifacts")]
         self.assert_success(self.run_shell(BEFORE))
         self.selector.write_bytes(VERSION.encode())
-        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "?? .swift-version\n")
+        self.make_lockfile()
+        lock_bytes = self.lockfile.read_bytes()
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "?? .swift-version\n?? Package.resolved\n")
         failed = subprocess.run(package, text=True, capture_output=True)
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn("Source checkout has changes", failed.stderr)
         self.assert_success(self.run_shell(CLEANUP))
         self.assertFalse(self.selector.exists())
+        self.assertFalse(self.lockfile.exists())
+        self.assertEqual(self.preserved.read_bytes(), lock_bytes)
         self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
         self.assert_success(subprocess.run(package, text=True, capture_output=True))
         provenance = json.loads((self.root / "artifacts/rive-catalog-linux-x86_64.zip.provenance.json").read_text())
@@ -125,6 +149,54 @@ class ReleaseSwiftVersionTests(unittest.TestCase):
         self.assert_success(self.run_shell(CLEANUP))
         self.assertEqual(self.selector.read_bytes(), b"changed by setup")
         self.assertIn(".swift-version", self.git("status", "--porcelain"))
+
+    def test_preexisting_untracked_lockfile_is_rejected(self):
+        self.lockfile.write_text("preexisting")
+        self.assertNotEqual(self.run_shell(BEFORE).returncode, 0)
+        self.assertEqual(self.lockfile.read_text(), "preexisting")
+
+    def test_generated_lockfile_wrong_pin_or_host_is_rejected(self):
+        self.assert_success(self.run_shell(BEFORE))
+        self.make_lockfile()
+        original = self.lockfile.read_text()
+        for field, value in (("version", "6.32.0"), ("revision", "0" * 40)):
+            changed = json.loads(original)
+            changed["pins"][0]["state"][field] = value
+            self.lockfile.write_text(json.dumps(changed))
+            self.assertNotEqual(self.run_shell(CLEANUP).returncode, 0)
+            self.assertTrue(self.lockfile.exists())
+        self.lockfile.write_text(original)
+        self.host = "linux-x86_64"
+        self.assertNotEqual(self.run_shell(CLEANUP).returncode, 0)
+        self.assertFalse(self.preserved.exists())
+        self.assertEqual(self.lockfile.read_text(), original)
+
+    def test_existing_preserved_lockfile_is_not_overwritten(self):
+        self.assert_success(self.run_shell(BEFORE))
+        self.make_lockfile()
+        original = self.lockfile.read_bytes()
+        self.preserved.write_text("keep me")
+        self.assertNotEqual(self.run_shell(CLEANUP).returncode, 0)
+        self.assertEqual(self.lockfile.read_bytes(), original)
+        self.assertEqual(self.preserved.read_text(), "keep me")
+
+    def test_lockfile_symlink_and_tracked_file_are_not_removed(self):
+        self.assert_success(self.run_shell(BEFORE))
+        source = self.root / "elsewhere"
+        source.write_text("keep me")
+        self.lockfile.symlink_to(source)
+        self.assertNotEqual(self.run_shell(CLEANUP).returncode, 0)
+        self.assertTrue(self.lockfile.is_symlink())
+        self.lockfile.unlink()
+        self.lockfile.write_text("reviewed")
+        self.git("add", "Package.resolved")
+        self.git("commit", "-qm", "Reviewed lockfile")
+        self.assert_success(self.run_shell(BEFORE))
+        self.lockfile.write_text("modified")
+        self.assert_success(self.run_shell(CLEANUP))
+        self.assertEqual(self.lockfile.read_text(), "modified")
+        self.assertIn("Package.resolved", self.git("status", "--porcelain"))
+        self.assertEqual(source.read_text(), "keep me")
 
     def test_missing_selector_is_noop(self):
         self.assert_success(self.run_shell(BEFORE))
