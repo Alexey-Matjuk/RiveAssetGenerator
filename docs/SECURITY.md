@@ -8,7 +8,7 @@ Security fixes are targeted at the latest stable release of TypeRive. Please che
 
 Please report suspected security vulnerabilities privately. Do not post exploit details, credentials, or confidential assets in public issues or pull requests.
 
-Use GitHub's private vulnerability reporting option in the repository's [security advisories](https://github.com/Alexey-Matjuk/TypeRive/security/advisories) when it is available. If it is unavailable, open an issue requesting a private security contact without describing the vulnerability or including sensitive information.
+Use [Report a vulnerability](https://github.com/Alexey-Matjuk/TypeRive/security/advisories/new) to send a private report directly to the repository maintainers through GitHub. A GitHub account is required. If you cannot access the form, open an issue requesting a private security contact without describing the vulnerability or including sensitive information.
 
 A useful report includes:
 
