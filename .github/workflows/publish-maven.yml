@@ -8,30 +8,18 @@ on:
         required: true
         type: string
       run_id:
-        description: 'Successful release build run ID'
+        description: 'Verified release kit run ID (successful build or Maven-only recovery)'
         required: true
         type: string
       source_sha:
         description: 'Exact source SHA of the published release'
         required: true
         type: string
-  workflow_call:
-    inputs:
-      version:
-        required: true
-        type: string
-      run_id:
-        required: true
-        type: string
-      source_sha:
-        required: true
-        type: string
-      artifact_id:
-        required: true
-        type: string
-      artifact_digest:
-        required: true
-        type: string
+      confirm_no_pending_deployment:
+        description: 'Confirmed no pending Central deployment (required for Maven-only recovery of a failed combined run)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -65,8 +53,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           RUN_ID: ${{ inputs.run_id }}
           SOURCE_SHA: ${{ inputs.source_sha }}
-          ARTIFACT_ID: ${{ inputs.artifact_id }}
-          ARTIFACT_DIGEST: ${{ inputs.artifact_digest }}
+          CONFIRM_NO_PENDING_DEPLOYMENT: ${{ inputs.confirm_no_pending_deployment }}
           MAVEN_SIGNING_CREDENTIALS: ${{ secrets.MAVEN_SIGNING_CREDENTIALS }}
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}

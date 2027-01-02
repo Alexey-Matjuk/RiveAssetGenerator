@@ -201,6 +201,10 @@ def validate_run(api, run_id, source, version, *, workflow_path=SOURCE_WORKFLOW)
     # GitHub recovery defaults to Build only; Maven also accepts a completed combined run.
     expect(workflow_path in (SOURCE_WORKFLOW, COMBINED_WORKFLOW), "Not a release build run")
     repo = validate_run_identity(api, run_id, source, workflow_path, "completed", "success")
+    return validated_run_artifact(api, repo, run_id, source, version)
+
+
+def validated_run_artifact(api, repo, run_id, source, version):
     artifacts = api.json(f"/actions/runs/{run_id}/artifacts?per_page=100")
     expect(artifacts["total_count"] == len(artifacts["artifacts"]), "Unexpected paginated release artifacts")
     matches = [a for a in artifacts["artifacts"] if a["name"] == f"release-kit-{version}"]

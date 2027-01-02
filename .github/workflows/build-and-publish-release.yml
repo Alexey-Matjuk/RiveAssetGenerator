@@ -39,16 +39,69 @@ jobs:
       artifact_id: ${{ needs.build.outputs.artifact_id }}
       artifact_digest: ${{ needs.build.outputs.artifact_digest }}
 
+  # Keep environment-scoped signing secrets on the owner-dispatched job.
+  # Reuse the publisher script, not a workflow_call carrying credentials.
   maven:
+    name: maven / publish
     needs: [build, publish]
-    if: needs.publish.result == 'success'
-    uses: ./.github/workflows/publish-maven.yml
+    if: >-
+      needs.publish.result == 'success' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'Alexey-Matjuk/TypeRive' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'Alexey-Matjuk' && github.triggering_actor == 'Alexey-Matjuk' &&
+      github.workflow_sha == github.sha
+    concurrency:
+      group: rive-assets-maven-publish
+      cancel-in-progress: false
     permissions:
       contents: read
       actions: read
-    with:
-      version: ${{ inputs.version }}
-      run_id: ${{ needs.build.outputs.run_id }}
-      source_sha: ${{ needs.build.outputs.source_sha }}
-      artifact_id: ${{ needs.build.outputs.artifact_id }}
-      artifact_digest: ${{ needs.build.outputs.artifact_digest }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: maven-central
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: false
+      - name: Verify, sign and publish Maven artifacts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          RUN_ID: ${{ needs.build.outputs.run_id }}
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ARTIFACT_DIGEST: ${{ needs.build.outputs.artifact_digest }}
+          MAVEN_SIGNING_CREDENTIALS: ${{ secrets.MAVEN_SIGNING_CREDENTIALS }}
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: python3 tools/publish_maven.py
+
+  maven-verify:
+    name: maven / verify
+    needs: maven
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          submodules: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          gradle-version: '8.14.1'
+          cache-disabled: true
+      - name: Verify public Maven plugin resolution
+        env:
+          VERSION: ${{ inputs.version }}
+        run: ./gradle-plugin/smoke/run.sh https://repo.maven.apache.org/maven2 "$VERSION"

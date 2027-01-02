@@ -28,7 +28,19 @@ class TestMavenPublication(unittest.TestCase):
         self.assertNotIn("secrets.", workflow.split("  verify:", 1)[1])
         combined = (root / "build-and-publish-release.yml").read_text()
         self.assertIn("needs: [build, publish]", combined)
-        self.assertIn("uses: ./.github/workflows/publish-maven.yml", combined)
+        self.assertNotIn("uses: ./.github/workflows/publish-maven.yml", combined)
+        self.assertNotIn("workflow_call:", workflow)
+        self.assertIn("confirm_no_pending_deployment:", workflow)
+        publish_job = combined.split("  maven:\n", 1)[1].split("  maven-verify:\n", 1)[0]
+        self.assertIn("environment: maven-central", publish_job)
+        self.assertIn("github.ref == 'refs/heads/main' && github.ref_protected", publish_job)
+        self.assertIn("github.actor == 'Alexey-Matjuk' && github.triggering_actor == 'Alexey-Matjuk'", publish_job)
+        self.assertIn("github.workflow_sha == github.sha", publish_job)
+        self.assertIn("group: rive-assets-maven-publish", publish_job)
+        self.assertIn("run: python3 tools/publish_maven.py", publish_job)
+        self.assertNotIn("secrets.", combined.split("  maven:\n", 1)[0])
+        self.assertNotIn("secrets.", combined.split("  maven-verify:\n", 1)[1])
+        self.assertNotIn("contents: write", publish_job)
 
     def test_setup_operations_fail_closed(self):
         configure.check_operation("initialize", [configure.SETUP])
@@ -68,6 +80,81 @@ class TestMavenPublication(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     maven.checked_artifact(api, env, VERSION, RUN_ID, SOURCE, SOURCE)
                 run[key] = original
+
+    def failed_maven_only_api(self):
+        api = FakeGitHub()
+        path = maven.github.COMBINED_WORKFLOW
+        run = api.responses[f"/actions/runs/{RUN_ID}"]
+        run.update(path=path, actor={"login": maven.github.OWNER},
+                   triggering_actor={"login": maven.github.OWNER},
+                   run_attempt=1, conclusion="failure")
+        api.responses[f"/actions/workflows/{Path(path).name}"] = {"id": run["workflow_id"], "path": path}
+        names = [("build / validate", "success"),
+                 ("build / host-cli (ubuntu-24.04, linux-x86_64)", "success"),
+                 ("build / host-cli (macos-26, macos-aarch64)", "success"),
+                 ("build / assemble", "success"), ("publish / publish", "success"),
+                 ("publish / verify", "success"), ("maven / publish", "failure"),
+                 ("maven / verify", "skipped")]
+        jobs = [{"id": index + 1, "name": name, "conclusion": conclusion,
+                 "run_id": RUN_ID, "head_sha": SOURCE, "run_attempt": 1, "status": "completed"}
+                for index, (name, conclusion) in enumerate(names)]
+        api.responses[f"/actions/runs/{RUN_ID}/jobs?per_page=100"] = {
+            "total_count": len(jobs), "jobs": jobs}
+        return api
+
+    def test_confirmed_maven_only_failure_recovers_exact_original_kit(self):
+        env = {"GITHUB_WORKFLOW_SHA": SOURCE,
+               "GITHUB_WORKFLOW_REF": f"{maven.github.REPOSITORY}/{maven.WORKFLOW}@refs/heads/main",
+               "CONFIRM_NO_PENDING_DEPLOYMENT": "true"}
+        api = self.failed_maven_only_api()
+        self.assertEqual(maven.checked_artifact(api, env, VERSION, RUN_ID, SOURCE, SOURCE)["id"], 9)
+        # GitHub release recovery cannot republish or accept a failed run.
+        with self.assertRaises(ValueError):
+            maven.github.validate_run(api, RUN_ID, SOURCE, VERSION,
+                                      workflow_path=maven.github.COMBINED_WORKFLOW)
+        self.assertTrue(all(method == "GET" for method, _ in api.calls))
+        for flag in ("", "false"):
+            with self.assertRaisesRegex(ValueError, "Confirm no pending"):
+                maven.checked_artifact(self.failed_maven_only_api(),
+                                       {**env, "CONFIRM_NO_PENDING_DEPLOYMENT": flag}, VERSION, RUN_ID, SOURCE, SOURCE)
+
+    def test_failed_combined_recovery_rejects_incomplete_or_unverified_stage(self):
+        env = {"GITHUB_WORKFLOW_SHA": SOURCE,
+               "GITHUB_WORKFLOW_REF": f"{maven.github.REPOSITORY}/{maven.WORKFLOW}@refs/heads/main",
+               "CONFIRM_NO_PENDING_DEPLOYMENT": "true"}
+        for index in range(6):
+            with self.subTest(failed_stage=index):
+                api = self.failed_maven_only_api()
+                api.responses[f"/actions/runs/{RUN_ID}/jobs?per_page=100"]["jobs"][index]["conclusion"] = "failure"
+                with self.assertRaisesRegex(ValueError, "Maven-only failure"):
+                    maven.checked_artifact(api, env, VERSION, RUN_ID, SOURCE, SOURCE)
+        for fault in ("missing", "duplicate", "pagination", "wronghead", "wrongrun",
+                      "wrongattempt", "inprogress", "rerun", "artifact"):
+            with self.subTest(fault=fault):
+                api = self.failed_maven_only_api()
+                result = api.responses[f"/actions/runs/{RUN_ID}/jobs?per_page=100"]
+                if fault == "missing":
+                    result["jobs"].pop()
+                    result["total_count"] -= 1
+                elif fault == "duplicate":
+                    result["jobs"][-1] = result["jobs"][0].copy()
+                elif fault == "pagination":
+                    result["total_count"] += 1
+                elif fault == "wronghead":
+                    result["jobs"][0]["head_sha"] = "b" * 40
+                elif fault == "wrongrun":
+                    result["jobs"][0]["run_id"] = RUN_ID + 1
+                elif fault == "wrongattempt":
+                    result["jobs"][0]["run_attempt"] = 2
+                elif fault == "inprogress":
+                    result["jobs"][0]["status"] = "in_progress"
+                elif fault == "rerun":
+                    api.responses[f"/actions/runs/{RUN_ID}"]["run_attempt"] = 2
+                else:
+                    api.responses["/actions/artifacts/9"]["digest"] = "sha256:" + "0" * 64
+                with self.assertRaises(ValueError):
+                    maven.checked_artifact(api, env, VERSION, RUN_ID, SOURCE, SOURCE)
+                self.assertTrue(all(method == "GET" for method, _ in api.calls))
 
     def test_manual_recovery_requires_exact_unambiguous_build_artifact(self):
         env = {"GITHUB_WORKFLOW_SHA": SOURCE, "GITHUB_WORKFLOW_REF": f"{maven.github.REPOSITORY}/{maven.WORKFLOW}@refs/heads/main"}

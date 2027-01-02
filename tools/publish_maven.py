@@ -38,7 +38,39 @@ def checked_artifact(api, env, version, run_id, source, head):
            not env.get("ARTIFACT_ID") and not env.get("ARTIFACT_DIGEST"), "Unexpected Maven workflow caller")
     run = api.json(f"/actions/runs/{run_id}")
     path = run.get("path")
+    if path == github.COMBINED_WORKFLOW and run.get("conclusion") == "failure":
+        expect(env.get("CONFIRM_NO_PENDING_DEPLOYMENT") == "true",
+               "Confirm no pending Central deployment before Maven recovery")
+        return checked_failed_maven_run(api, run, run_id, source, version)
     return github.validate_run(api, run_id, source, version, workflow_path=path)
+
+
+def checked_failed_maven_run(api, run, run_id, source, version):
+    # Only standalone Maven recovery may use a failed combined run.
+    # The entire build and GitHub publication, including attestation verify,
+    # must have succeeded. Keep generic GitHub release recovery success-only.
+    repo = github.validate_run_identity(api, run_id, source, github.COMBINED_WORKFLOW, "completed", "failure")
+    expect(run.get("run_attempt") == 1, "Recover only an original combined run")
+    expected = {
+        "build / validate": "success",
+        "build / host-cli (ubuntu-24.04, linux-x86_64)": "success",
+        "build / host-cli (macos-26, macos-aarch64)": "success",
+        "build / assemble": "success",
+        "publish / publish": "success",
+        "publish / verify": "success",
+        "maven / publish": "failure",
+        "maven / verify": "skipped",
+    }
+    result = api.json(f"/actions/runs/{run_id}/jobs?per_page=100")
+    jobs = result["jobs"]
+    expect(result["total_count"] == len(jobs) == len(expected) and
+           len({job["id"] for job in jobs}) == len(expected) and
+           len({job["name"] for job in jobs}) == len(expected) and
+           all(job["run_id"] == run_id and job["run_attempt"] == 1 and
+               job["head_sha"] == source and job["status"] == "completed" for job in jobs) and
+           {job["name"]: job["conclusion"] for job in jobs} == expected,
+           "Only an exact Maven-only failure after verified GitHub publication is recoverable")
+    return github.validated_run_artifact(api, repo, run_id, source, version)
 
 
 def checked_release(api, root, version, source):
@@ -178,6 +210,7 @@ def main():
                 return
             expect(env.get("GITHUB_RUN_ATTEMPT") == "1", "Inspect Central Portal; start a new manual run only if no deployment exists")
             bundle = Path(temp) / "central-upload.zip"
+            expect(all(credentials.values()), "Missing Maven credentials from maven-central environment")
             signing = json.loads(credentials["MAVEN_SIGNING_CREDENTIALS"])
             expect(set(signing) == {"key", "passphrase", "fingerprint"}, "Invalid signing credentials")
             fingerprint = signing["fingerprint"]
