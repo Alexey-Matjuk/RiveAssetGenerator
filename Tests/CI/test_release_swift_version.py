@@ -25,8 +25,11 @@ def step(name):
 
 
 BEFORE = step("Verify clean checkout before Swift setup")
-CLEANUP = step("Build and stage host binary").split("# Swiftly install --use", 1)[1]
-CLEANUP = "# Swiftly install --use" + CLEANUP.split("python3 tools/swiftpm_distribution.py host", 1)[0]
+BUILD = step("Build and stage host binary")
+CLEANUP_START = BUILD.index("# Swiftly install --use")
+RELOCATE_START = BUILD.index("# Remove the build directory")
+CLEANUP = BUILD[CLEANUP_START:RELOCATE_START]
+RELOCATE = next(line for line in BUILD.splitlines() if line.startswith("mv .build "))
 
 
 class ReleaseSwiftVersionTests(unittest.TestCase):
@@ -40,7 +43,8 @@ class ReleaseSwiftVersionTests(unittest.TestCase):
         self.git("config", "user.name", "Regression Test")
         self.git("config", "user.email", "test@example.invalid")
         (self.repo / "tracked.txt").write_text("source\n")
-        self.git("add", "tracked.txt")
+        (self.repo / ".gitignore").write_text(".build/\n")
+        self.git("add", "tracked.txt", ".gitignore")
         self.git("commit", "-qm", "Fixture source")
         self.selector = self.repo / ".swift-version"
         self.lockfile = self.repo / "Package.resolved"
@@ -59,10 +63,24 @@ class ReleaseSwiftVersionTests(unittest.TestCase):
                                    "RUNNER_TEMP": str(self.root)}, text=True, capture_output=True, timeout=15)
 
     def make_lockfile(self):
-        checkout = self.root / "build-before-smoke/checkouts/rive-ios"
-        checkout.mkdir(parents=True)
-        subprocess.run(["git", "-C", str(checkout), "init", "-q"], check=True)
-        subprocess.run(["git", "-C", str(checkout), "-c", "user.name=Regression Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "SDK fixture"], check=True)
+        # Model SwiftPM's actual layout: a working checkout borrowing objects
+        # from a local cached bare repository through an absolute alternate.
+        sdk_source = self.root / "sdk-source"
+        sdk_source.mkdir()
+        subprocess.run(["git", "-C", str(sdk_source), "init", "-q"], check=True)
+        (sdk_source / "sdk.txt").write_text("SDK fixture\n")
+        subprocess.run(["git", "-C", str(sdk_source), "add", "sdk.txt"], check=True)
+        subprocess.run(["git", "-C", str(sdk_source), "-c", "user.name=Regression Test",
+                        "-c", "user.email=test@example.invalid", "commit", "-qm", "SDK fixture"], check=True)
+        mirror = self.repo / ".build/repositories/rive-ios-fixture"
+        mirror.parent.mkdir(parents=True)
+        subprocess.run(["git", "clone", "--mirror", "-q", str(sdk_source), str(mirror)], check=True)
+        checkout = self.repo / ".build/checkouts/rive-ios"
+        checkout.parent.mkdir(parents=True)
+        subprocess.run(["git", "clone", "--shared", "-q", str(mirror), str(checkout)], check=True)
+        alternate = (checkout / ".git/objects/info/alternates").read_text().strip()
+        self.assertTrue(Path(alternate).is_absolute())
+        self.assertEqual(Path(alternate).resolve(), (mirror / "objects").resolve())
         revision = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
         lock = {"version": 3, "originHash": "fixture", "pins": [{
             "identity": "rive-ios", "kind": "remoteSourceControl",
@@ -104,14 +122,25 @@ class ReleaseSwiftVersionTests(unittest.TestCase):
         failed = subprocess.run(package, text=True, capture_output=True)
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn("Source checkout has changes", failed.stderr)
-        self.assert_success(self.run_shell(CLEANUP))
+        self.assert_success(self.run_shell(CLEANUP + "\n" + RELOCATE))
         self.assertFalse(self.selector.exists())
         self.assertFalse(self.lockfile.exists())
+        self.assertFalse((self.repo / ".build").exists())
         self.assertEqual(self.preserved.read_bytes(), lock_bytes)
         self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
         self.assert_success(subprocess.run(package, text=True, capture_output=True))
         provenance = json.loads((self.root / "artifacts/rive-catalog-linux-x86_64.zip.provenance.json").read_text())
         self.assertEqual(provenance["sourceCommit"], self.git("rev-parse", "HEAD").strip())
+        # Exercise the actual macOS host packager on the relocated dependency
+        # fixture, with the ARM64 Mach-O header expected by the packager.
+        mac_binary = self.root / "mac-rive-catalog"
+        mac_binary.write_bytes(b"\xcf\xfa\xed\xfe" + struct.pack("<I", 0x0100000C))
+        mac_package = [sys.executable, str(self.repo / "tools/swiftpm_distribution.py"),
+                       "host", "--host", "macos-aarch64", "--binary", str(mac_binary),
+                       "--output", str(self.root / "artifacts")]
+        self.assert_success(subprocess.run(mac_package, text=True, capture_output=True))
+        mac_provenance = json.loads((self.root / "artifacts/rive-catalog-macos-aarch64.zip.provenance.json").read_text())
+        self.assertEqual(mac_provenance["sourceCommit"], provenance["sourceCommit"])
         # An unrelated dirty file must still fail the original strict guard.
         (self.repo / "unexpected.txt").write_text("keep me")
         self.assert_success(self.run_shell(CLEANUP))
@@ -119,6 +148,35 @@ class ReleaseSwiftVersionTests(unittest.TestCase):
         failed = subprocess.run(package, text=True, capture_output=True)
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn("Source checkout has changes", failed.stderr)
+
+    def test_shared_checkout_validation_precedes_relocation(self):
+        self.assertLess(CLEANUP_START, RELOCATE_START)
+        self.assert_success(self.run_shell(BEFORE))
+        self.make_lockfile()
+        lock_bytes = self.lockfile.read_bytes()
+        self.assert_success(self.run_shell(CLEANUP + "\n" + RELOCATE))
+        self.assertEqual(self.preserved.read_bytes(), lock_bytes)
+        self.assertFalse(self.lockfile.exists())
+        # Reproduce the hosted failure exactly. Moving .build invalidates the
+        # working checkout's absolute alternate; this is not safe to inspect
+        # after relocation. The binary smoke itself no longer needs .build.
+        relocated = self.root / "build-before-smoke/checkouts/rive-ios"
+        status = subprocess.run(["git", "-C", str(relocated), "status", "--porcelain",
+                                 "--untracked-files=all"], text=True, capture_output=True)
+        self.assertNotEqual(status.returncode, 0)
+        self.assertIn("alternate object path", status.stderr)
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
+
+    def test_modified_shared_dependency_is_rejected(self):
+        self.assert_success(self.run_shell(BEFORE))
+        self.make_lockfile()
+        original = self.lockfile.read_bytes()
+        (self.repo / ".build/checkouts/rive-ios/sdk.txt").write_text("modified SDK\n")
+        result = self.run_shell(CLEANUP)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Unexpected or modified Apple SDK dependency", result.stderr)
+        self.assertEqual(self.lockfile.read_bytes(), original)
+        self.assertFalse(self.preserved.exists())
 
     def test_preexisting_untracked_selector_is_not_accepted(self):
         self.selector.write_bytes(VERSION.encode())
