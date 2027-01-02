@@ -157,6 +157,7 @@ expected = {
     "initialAndTwoWayBindingAndIndependentPlayback",
     "authoredNaturalSizeRespectsParentConstraints",
     "namedPresetTriggerCallbacksDoNotReplayDisabledEvents",
+    "loadingFailuresAreNonfatalAndReportedOnce",
 }
 cases = {}
 for result in pathlib.Path(sys.argv[1]).rglob("*.xml"):
@@ -167,5 +168,5 @@ assert set(cases) == expected, f"Missing UI test cases: {expected - set(cases)}"
 for name, found in cases.items():
     assert len(found) == 1, f"Expected exactly one execution of {name}"
     assert not any(found[0].find(tag) is not None for tag in ("failure", "error", "skipped")), name
-print("Verified all three required Android instrumentation cases executed and passed.")
+print(f"Verified all {len(expected)} required Android instrumentation cases executed and passed.")
 PY

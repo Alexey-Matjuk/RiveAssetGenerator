@@ -97,16 +97,21 @@ private fun rememberRiveSystemReducedMotion(respect: Boolean): Boolean {
             if (!active) return
             active = false
             try { lifecycle.removeObserver(lifecycleObserver) }
-            finally { if (observing) resolver.unregisterContentObserver(observer) }
+            catch (failure: RuntimeException) { logRiveDiagnostic(failure) }
+            if (observing) {
+                try { resolver.unregisterContentObserver(observer) }
+                catch (failure: RuntimeException) { logRiveDiagnostic(failure) }
+            }
         }
         try {
             lifecycle.addObserver(lifecycleObserver)
             // Catch a change between the first read and registration, and refresh
             // on resume if the platform deferred any settings notifications.
             refresh()
-        } catch (failure: Throwable) {
+        } catch (failure: RuntimeException) {
             close()
-            throw failure
+            disabled = false
+            logRiveDiagnostic(failure)
         }
         onDispose { close() }
     }

@@ -107,14 +107,20 @@ internal fun watchRiveWorkerLifecycle(
             stopAudio()
         }
     }
+    var registered = false
     val observer = LifecycleEventObserver { _, event ->
-        when (event) {
-            Lifecycle.Event.ON_RESUME -> resume()
-            Lifecycle.Event.ON_PAUSE -> pause()
-            Lifecycle.Event.ON_DESTROY -> {
-                try { pause() } finally { retire() }
+        try {
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> resume()
+                Lifecycle.Event.ON_PAUSE -> pause()
+                Lifecycle.Event.ON_DESTROY -> {
+                    try { pause() } finally { retire() }
+                }
+                else -> Unit
             }
-            else -> Unit
+        } catch (failure: Exception) {
+            if (!registered) throw failure // Initial setup is reported as a load failure by the view.
+            logRiveDiagnostic(failure)
         }
     }
     fun close() {
@@ -127,6 +133,7 @@ internal fun watchRiveWorkerLifecycle(
         // LifecycleRegistry can already deliver ON_RESUME on addObserver.
         // Rechecking is safe because resume() is independently idempotent.
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) resume()
+        registered = true
     } catch (failure: Throwable) {
         close()
         throw failure
@@ -168,7 +175,10 @@ internal fun WithAssetWorker(
                     result = Result.Error(failure)
                 }
             }
-            onDispose { lease?.close() }
+            onDispose {
+                try { lease?.close() }
+                catch (failure: Exception) { logRiveDiagnostic(failure) }
+            }
         }
         when (val resolved = result) {
             is Result.Loading -> loading()

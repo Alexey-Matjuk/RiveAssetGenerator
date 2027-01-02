@@ -183,6 +183,9 @@ struct BindingChannelTests {
         // failed initialization must not substitute a closure from a later
         // SwiftUI value update, even if that update selects another asset.
         let resolver = RiveWorkerResolver()
+        await #expect(throws: RiveWorkerSourceError.missingSource) {
+            _ = try await resolver.resolve()
+        }
         var attempts = 0
         resolver.capture(.custom { attempts += 1; throw TestError.failed })
         resolver.capture(.custom {

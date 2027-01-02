@@ -87,7 +87,7 @@ fun OpeningPanel() {
 }
 ```
 
-The raw-ID overload uses authored defaults. Generated paths keep their own packaged file and optionally select its artboard and state machine. `playing`, `modifier` and `fit` forward to the stock Rive composable; alignment is part of `Fit`. Optional `loading` and `error` composable slots handle asynchronous resource loading, including explicit artboard/state-machine failures. Loading is empty by default; the default error slot throws the underlying failure rather than hiding it. Supply your own UI if preferred. Render-time errors follow the stock SDK.
+The raw-ID overload uses authored defaults. Generated paths keep their own packaged file and optionally select its artboard and state machine. `playing`, `modifier` and `fit` forward to the stock Rive composable; alignment is part of `Fit`. Optional `loading` and `error` composable slots handle asynchronous resource loading, including failures in authored default artboard/state-machine creation. Both slots are empty by default; recoverable errors are logged, not thrown from a default error slot. Supply your own UI if preferred. Render-time errors follow the stock SDK.
 
 ### Default shared Worker
 
@@ -173,6 +173,19 @@ The corresponding native SDK API is
 [`ViewModelInstance.getTriggerFlow`](https://github.com/rive-app/rive-android/blob/11.17.2/kotlin/src/main/kotlin/app/rive/ViewModelInstance.kt).
 See the official
 [station-sign example](https://github.com/rive-app/rive-android/blob/11.17.2/app/src/main/java/app/rive/runtime/example/ComposeFontBindingActivity.kt).
+
+### Loading and diagnostics
+
+```kotlin
+RiveAssetView(RiveAssets.OpeningPanel,
+    loading = { CircularProgressIndicator() },
+    error = { Text("Could not load animation") },
+    onLoadStateChange = { state -> /* loading, ready, or failed */ },
+    onFailure = { error -> /* initial preparation failed */ },
+    onDiagnostic = { error -> /* binding or trigger diagnostic after ready */ })
+```
+
+`onLoadStateChange` reports `RiveAssetLoadState.Loading`, `Ready`, and `Failed(error)` once per transition, after composition. Ready means the native resources and initial bindings are prepared, not that a first frame has drawn. `onFailure` and `onDiagnostic` default to Android's standard logger. The error slot can render an initial failure independently of those callbacks. Binding or trigger failures after readiness report diagnostics without removing the renderer or restarting unaffected bindings. Cancellation is not a failure. The pinned native Android SDK does not expose a renderer-level error callback; its own render-time diagnostics remain native. An explicitly changed view identity starts a new mount.
 
 ### Presentation and layout
 

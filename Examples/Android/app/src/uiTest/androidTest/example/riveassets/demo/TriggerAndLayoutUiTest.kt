@@ -29,6 +29,19 @@ class TriggerAndLayoutUiTest {
     }
 
     @Test
+    fun loadingFailuresAreNonfatalAndReportedOnce() {
+        val ui = RiveUiTestHarness()
+        ui.run(BindingUiFixtureActivity::class.java, "load-errors", "load-errors") {
+            ui.awaitText("Missing file failed: true")
+            ui.awaitText("Custom failure UI")
+            ui.awaitText("Invalid machine: true / 1 / 1 / 0")
+            ui.awaitText("Valid animation ready: true")
+            // Subsequent recomposition must not report the same failure again.
+            ui.awaitText("Invalid machine: true / 1 / 1 / 0")
+        }
+    }
+
+    @Test
     fun namedPresetTriggerCallbacksDoNotReplayDisabledEvents() {
         val ui = RiveUiTestHarness()
         ui.run(BindingUiFixtureActivity::class.java, "typed-trigger", "trigger") {

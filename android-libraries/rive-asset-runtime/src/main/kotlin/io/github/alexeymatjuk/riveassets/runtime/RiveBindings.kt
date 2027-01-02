@@ -189,15 +189,27 @@ internal class RiveBinding<T : Any>(
     }
 }
 
+internal data class RiveBindingPresentation(val state: RiveAssetLoadState, val diagnostics: List<Throwable> = emptyList())
+
+internal fun bindingPresentation(hasPresented: Boolean, statuses: List<Result<Unit>>): RiveBindingPresentation {
+    val failures = statuses.filterIsInstance<Result.Error>().map { it.throwable }
+    return when {
+        hasPresented -> RiveBindingPresentation(RiveAssetLoadState.Ready, failures)
+        failures.isNotEmpty() -> RiveBindingPresentation(RiveAssetLoadState.Failed(failures.first()))
+        statuses.any { it is Result.Loading } -> RiveBindingPresentation(RiveAssetLoadState.Loading)
+        else -> RiveBindingPresentation(RiveAssetLoadState.Ready)
+    }
+}
+
 @Composable
 internal fun RenderBoundRive(
     file: RiveFile, board: Artboard, machine: StateMachine, configuration: RiveConfiguration<*>,
     worker: CommandQueue, presentation: RivePresentation,
-    loading: @Composable () -> Unit, error: @Composable (Throwable) -> Unit
+    feedback: RiveRenderFeedback
 ) {
     when (val result = rememberViewModelInstanceResult(file, configuration.source)) {
-        is Result.Loading -> loading()
-        is Result.Error -> error(result.throwable)
+        is Result.Loading -> feedback.Loading()
+        is Result.Error -> feedback.Failed(result.throwable)
         is Result.Success -> key(result.value) {
             val instance = result.value
             val statuses = configuration.bindings.map { binding ->
@@ -212,15 +224,15 @@ internal fun RenderBoundRive(
                 key("trigger", property.path) { connectRiveTrigger(instance, property, action) }
             }
             var hasPresented by remember(instance) { mutableStateOf(false) }
-            val failure = (statuses + triggerStatuses).filterIsInstance<Result.Error>().firstOrNull()
-            when {
-                failure != null -> error(failure.throwable)
-                statuses.any { it is Result.Loading } -> loading()
-                // Wait for initial event listeners, but never replace a live
-                // renderer just to change its trigger subscriptions.
-                !hasPresented && triggerStatuses.any { it is Result.Loading } -> loading()
-                else -> {
+            val result = bindingPresentation(hasPresented, statuses + triggerStatuses)
+            when (val state = result.state) {
+                RiveAssetLoadState.Loading -> feedback.Loading()
+                is RiveAssetLoadState.Failed -> feedback.Failed(state.error)
+                RiveAssetLoadState.Ready -> {
+                    // After initial preparation, binding/trigger failures are diagnostics.
+                    // Keep the existing renderer and unaffected channels alive.
                     if (!hasPresented) SideEffect { hasPresented = true }
+                    feedback.Ready(result.diagnostics)
                     RenderNativeRive(file, presentation, board, machine, instance)
                 }
             }

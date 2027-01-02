@@ -4,6 +4,7 @@ import RiveRuntime
 
 #if canImport(SwiftUI) && (canImport(UIKit) || canImport(AppKit))
 import SwiftUI
+import OSLog
 
 public extension RiveBindingConfiguration {
     @MainActor
@@ -99,7 +100,9 @@ public struct RiveAssetView: SwiftUI.View {
         fit: RiveRuntime.Fit = .contain(alignment: .center),
         backgroundColor: RiveRuntime.Color = .init(red: 0, green: 0, blue: 0, alpha: 0),
         delegate: RiveRuntime.RiveUIViewDelegate? = nil,
-        onError: @escaping @MainActor (Error) -> Void = { NSLog("Rive asset: %@", $0.localizedDescription) }
+        onError: @escaping @MainActor (Error) -> Void = { error in
+            Logger(subsystem: "TypeRive", category: "Runtime").error("Rive asset: \(error.localizedDescription)")
+        }
     ) {
         self.init(plan: .init(selection: selection.selection), worker: worker, fit: fit,
                   backgroundColor: backgroundColor, delegate: delegate, onError: onError)
@@ -110,7 +113,9 @@ public struct RiveAssetView: SwiftUI.View {
         fit: RiveRuntime.Fit = .contain(alignment: .center),
         backgroundColor: RiveRuntime.Color = .init(red: 0, green: 0, blue: 0, alpha: 0),
         delegate: RiveRuntime.RiveUIViewDelegate? = nil,
-        onError: @escaping @MainActor (Error) -> Void = { NSLog("Rive asset: %@", $0.localizedDescription) }
+        onError: @escaping @MainActor (Error) -> Void = { error in
+            Logger(subsystem: "TypeRive", category: "Runtime").error("Rive asset: \(error.localizedDescription)")
+        }
     ) {
         self.init(plan: configuration.plan, worker: worker, fit: fit,
                   backgroundColor: backgroundColor, delegate: delegate, onError: onError)
