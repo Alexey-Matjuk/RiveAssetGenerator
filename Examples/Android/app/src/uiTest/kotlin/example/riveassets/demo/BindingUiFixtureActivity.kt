@@ -29,6 +29,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
+import io.github.alexeymatjuk.riveassets.core.RiveSize
+import io.github.alexeymatjuk.riveassets.runtime.AndroidRivePath
+import io.github.alexeymatjuk.riveassets.runtime.AndroidRiveSource
+import io.github.alexeymatjuk.riveassets.runtime.RiveAssetLoadState
 import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
 import io.github.alexeymatjuk.riveassets.runtime.viewModel
 import rive.generated.RiveAssets
@@ -45,7 +49,11 @@ class BindingUiFixtureActivity : ComponentActivity() {
         val fixture = intent.getStringExtra("fixture")
         setContent {
             MaterialTheme {
-                if (fixture == "layout") NaturalSizeFixture() else TriggerFixture()
+                when (fixture) {
+                    "layout" -> NaturalSizeFixture()
+                    "load-errors" -> LoadErrorFixture()
+                    else -> TriggerFixture()
+                }
             }
         }
     }
@@ -66,6 +74,15 @@ private fun NaturalSizeFixture() {
         // No size or worker passed: parent width is 240 dp, authored height 200 dp.
         Box(Modifier.width(240.dp)) {
             RiveAssetView(configuration, modifier = Modifier.testTag("natural-canvas"))
+        }
+        Text("Fitted canvas")
+        Box(Modifier.width(240.dp)) {
+            RiveAssetView(
+                RiveAssets.RatingAnimationAll.Simple.StateMachine1
+                    .viewModel(RatingAnimationViewModels::ratingAnimation)
+                    .bind(RatingAnimationProperties::numberStar, to = remember { mutableFloatStateOf(3f) }),
+                modifier = Modifier.fillMaxWidth().testTag("fitted-canvas")
+            )
         }
     }
 }
@@ -110,5 +127,48 @@ private fun TriggerFixture() {
             loading = { Text("Loading station") },
             error = { Text("Station error: ${it.message}") }
         )
+    }
+}
+
+@Composable
+private fun LoadErrorFixture() {
+    var missingFailed by remember { mutableStateOf(false) }
+    var loadingCount by remember { mutableIntStateOf(0) }
+    var failureCount by remember { mutableIntStateOf(0) }
+    var diagnosticCount by remember { mutableIntStateOf(0) }
+    var invalidFailed by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
+    val missing = remember {
+        object : AndroidRivePath {
+            override val resource = "missing"
+            override val artboardName: String? = null
+            override val stateMachineName: String? = null
+            override val size = RiveSize(100.0, 30.0)
+            override val androidSource = AndroidRiveSource.Asset("missing-fixture.riv")
+        }
+    }
+    val invalid = remember {
+        object : AndroidRivePath by RiveAssets.RatingAnimationAll.Simple.StateMachine1 {
+            override val stateMachineName = "missing-state-machine"
+            override val size = RiveSize(100.0, 30.0)
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        // The default error slot and default log handler must keep the host alive.
+        RiveAssetView(missing, onLoadStateChange = { missingFailed = it is RiveAssetLoadState.Failed })
+        Text("Missing file failed: $missingFailed")
+        // Explicit native state-machine creation reports failure rather than silently drawing blank.
+        RiveAssetView(invalid,
+            onLoadStateChange = { state ->
+                if (state == RiveAssetLoadState.Loading) loadingCount++
+                invalidFailed = state is RiveAssetLoadState.Failed
+            },
+            onFailure = { failureCount++ }, onDiagnostic = { diagnosticCount++ },
+            error = { Text("Custom failure UI") })
+        Text("Invalid machine: $invalidFailed / $loadingCount / $failureCount / $diagnosticCount")
+        RiveAssetView(RiveAssets.RatingAnimationAll.Simple.StateMachine1,
+            modifier = Modifier.width(120.dp).height(60.dp),
+            onLoadStateChange = { ready = it == RiveAssetLoadState.Ready })
+        Text("Valid animation ready: $ready")
     }
 }

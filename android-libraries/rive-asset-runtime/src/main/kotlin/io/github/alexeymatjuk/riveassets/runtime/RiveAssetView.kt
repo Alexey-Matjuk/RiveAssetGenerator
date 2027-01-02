@@ -8,9 +8,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import app.rive.Artboard
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.rive.Fit
 import app.rive.RiveFrameRate
 import app.rive.RivePointerInputMode
@@ -56,15 +57,20 @@ fun Rive(
     playing: Boolean = true,
     fit: Fit = Fit.Contain(),
     loading: @Composable () -> Unit = {},
-    error: @Composable (Throwable) -> Unit = { throw it },
+    error: @Composable (Throwable) -> Unit = {},
     frameRate: RiveFrameRate = RiveFrameRate.Unbounded,
     backgroundColor: Int = Color.TRANSPARENT,
     pointerInputMode: RivePointerInputMode = RivePointerInputMode.Consume,
     semantics: RiveSemanticsMode = RiveSemanticsMode.Off,
-    focus: RiveFocusMode = RiveFocusMode.Off
+    focus: RiveFocusMode = RiveFocusMode.Off,
+    onLoadStateChange: (RiveAssetLoadState) -> Unit = {},
+    onFailure: (Throwable) -> Unit = ::logRiveFailure,
+    onDiagnostic: (Throwable) -> Unit = ::logRiveDiagnostic
 ) {
     val presentation = RivePresentation(modifier, playing, fit, frameRate, backgroundColor, pointerInputMode, semantics, focus)
-    RenderRiveSource(RiveFileSource.RawRes.from(resourceId), worker, null, null, presentation, loading, error)
+    val feedback = RiveRenderFeedback(remember(resourceId, worker) { RiveLoadObserver() },
+        loading, error, onLoadStateChange, onFailure, onDiagnostic)
+    RenderRiveSource(RiveFileSource.RawRes.from(resourceId), worker, null, null, presentation, feedback)
 }
 
 @Composable
@@ -75,15 +81,20 @@ fun Rive(
     playing: Boolean = true,
     fit: Fit = Fit.Contain(),
     loading: @Composable () -> Unit = {},
-    error: @Composable (Throwable) -> Unit = { throw it },
+    error: @Composable (Throwable) -> Unit = {},
     frameRate: RiveFrameRate = RiveFrameRate.Unbounded,
     backgroundColor: Int = Color.TRANSPARENT,
     pointerInputMode: RivePointerInputMode = RivePointerInputMode.Consume,
     semantics: RiveSemanticsMode = RiveSemanticsMode.Off,
-    focus: RiveFocusMode = RiveFocusMode.Off
+    focus: RiveFocusMode = RiveFocusMode.Off,
+    onLoadStateChange: (RiveAssetLoadState) -> Unit = {},
+    onFailure: (Throwable) -> Unit = ::logRiveFailure,
+    onDiagnostic: (Throwable) -> Unit = ::logRiveDiagnostic
 ) {
     val presentation = RivePresentation(modifier, playing, fit, frameRate, backgroundColor, pointerInputMode, semantics, focus)
-    RenderAndroidPath(path, worker, presentation, loading, error, null)
+    val feedback = RiveRenderFeedback(remember(path, worker) { RiveLoadObserver() },
+        loading, error, onLoadStateChange, onFailure, onDiagnostic)
+    RenderAndroidPath(path, worker, presentation, feedback, null)
 }
 
 /** Native playback with inherited presentation and a lifecycle-shared default worker. */
@@ -95,18 +106,24 @@ fun RiveAssetView(
     playing: Boolean? = null,
     fit: Fit = Fit.Contain(),
     loading: @Composable () -> Unit = {},
-    error: @Composable (Throwable) -> Unit = { throw it },
+    error: @Composable (Throwable) -> Unit = {},
     frameRate: RiveFrameRate? = null,
     respectReducedMotion: Boolean? = null,
     backgroundColor: Int = Color.TRANSPARENT,
     pointerInputMode: RivePointerInputMode = RivePointerInputMode.Consume,
     semantics: RiveSemanticsMode = RiveSemanticsMode.Off,
-    focus: RiveFocusMode = RiveFocusMode.Off
+    focus: RiveFocusMode = RiveFocusMode.Off,
+    onLoadStateChange: (RiveAssetLoadState) -> Unit = {},
+    onFailure: (Throwable) -> Unit = ::logRiveFailure,
+    onDiagnostic: (Throwable) -> Unit = ::logRiveDiagnostic
 ) {
     val presentation = assetPresentation(playing, fit, frameRate, respectReducedMotion, backgroundColor, pointerInputMode, semantics, focus)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val feedback = RiveRenderFeedback(remember(path, worker, lifecycle) { RiveLoadObserver() },
+        loading, error, onLoadStateChange, onFailure, onDiagnostic)
     RiveAssetContainer(path.size, modifier) {
-        WithAssetWorker(worker, loading, error) { resolved ->
-            RenderAndroidPath(path, resolved, presentation, loading, error, null)
+        WithAssetWorker(worker, { feedback.Loading() }, { feedback.Failed(it) }) { resolved ->
+            RenderAndroidPath(path, resolved, presentation, feedback, null)
         }
     }
 }
@@ -119,21 +136,27 @@ fun RiveAssetView(
     playing: Boolean? = null,
     fit: Fit = Fit.Contain(),
     loading: @Composable () -> Unit = {},
-    error: @Composable (Throwable) -> Unit = { throw it },
+    error: @Composable (Throwable) -> Unit = {},
     frameRate: RiveFrameRate? = null,
     respectReducedMotion: Boolean? = null,
     backgroundColor: Int = Color.TRANSPARENT,
     pointerInputMode: RivePointerInputMode = RivePointerInputMode.Consume,
     semantics: RiveSemanticsMode = RiveSemanticsMode.Off,
-    focus: RiveFocusMode = RiveFocusMode.Off
+    focus: RiveFocusMode = RiveFocusMode.Off,
+    onLoadStateChange: (RiveAssetLoadState) -> Unit = {},
+    onFailure: (Throwable) -> Unit = ::logRiveFailure,
+    onDiagnostic: (Throwable) -> Unit = ::logRiveDiagnostic
 ) {
     val presentation = assetPresentation(playing, fit, frameRate, respectReducedMotion, backgroundColor, pointerInputMode, semantics, focus)
-    RiveAssetContainer(configuration.path.size, modifier) {
-        WithAssetWorker(worker, loading, error) { resolved ->
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val feedback = RiveRenderFeedback(remember(configuration.path, configuration.source, worker, lifecycle) { RiveLoadObserver() },
+        loading, error, onLoadStateChange, onFailure, onDiagnostic)
+    RiveAssetContainer(configuration.size, modifier) {
+        WithAssetWorker(worker, { feedback.Loading() }, { feedback.Failed(it) }) { resolved ->
             // A source/worker/preset change owns a fresh mount even on A -> B -> A.
             // Presentation changes never enter this key.
             key(configuration.path, configuration.source, resolved) {
-                RenderAndroidPath(configuration.path, resolved, presentation, loading, error, configuration)
+                RenderAndroidPath(configuration.path, resolved, presentation, feedback, configuration)
             }
         }
     }
@@ -142,13 +165,13 @@ fun RiveAssetView(
 @Composable
 private fun RenderAndroidPath(
     path: AndroidRivePath, worker: CommandQueue, presentation: RivePresentation,
-    loading: @Composable () -> Unit, error: @Composable (Throwable) -> Unit,
+    feedback: RiveRenderFeedback,
     configuration: RiveConfiguration<*>?
 ) {
     when (val source = path.androidSource) {
         is AndroidRiveSource.Raw -> RenderRiveSource(
             RiveFileSource.RawRes.from(source.id), worker, path.artboardName, path.stateMachineName,
-            presentation, loading, error, configuration
+            presentation, feedback, configuration
         )
         is AndroidRiveSource.Asset -> {
             val manager = LocalContext.current.assets
@@ -163,11 +186,11 @@ private fun RenderAndroidPath(
                     }
                 }
                 when (val result = bytes) {
-                    is Result.Loading -> loading()
-                    is Result.Error -> error(result.throwable)
+                    is Result.Loading -> feedback.Loading()
+                    is Result.Error -> feedback.Failed(result.throwable)
                     is Result.Success -> RenderRiveSource(
                         RiveFileSource.Bytes(result.value), worker, path.artboardName, path.stateMachineName,
-                        presentation, loading, error, configuration
+                        presentation, feedback, configuration
                     )
                 }
             }
@@ -178,51 +201,30 @@ private fun RenderAndroidPath(
 @Composable
 private fun RenderRiveSource(
     source: RiveFileSource, worker: CommandQueue, artboardName: String?, machineName: String?,
-    presentation: RivePresentation,
-    loading: @Composable () -> Unit, error: @Composable (Throwable) -> Unit,
+    presentation: RivePresentation, feedback: RiveRenderFeedback,
     configuration: RiveConfiguration<*>? = null
 ) {
     when (val loaded = rememberRiveFile(source, worker)) {
-        is Result.Loading -> loading()
-        is Result.Error -> error(loaded.throwable)
+        is Result.Loading -> feedback.Loading()
+        is Result.Error -> feedback.Failed(loaded.throwable)
         is Result.Success -> {
             val file = loaded.value
-            if (configuration != null) {
-                when (val board = rememberArtboardResult(file, artboardName)) {
-                    is Result.Loading -> loading()
-                    is Result.Error -> error(board.throwable)
-                    is Result.Success -> when (val machine = rememberStateMachineResult(board.value, machineName)) {
-                        is Result.Loading -> loading()
-                        is Result.Error -> error(machine.throwable)
-                        is Result.Success -> RenderBoundRive(file, board.value, machine.value, configuration,
-                            worker, presentation, loading, error)
+            // Resolve authored defaults explicitly as well: the stock composable
+            // deliberately does not surface implicit resource creation failures.
+            when (val board = rememberArtboardResult(file, artboardName)) {
+                is Result.Loading -> feedback.Loading()
+                is Result.Error -> feedback.Failed(board.throwable)
+                is Result.Success -> when (val machine = rememberStateMachineResult(board.value, machineName)) {
+                    is Result.Loading -> feedback.Loading()
+                    is Result.Error -> feedback.Failed(machine.throwable)
+                    is Result.Success -> if (configuration == null) {
+                        feedback.Ready()
+                        RenderNativeRive(file, presentation, board.value, machine.value)
+                    } else {
+                        RenderBoundRive(file, board.value, machine.value, configuration, worker, presentation, feedback)
                     }
                 }
-            } else if (artboardName == null) {
-                RenderNativeRive(file, presentation)
-            } else {
-                when (val board = rememberArtboardResult(file, artboardName)) {
-                    is Result.Loading -> loading()
-                    is Result.Error -> error(board.throwable)
-                    is Result.Success -> RenderRiveArtboard(file, board.value, machineName, presentation, loading, error)
-                }
             }
-        }
-    }
-}
-
-@Composable
-private fun RenderRiveArtboard(
-    file: RiveFile, board: Artboard, machineName: String?, presentation: RivePresentation,
-    loading: @Composable () -> Unit, error: @Composable (Throwable) -> Unit
-) {
-    if (machineName == null) {
-        RenderNativeRive(file, presentation, board = board)
-    } else {
-        when (val machine = rememberStateMachineResult(board, machineName)) {
-            is Result.Loading -> loading()
-            is Result.Error -> error(machine.throwable)
-            is Result.Success -> RenderNativeRive(file, presentation, board = board, machine = machine.value)
         }
     }
 }

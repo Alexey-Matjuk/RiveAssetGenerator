@@ -36,6 +36,15 @@ class TriggerListenerTest {
         override val androidSource = AndroidRiveSource.Asset("chest.riv")
     }
 
+    @Test fun configurationRetainsSelectionSizeAfterBindingsAndTriggers() {
+        val initial = selection.viewModel(ChestViewModels::chest)
+        val bound = initial.bind(ChestProperties::progress, to = mutableFloatStateOf(0.5f))
+        val withTrigger = bound.onTrigger(ChestProperties::completed) { }
+        assertEquals(RiveSize(320.0, 540.0), initial.size)
+        assertEquals(initial.size, bound.size)
+        assertEquals(bound.size, withTrigger.size)
+    }
+
     @Test fun triggerConfigurationsPreserveBindingsAndReplaceOnlyMatchingCallbacks() {
         var count = 0
         val original = selection

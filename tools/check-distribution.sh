@@ -55,7 +55,7 @@ if [[ "$mode" == build ]]; then
     [[ -z "$(git status --porcelain)" ]] || die "Build mode requires a clean source checkout."
     python3 tools/check_rive_runtime.py
     stage="$(mktemp -d)"
-    version="0.2.0-local.$(git rev-parse --short=12 HEAD)"
+    version="0.2.1-local.$(git rev-parse --short=12 HEAD)"
     swift build -c release --product rive-catalog
     python3 tools/swiftpm_distribution.py host --host "$host" \
         --binary "$(swift build -c release --show-bin-path)/rive-catalog" --output "$stage/hosts"

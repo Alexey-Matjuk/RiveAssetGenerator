@@ -4,7 +4,7 @@ import RiveRuntime
 
 #if canImport(UIKit) && canImport(RiveRuntime)
 import UIKit
-import RiveRuntime
+import OSLog
 
 /// Displays a generated Rive selection using the native UIKit Rive renderer.
 ///
@@ -17,6 +17,7 @@ import RiveRuntime
 /// call configure again to refresh the current value.
 @MainActor
 public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
+    private static let logger = Logger(subsystem: "TypeRive", category: "Runtime")
     private var renderer: RiveUIView?
     private let session = RiveWorkerSession()
     private let workerResolver = RiveWorkerResolver()
@@ -117,7 +118,8 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
 
     @available(*, unavailable)
     public required init?(coder: NSCoder) {
-        fatalError("RiveAssetUIView must be initialized with a generated selection or configuration.")
+        Self.logger.error("RiveAssetUIView requires a generated selection or configuration.")
+        return nil
     }
 
     /// Replaces the selection, retaining the view's presentation settings.
@@ -238,12 +240,12 @@ public final class RiveAssetUIView: UIView, RiveUIViewDelegate {
 
     private func reportFailure(_ error: Error) {
         if let callback = onFailure ?? onError { callback(error) }
-        else { NSLog("Rive asset load: %@", error.localizedDescription) }
+        else { Self.logger.error("Rive asset load: \(error.localizedDescription)") }
     }
 
     private func reportDiagnostic(_ error: Error) {
         if let callback = onDiagnostic ?? onError { callback(error) }
-        else { NSLog("Rive asset diagnostic: %@", error.localizedDescription) }
+        else { Self.logger.error("Rive asset diagnostic: \(error.localizedDescription)") }
     }
 }
 #endif

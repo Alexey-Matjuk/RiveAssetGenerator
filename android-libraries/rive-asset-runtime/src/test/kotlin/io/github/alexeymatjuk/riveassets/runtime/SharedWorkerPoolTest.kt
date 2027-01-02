@@ -1,6 +1,7 @@
 package io.github.alexeymatjuk.riveassets.runtime
 
 import io.github.alexeymatjuk.riveassets.core.*
+import android.util.Log
 
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -57,6 +58,23 @@ class SharedWorkerPoolTest {
         independent.close()
         assertEquals(3, released.size)
         assertEquals(1, audioReferences) // The external SDK worker is untouched.
+    }
+
+    @Test fun laterAudioLifecycleFailureIsNonfatal() {
+        Log.errors.clear()
+        val owner = Owner().also { it.resume() }
+        var starts = 0
+        var retires = 0
+        val close = watchRiveWorkerLifecycle(owner.lifecycle, {
+            if (++starts == 2) error("audio unavailable")
+        }, {}, { retires++ })
+        owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        assertEquals(listOf("TypeRive: Rive diagnostic: audio unavailable"), Log.errors)
+        owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        assertEquals(1, retires)
+        close()
+        Log.errors.clear()
     }
 
     @Test fun creationAndObserverFailureDoNotLeaveStaleEntries() {

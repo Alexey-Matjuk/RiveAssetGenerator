@@ -1,10 +1,12 @@
 # Apple Advanced
 
+Import declarations are omitted from snippets for readability; see the full [iOS example](../Examples/iOS/README.md) for runnable source.
+
 See [Apple platform support](apple-platform-support.md) for deployment requirements. The [catalog guide](catalog.md) explains metadata semantics and standalone extraction.
 
-## Plain playback
+## Playback
 
-Link and import `RiveAssetRuntime`.
+Link and import `RiveAssetRuntime` to play an animation without data binding.
 
 ```swift
 RiveAssetView(.openingPanel)
@@ -22,9 +24,6 @@ need iOS 17's Observation macro or direct model binding. For the same
 rating sample as in the README:
 
 ```swift
-import SwiftUI
-import RiveAssetRuntime
-
 struct RatingView: View {
     @State private var rating: Float = 3
 
@@ -97,9 +96,18 @@ let panelSize = RiveAssets.openingPanel.panel.size
 let machineSize = RiveAssets.openingPanel.panel.mainControls.size
 ```
 
+A binding configuration retains the same authored size:
+
+```swift
+let configuration = RiveAssets.ratingAnimationAll.simple.stateMachine1
+    .viewModel(\.ratingAnimation)
+    .bind(\.numberStar, to: $rating)
+let size = configuration.size
+```
+
 ## Native SDK file loading
 
-For explicit file creation, data binding or other SDK operations, import `RiveAssetRuntime` and import `RiveAssetRuntime` and use the generated local source with the stock Swift SDK:
+For explicit file creation, data binding or other SDK operations, import `RiveAssetRuntime` and use the generated local source with the stock Swift SDK:
 
 ```swift
 let file = try await RiveRuntime.File(source: .local(.openingPanel), worker: worker)

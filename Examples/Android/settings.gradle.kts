@@ -5,7 +5,7 @@ pluginManagement {
     } else {
         plugins {
             id("io.github.alexey-matjuk.rive-assets") version
-                providers.gradleProperty("riveExamplePluginVersion").getOrElse("0.2.0")
+                providers.gradleProperty("riveExamplePluginVersion").getOrElse("0.2.1")
         }
     }
     repositories {

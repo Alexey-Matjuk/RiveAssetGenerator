@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -63,7 +62,6 @@ private fun RatingExample(worker: CommandQueue) {
     var showIndependentPlayback by remember { mutableStateOf(false) }
 
     val scene = RiveAssets.RatingAnimationAll.Simple.StateMachine1
-    val canvasAspectRatio = (scene.size.width / scene.size.height).toFloat()
     // The generated model and property references are type-checked.
     // The sample's authored default instance is selected automatically.
     val configuration = scene
@@ -90,7 +88,7 @@ private fun RatingExample(worker: CommandQueue) {
                 RiveAssetView(
                     configuration,
                     worker,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(canvasAspectRatio).testTag("rating-animation"),
+                    modifier = Modifier.fillMaxWidth().testTag("rating-animation"),
                     loading = { Text("Loading animation…", Modifier.padding(16.dp)) },
                     error = { Text("Could not load animation: ${it.message}", Modifier.padding(16.dp)) },
                 )
@@ -121,7 +119,7 @@ private fun RatingExample(worker: CommandQueue) {
                         scene.viewModel(RatingAnimationViewModels::ratingAnimation)
                             .bind(RatingAnimationProperties::numberStar, to = independentRating),
                         worker,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(canvasAspectRatio).testTag("independent-animation")
+                        modifier = Modifier.fillMaxWidth().testTag("independent-animation")
                     )
                 }
             }

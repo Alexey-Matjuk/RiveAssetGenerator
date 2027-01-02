@@ -1,5 +1,7 @@
 # Observe ViewModel Triggers
 
+Import declarations are omitted from snippets for readability; see the full [iOS example](../Examples/iOS/README.md) for runnable source.
+
 A Trigger is a one-shot event in an authored Rive ViewModel. It is not a
 persistent Boolean or a two-way value. The generated Swift catalog exposes
 a `RiveTriggerKey` for each supported, unambiguous Trigger property.

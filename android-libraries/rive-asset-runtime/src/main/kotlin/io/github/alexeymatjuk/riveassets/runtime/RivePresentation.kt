@@ -35,6 +35,7 @@ import app.rive.RiveFile
 import app.rive.StateMachine
 import app.rive.ViewModelInstance
 import kotlinx.coroutines.flow.map
+import kotlin.math.roundToInt
 
 val LocalRiveFrameRate = compositionLocalOf<RiveFrameRate> { RiveFrameRate.Unbounded }
 val LocalRivePaused = compositionLocalOf { false }
@@ -96,16 +97,21 @@ private fun rememberRiveSystemReducedMotion(respect: Boolean): Boolean {
             if (!active) return
             active = false
             try { lifecycle.removeObserver(lifecycleObserver) }
-            finally { if (observing) resolver.unregisterContentObserver(observer) }
+            catch (failure: RuntimeException) { logRiveDiagnostic(failure) }
+            if (observing) {
+                try { resolver.unregisterContentObserver(observer) }
+                catch (failure: RuntimeException) { logRiveDiagnostic(failure) }
+            }
         }
         try {
             lifecycle.addObserver(lifecycleObserver)
             // Catch a change between the first read and registration, and refresh
             // on resume if the platform deferred any settings notifications.
             refresh()
-        } catch (failure: Throwable) {
+        } catch (failure: RuntimeException) {
             close()
-            throw failure
+            disabled = false
+            logRiveDiagnostic(failure)
         }
         onDispose { close() }
     }
@@ -131,11 +137,21 @@ internal fun naturalRiveConstraints(size: RiveSize, density: Density, parent: Co
     val width = size.width.toFloat()
     val height = size.height.toFloat()
     if (!width.isFinite() || !height.isFinite() || width <= 0f || height <= 0f) return parent
-    val w = parent.constrainWidth(with(density) { width.dp.roundToPx() }.coerceAtMost(Constraints.Infinity - 1))
-    val h = parent.constrainHeight(with(density) { height.dp.roundToPx() }.coerceAtMost(Constraints.Infinity - 1))
+    // A tight constraint from a standard modifier (width, height, fillMaxWidth,
+    // fillMaxHeight, etc.) resizes the free axis in the authored proportions.
+    // With neither axis fixed, keep the existing natural-size behavior; with
+    // both fixed, respect the caller's rectangle and leave Fit to the renderer.
+    val widthOnly = parent.hasFixedWidth && !parent.hasFixedHeight
+    val heightOnly = parent.hasFixedHeight && !parent.hasFixedWidth
+    val preferredWidth = if (heightOnly) (parent.minHeight.toDouble() * width / height).roundToInt()
+        else with(density) { width.dp.roundToPx() }
+    val preferredHeight = if (widthOnly) (parent.minWidth.toDouble() * height / width).roundToInt()
+        else with(density) { height.dp.roundToPx() }
+    val w = parent.constrainWidth(preferredWidth.coerceAtMost(Constraints.Infinity - 1))
+    val h = parent.constrainHeight(preferredHeight.coerceAtMost(Constraints.Infinity - 1))
     // Compose packs constraints into a Long. In a scroll's unbounded axis,
     // even malformed huge artboards must not exceed representable dimensions.
-    val fitted = if (parent.hasBoundedHeight && !parent.hasBoundedWidth)
+    val fitted = if (heightOnly || (parent.hasBoundedHeight && !parent.hasBoundedWidth))
         Constraints.fitPrioritizingHeight(w, w, h, h)
     else Constraints.fitPrioritizingWidth(w, w, h, h)
     // Keep an imposed minimum even when a pathological natural size cannot fit.

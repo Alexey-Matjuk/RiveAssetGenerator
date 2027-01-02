@@ -1,12 +1,12 @@
 # TypeRive Android rating example
 
-A small Jetpack Compose app using the shared `RiveAssetView` API, generated typed catalog and the official Rive SDK. It demonstrates **two-way data binding** with the `Rating Animation` view model's `Number_Star` property, a numeric progress value ranging from 0 to 5. It deliberately passes one app-owned Rive worker to both independent views and uses a generated, typed asset/artboard/state-machine selection. The shared runtime can also provide the lifecycle-scoped worker automatically. The canvas aspect ratio comes from the generated artboard size.
+A small Jetpack Compose app using the shared `RiveAssetView` API, generated typed catalog and the official Rive SDK. It demonstrates **two-way data binding** with the `Rating Animation` view model's `Number_Star` property, a numeric progress value ranging from 0 to 5. It deliberately passes one app-owned Rive worker to both independent views and uses a generated, typed asset/artboard/state-machine selection. The shared runtime can also provide the lifecycle-scoped worker automatically. The canvas fills the available width with `Modifier.fillMaxWidth()`; `RiveAssetView` derives the height from the authored proportions.
 
 ## Run
 
 Use Android Studio with JDK 17 or newer, Gradle 8.14.1, and Android SDK 36. Select an emulator or device running Android 6.0 (API 23) or newer.
 
-Once 0.2.0 is published, open this directory as an Android Studio Gradle project (use the local Gradle 8.14.1 distribution), sync, and run the `app` module. Alternatively, from the repository root:
+Once 0.2.1 is published, open this directory as an Android Studio Gradle project (use the local Gradle 8.14.1 distribution), sync, and run the `app` module. Alternatively, from the repository root:
 
 ```sh
 gradle -p Examples/Android :app:assembleDebug
@@ -45,7 +45,8 @@ The sample supplies explicit initial values to both views. During emulator testi
 
 The actual example's UI test exercises the native Compose slider, rendered Rive pixels,
 the authored star hit targets, and two independent instances. The extra debug-only
-fixtures verify authored natural size under parent constraints and non-replaying
+fixtures verify authored natural size, automatic aspect-ratio fitting, nonfatal
+loading failures, and non-replaying
 typed Trigger listeners using the official station sample. Its original
 `font_db_station_sign.riv` is from the [same MIT-licensed Rive Android revision](https://github.com/rive-app/rive-android/blob/aa2ba2051899ceb03ec25b7d27341913fe7eab28/app/src/main/res/raw/font_db_station_sign.riv)
 (SHA-256 `10f68ae3c1337681800bbdcaaa98e1f61902a011657d33722c77d2e1aa68900b`).
@@ -63,7 +64,7 @@ RIVE_CATALOG_EXECUTABLE="$PWD/.build/release/rive-catalog" \
 
 CI provisions a fresh accelerated Linux x86_64 API 36 AOSP emulator using the
 supported `swangle` graphics backend (SwiftShader with ANGLE), uses the
-actual local-test Maven publication, and requires all three instrumentation test
+actual local-test Maven publication, and requires all four instrumentation test
 cases to execute and pass. On failure it preserves per-test screenshots,
 sampled pixel diagnostics, Android logs, emulator logs and test results. These tests verify static natural size and explicit constraints;
 they do not exercise the known native SDK/emulator graphics issue when resizing an

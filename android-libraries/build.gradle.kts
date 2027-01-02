@@ -7,7 +7,7 @@ plugins {
     id("com.android.library") version "8.13.2" apply false
 }
 
-val release = providers.gradleProperty("releaseVersion").orElse("0.2.0-SNAPSHOT")
+val release = providers.gradleProperty("releaseVersion").orElse("0.2.1-SNAPSHOT")
 val releaseCommit = providers.gradleProperty("releaseSourceCommit").orNull
 val releaseTree = providers.gradleProperty("releaseSourceTree").orNull
 require((releaseCommit == null) == (releaseTree == null)) { "Release source identity must be supplied together" }

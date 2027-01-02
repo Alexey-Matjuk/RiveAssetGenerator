@@ -80,6 +80,7 @@ not independently reload the file, recreate the Worker, or reconnect bindings.
 ```swift
 RiveAssetView(.openingPanel)
     .placeholder { ProgressView() }
+    .onLoadStateChange { state in /* loading, ready, or failed */ }
     .onFailure { error in print("Could not prepare Rive:", error) }
     .onDiagnostic { error in print("Rive diagnostic:", error) }
 ```
@@ -91,7 +92,9 @@ native Rive configuration is prepared and initial binding writes are
 submitted, not a guarantee that a first frame has already drawn.
 Errors after preparation, including binding-stream or renderer diagnostics,
 do not turn the ready view into a failed load. The optional initializer
-`onError` remains a fallback for callbacks not handled separately.
+`onError` remains a fallback for callbacks not handled separately. By default,
+recoverable failures and diagnostics are logged with the platform logger,
+not thrown from the view.
 
 To retry a failed preparation, mount a new SwiftUI view identity (for
 example, `.id(retryCount)`). Updating a binding, fit, or pause does not

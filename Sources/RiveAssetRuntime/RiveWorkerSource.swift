@@ -59,6 +59,12 @@ final class RiveAsyncValue<Value: Sendable> {
     deinit { task?.cancel() }
 }
 
+enum RiveWorkerSourceError: LocalizedError, Equatable {
+    case missingSource
+
+    var errorDescription: String? { "Worker source must be captured before loading." }
+}
+
 /// Capture the source at the first mount, independent of later SwiftUI
 /// value updates. The retained worker follows the lifetime of the outer view.
 @MainActor
@@ -73,7 +79,7 @@ final class RiveWorkerResolver: ObservableObject {
     var ready: Worker? { value.value }
 
     func resolve() async throws -> Worker {
-        guard let source else { preconditionFailure("Worker source must be captured before loading") }
+        guard let source else { throw RiveWorkerSourceError.missingSource }
         return try await value.resolve { try await source.resolve() }
     }
 }

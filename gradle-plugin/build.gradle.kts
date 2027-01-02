@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "io.github.alexey-matjuk"
-version = providers.gradleProperty("releaseVersion").orElse("0.2.0-SNAPSHOT").get()
+version = providers.gradleProperty("releaseVersion").orElse("0.2.1-SNAPSHOT").get()
 
 repositories {
     google()
