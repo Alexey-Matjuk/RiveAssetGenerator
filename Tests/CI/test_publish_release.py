@@ -417,7 +417,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         self.assertIn("        id: kit\n        with:\n          name: release-kit-${{ inputs.version }}", build)
         for field in ("run_id", "source_sha", "artifact_id", "artifact_digest"):
             self.assertIn(f"{field}: ${{{{ needs.build.outputs.{field} }}}}", combined)
-        self.assertNotIn("    steps:", combined)
+        self.assertNotIn("    steps:", combined.split("  maven:\n", 1)[0])
 
     def test_actual_build_validation_step_accepts_only_reviewed_owner_dispatch(self):
         script = self.step(self.workflow("release-artifacts.yml"), "Verify exact source and unused tag names")

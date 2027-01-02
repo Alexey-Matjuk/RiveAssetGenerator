@@ -274,7 +274,7 @@ active. The repository owner runs these workflows on protected `main`:
 | [Build and Publish Release](../.github/workflows/build-and-publish-release.yml) | Unused stable version | Build, publish to GitHub, verify, then publish to Maven Central |
 | [Build Release Artifacts](../.github/workflows/release-artifacts.yml) | Unused stable version | Build and assemble a release kit without publishing |
 | [Publish GitHub Release](../.github/workflows/publish-release.yml) | Version, successful build run ID, exact source SHA | Publish and verify a prepared SwiftPM release |
-| [Publish Maven Central](../.github/workflows/publish-maven.yml) | Version, successful build run ID, exact source SHA | Publish the matching Maven artifacts for an existing immutable GitHub release |
+| [Publish Maven Central](../.github/workflows/publish-maven.yml) | Version, verified release kit run ID, exact source SHA; confirmation for Maven-only recovery | Publish the matching Maven artifacts for an existing immutable GitHub release |
 | [Configure Maven Signing Key](../.github/workflows/configure-maven-signing.yml) | `initialize` or `rotate` | Set up or replace Maven signing credentials |
 | Check Maven Signing Key | None (weekly or manual) | Open a reminder issue before the signing key expires |
 
@@ -298,9 +298,13 @@ release refs exist or only the matching source tag exists; inspect any existing
 draft, stable tag, or temporary branch first. The publisher never replaces
 existing refs or releases and accepts a source tag only at the exact source.
 
-For Maven-only recovery, use the original successful build run ID, version and
+For Maven-only recovery, use the original release kit run ID, version and
 source SHA with **Publish Maven Central** while the release kit is available.
-It validates the immutable GitHub release, signs the exact verified kit,
+A failed combined run is eligible only when both host builds, assembly,
+GitHub publication and its verification succeeded, and only Maven publication
+failed. Confirm that no Central deployment is pending before dispatching,
+using `confirm_no_pending_deployment` for this case. Never re-run the combined
+workflow against an existing immutable release. It validates the immutable GitHub release, signs the exact verified kit,
 publishes the plugin marker, implementation, host ZIPs, matching Kotlin core/JVM modules and Android runtime AAR together (0.2+), and verifies the public
 artifacts. Already published matching artifacts are verified and skipped; a
 different or incomplete publication stops the workflow. If upload or
