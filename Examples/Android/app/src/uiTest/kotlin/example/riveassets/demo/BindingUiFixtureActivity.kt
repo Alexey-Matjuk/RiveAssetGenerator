@@ -67,6 +67,15 @@ private fun NaturalSizeFixture() {
         Box(Modifier.width(240.dp)) {
             RiveAssetView(configuration, modifier = Modifier.testTag("natural-canvas"))
         }
+        Text("Fitted canvas")
+        Box(Modifier.width(240.dp)) {
+            RiveAssetView(
+                RiveAssets.RatingAnimationAll.Simple.StateMachine1
+                    .viewModel(RatingAnimationViewModels::ratingAnimation)
+                    .bind(RatingAnimationProperties::numberStar, to = remember { mutableFloatStateOf(3f) }),
+                modifier = Modifier.fillMaxWidth().testTag("fitted-canvas")
+            )
+        }
     }
 }
 

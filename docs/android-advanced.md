@@ -1,14 +1,26 @@
 # Android Advanced
 
+Import declarations are omitted from snippets for readability; see the full [Android example](../Examples/Android/README.md) for runnable source.
+
 See [Gradle and Android installation](android.md) and [catalog configuration](configuration.md) for setup.
+
+## Playback
+
+Enable the Android Compose runtime as described in [Android setup](android.md) to play an animation without data binding.
+
+```kotlin
+RiveAssetView(RiveAssets.OpeningPanel)
+RiveAssetView(RiveAssets.OpeningPanel.Panel.MainControls,
+    modifier = Modifier.fillMaxWidth())
+```
+
+Views use authored dimensions and a shared worker by default. See [presentation and layout](#presentation-and-layout).
 
 ## Inspect the catalog
 
 Metadata-only modules use the shared Kotlin core without linking the Android Rive SDK. Inspect runtime-decoded metadata without starting playback.
 
 ```kotlin
-import rive.generated.RiveAssets
-
 val metadata = RiveAssets.OpeningPanel.metadata
 metadata.artboards.first().timelines.forEach { println(it.name to it.duration) }
 metadata.viewModels.forEach { println(it.name to it.properties.map { property -> property.name }) }
@@ -42,6 +54,15 @@ val panelSize = RiveAssets.OpeningPanel.Panel.size
 val machineSize = RiveAssets.OpeningPanel.Panel.MainControls.size
 ```
 
+A binding configuration retains the same authored size:
+
+```kotlin
+val configuration = RiveAssets.RatingAnimationAll.Simple.StateMachine1
+    .viewModel(RatingAnimationViewModels::ratingAnimation)
+    .bind(RatingAnimationProperties::numberStar, to = rating)
+val size = configuration.size
+```
+
 ## Android Compose convenience
 
 Opt in only from an Android app or library already using the external Kotlin Android and Compose compiler plugins. The generator plugin adds the matching core and runtime libraries; the Android SDK dependency is exposed transitively:
@@ -56,14 +77,6 @@ riveAssets {
 The compiled Android runtime `Rive` overloads use the stock SDK `rememberRiveFile`, `rememberArtboardResult`, `rememberStateMachineResult` and `Rive` composable. The plugin adds the matching-version `rive-asset-runtime` AAR when Compose is enabled. It does not replace the SDK renderer, add an extra player, or perform resource-name lookup. For the default generated catalog package `rive.generated`:
 
 ```kotlin
-import app.rive.Fit
-import app.rive.rememberRiveWorker
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import io.github.alexeymatjuk.riveassets.runtime.Rive
-import rive.generated.RiveAssets
-import com.example.app.R // your Android namespace
-
 @Composable
 fun OpeningPanel() {
     val worker = rememberRiveWorker()
@@ -81,9 +94,6 @@ The raw-ID overload uses authored defaults. Generated paths keep their own packa
 The shared runtime view is available with or without an explicit worker:
 
 ```kotlin
-import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
-import rive.generated.RiveAssets
-
 @Composable
 fun OpeningPanel() {
     RiveAssetView(RiveAssets.OpeningPanel.Panel.MainControls)
@@ -124,17 +134,6 @@ For the official Rive SDK example asset `font_db_station_sign.riv`, the
 and Previous buttons fire the `next` and `previous` Trigger properties:
 
 ```kotlin
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.material3.Text
-import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
-import rive.generated.RiveAssets
-import rive.generated.RiveAssets.FontDbStationSign.BindingSchemas.StationSignViewModels
-import rive.generated.RiveAssets.FontDbStationSign.BindingSchemas.StationSignInstances
-import rive.generated.RiveAssets.FontDbStationSign.BindingSchemas.StationSignProperties
-import io.github.alexeymatjuk.riveassets.runtime.viewModel
-
 @Composable
 fun StationSign() {
     val nextCount = remember { mutableIntStateOf(0) }
@@ -178,12 +177,15 @@ See the official
 ### Presentation and layout
 
 `RiveAssetView` uses the authored artboard width and height as its default
-Compose dp size, including during loading or an error. The caller's ordinary
-`Modifier` and parent constraints override that natural size: use
-`Modifier.size(...)`, `fillMaxWidth().aspectRatio(...)`, or other Compose
-layout modifiers to resize it. In a scroll container an unbounded axis keeps
-the corresponding natural dimension. If an artboard has no positive finite
-dimensions, the parent supplies the layout constraints instead.
+Compose dp size, including during loading or an error. Standard Compose
+modifiers control layout: `Modifier.fillMaxWidth()` or `width(...)` fix the
+width and derive the height from the authored aspect ratio;
+`fillMaxHeight()` or `height(...)` do the opposite. Parent constraints still
+limit the available size. Specify both axes with `Modifier.size(...)` to
+choose a rectangle; the SDK's `fit` controls how the art is drawn inside it.
+With neither axis fixed, the natural dimensions are constrained independently
+by the parent, including in scroll containers. If an artboard has no positive
+finite dimensions, the parent supplies the layout constraints instead.
 The standalone `Rive(..., worker)` overload continues to leave layout entirely
 to its caller.
 
@@ -203,18 +205,6 @@ modes require its native opt-in annotations when enabled. Its default
 `RivePointerInputMode.Observe` if a scrollable parent also needs them.
 
 ```kotlin
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import app.rive.RiveFrameRate
-import io.github.alexeymatjuk.riveassets.runtime.LocalRiveFrameRate
-import io.github.alexeymatjuk.riveassets.runtime.LocalRivePaused
-import io.github.alexeymatjuk.riveassets.runtime.LocalRiveRespectReducedMotion
-import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
-import rive.generated.RiveAssets
-
 @Composable
 fun PanelAnimations() {
     CompositionLocalProvider(

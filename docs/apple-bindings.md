@@ -1,5 +1,7 @@
 # Apple typed bindings
 
+Import declarations are omitted from snippets for readability; see the full [iOS example](../Examples/iOS/README.md) for runnable source.
+
 See the [shared comparison setup](bindings.md) for the asset, binding semantics, supported types and code counts. TypeRive uses one active binding per property; see [repeated bindings and developer warnings](bindings.md#repeated-bindings).
 
 Plain playback and SwiftUI's `Binding` adapter support iOS 14+. The paired Apple snippets below use iOS 17 for their view lifecycle/Observation APIs, but the generated SwiftUI adapter does not require raising the target to iOS 17. Binding directly to an `@Observable` model via a writable reference key path requires iOS 17+. The UIKit adapter uses manual Observation tracking, so that binding does not require UIKit's automatic observation Info.plist opt-in. See [Apple platform support](apple-platform-support.md) for the verified deployment floors on iPadOS, macOS, tvOS, visionOS and Mac Catalyst, and the corresponding Observation floors. These are compile/deployment checks, not rendered-device tests.
@@ -8,9 +10,6 @@ Plain playback and SwiftUI's `Binding` adapter support iOS 14+. The paired Apple
 
 Generated version (uses an ordinary `@State` binding):
 ```swift
-import SwiftUI
-import RiveAssetRuntime
-
 @available(iOS 17, *)
 struct GeneratedRating: View {
     let worker: Worker
@@ -23,7 +22,7 @@ struct GeneratedRating: View {
                     .viewModel(\.ratingAnimation)
                     .bind(\.numberStar, to: $rating),
                 worker: .custom(worker)
-            ).resizable().aspectRatio(2, contentMode: .fit)
+            ).resizable().scaledToFit()
             Slider(value: $rating, in: 0...5)
             Text(rating.formatted())
         }
@@ -34,10 +33,6 @@ struct GeneratedRating: View {
 ### Native SDK equivalent
 
 ```swift
-import Foundation
-import SwiftUI
-import RiveRuntime
-
 @available(iOS 17, *)
 struct NativeRating: View {
     let worker: Worker
@@ -124,10 +119,6 @@ The native declaration owns the asynchronous load and stream, keeps the exact in
 Direct model binding is an alternative to the ordinary SwiftUI Binding shown above, not a requirement for two-way updates. On iOS 17+, use the same `@Observable` `RatingModel` declared in the UIKit shared-controls section below:
 
 ```swift
-import Observation
-import SwiftUI
-import RiveAssetRuntime
-
 @available(iOS 17, *)
 struct ObservableRating: View {
     let worker: Worker
@@ -142,7 +133,7 @@ struct ObservableRating: View {
                     .viewModel(\.ratingAnimation)
                     .bind(\.numberStar, to: model, at: \.rating),
                 worker: .custom(worker)
-            ).resizable().aspectRatio(2, contentMode: .fit)
+            ).resizable().scaledToFit()
             Slider(value: $model.rating, in: 0...5)
             Text(model.rating.formatted())
         }
@@ -161,11 +152,6 @@ Both alternatives receive the same `@Observable` model instance. A controller ca
 ### Shared model and native controls (both alternatives)
 
 ```swift
-import Foundation
-import UIKit
-import Observation
-import RiveAssetRuntime
-
 @available(iOS 17, *)
 @Observable final class RatingModel {
     var rating: Float = 3

@@ -19,6 +19,12 @@ class TriggerAndLayoutUiTest {
             assertTrue("Expected authored height 200 dp in vertical scroll: $bounds",
                 abs(bounds.height() - (200 * ui.density).roundToInt()) <= 2)
             ui.assertStars("natural-canvas", 3)
+            val fitted = ui.tag("fitted-canvas").visibleBounds
+            assertTrue("Expected fitted width 240 dp: $fitted",
+                abs(fitted.width() - (240 * ui.density).roundToInt()) <= 2)
+            assertTrue("Expected fitted height 120 dp: $fitted",
+                abs(fitted.height() - (120 * ui.density).roundToInt()) <= 2)
+            ui.assertStars("fitted-canvas", 3)
         }
     }
 

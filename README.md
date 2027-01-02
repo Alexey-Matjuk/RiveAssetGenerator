@@ -18,10 +18,6 @@ The animation, native slider and app model/state share one value in both directi
 **SwiftUI (iOS 17+, Observation)**
 
 ```swift
-import Observation
-import RiveAssetRuntime
-import SwiftUI
-
 @Observable
 final class RatingModel {
     var rating: Float = 3
@@ -51,34 +47,23 @@ The shared view resolves a Worker lazily and binds the app's ordinary Swift Obse
 **Android (Jetpack Compose)**
 
 ```kotlin
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Slider
-import androidx.compose.ui.Modifier
-import androidx.compose.runtime.*
-import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
-import rive.generated.RiveAssets
-import rive.generated.RiveAssets.RatingAnimationAll.BindingSchemas.RatingAnimationProperties
-import rive.generated.RiveAssets.RatingAnimationAll.BindingSchemas.RatingAnimationViewModels
-import io.github.alexeymatjuk.riveassets.runtime.viewModel
-
 @Composable
 fun RatingView() {
     val rating = remember { mutableFloatStateOf(3f) }
-    val scene = RiveAssets.RatingAnimationAll.Simple.StateMachine1
     Column {
         RiveAssetView(
-            scene
+            RiveAssets.RatingAnimationAll.Simple.StateMachine1
                 .viewModel(RatingAnimationViewModels::ratingAnimation)
                 .bind(RatingAnimationProperties::numberStar, to = rating),
-            modifier = Modifier.fillMaxWidth().aspectRatio((scene.size.width / scene.size.height).toFloat())
+            modifier = Modifier.fillMaxWidth()
         )
         Slider(value = rating.floatValue,
             onValueChange = { rating.floatValue = it }, valueRange = 0f..5f)
     }
 }
 ```
+
+Both examples fit the artwork to the available width without calculating its dimensions. For complete runnable code including imports, see [SwiftUI](Examples/iOS/RiveBindingExample/SwiftUIExampleView.swift) and [Jetpack Compose](Examples/Android/app/src/main/kotlin/example/riveassets/demo/MainActivity.kt).
 
 ## Installation
 

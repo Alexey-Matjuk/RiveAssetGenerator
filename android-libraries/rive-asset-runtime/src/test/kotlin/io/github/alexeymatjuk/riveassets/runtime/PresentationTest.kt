@@ -19,6 +19,22 @@ class PresentationTest {
         assertTrue(resolveRivePlaying(true, true, true, false))
     }
 
+    @Test fun anExplicitAxisPreservesTheAuthoredAspectRatioWithinParentConstraints() {
+        val natural = RiveSize(400.0, 200.0)
+        val density = Density(1f)
+        // A modifier fixes one axis in physical pixels, including in a scroll.
+        assertEquals(Constraints.fixed(240, 120), naturalRiveConstraints(natural, density, Constraints(minWidth=240, maxWidth=240)))
+        assertEquals(Constraints.fixed(600, 300), naturalRiveConstraints(natural, density, Constraints(minWidth=600, maxWidth=600)))
+        assertEquals(Constraints.fixed(180, 90), naturalRiveConstraints(natural, density, Constraints(minHeight=90, maxHeight=90)))
+        assertEquals(Constraints.fixed(600, 300), naturalRiveConstraints(natural, Density(2f), Constraints(minHeight=300, maxHeight=300)))
+        // A constrained opposite axis and two explicit axes still win over the ratio.
+        assertEquals(Constraints.fixed(240, 100), naturalRiveConstraints(natural, density, Constraints(minWidth=240, maxWidth=240, maxHeight=100)))
+        assertEquals(Constraints.fixed(160, 90), naturalRiveConstraints(natural, density, Constraints(maxWidth=160, minHeight=90, maxHeight=90)))
+        assertEquals(Constraints.fixed(240, 200), naturalRiveConstraints(natural, density, Constraints.fixed(240, 200)))
+        assertEquals(Constraints.fixed(0, 0), naturalRiveConstraints(natural, density, Constraints(minWidth=0, maxWidth=0)))
+        assertEquals(Constraints.fixed(101, 34), naturalRiveConstraints(RiveSize(3.0, 1.0), Density(2f), Constraints(minWidth=101, maxWidth=101)))
+    }
+
     @Test fun naturalDimensionsRespectDensityExplicitSizeAndScrollingConstraints() {
         val natural = RiveSize(400.0, 200.0)
         assertEquals(Constraints.fixed(400, 200), naturalRiveConstraints(natural, Density(1f), Constraints()))

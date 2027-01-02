@@ -1,22 +1,16 @@
 # Android typed bindings
 
+Import declarations are omitted from snippets for readability; see the full [Android example](../Examples/Android/README.md) for runnable source.
+
 See the [shared comparison setup](bindings.md) for the asset, binding semantics, supported types and code counts. TypeRive uses one active binding per property; see [repeated bindings and developer warnings](bindings.md#repeated-bindings).
 
 ## Jetpack Compose
 
 ### Shared app state and native controls (both alternatives)
 
-```kotlin
-import androidx.compose.runtime.*
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.ui.Modifier
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
-import app.rive.rememberRiveWorker
+The shared `Box` gives both the generated and native views the same rectangle for the comparison. For normal generated playback, `RiveAssetView` derives the height automatically when given `Modifier.fillMaxWidth()`; no explicit aspect ratio is necessary.
 
+```kotlin
 @Composable
 fun RatingScreen() {
     val worker = rememberRiveWorker()
@@ -36,15 +30,6 @@ fun RatingScreen() {
 ### Generated API
 
 ```kotlin
-import androidx.compose.runtime.*
-import app.rive.core.CommandQueue
-
-import io.github.alexeymatjuk.riveassets.runtime.RiveAssetView
-import rive.generated.RiveAssets
-import rive.generated.RiveAssets.RatingAnimationAll.BindingSchemas.RatingAnimationProperties
-import rive.generated.RiveAssets.RatingAnimationAll.BindingSchemas.RatingAnimationViewModels
-import io.github.alexeymatjuk.riveassets.runtime.viewModel
-
 @Composable
 fun GeneratedRating(worker: CommandQueue, rating: MutableState<Float>) {
     RiveAssetView(
@@ -59,22 +44,6 @@ fun GeneratedRating(worker: CommandQueue, rating: MutableState<Float>) {
 ### Native SDK equivalent
 
 ```kotlin
-import androidx.compose.runtime.*
-import app.rive.core.CommandQueue
-
-import app.rive.Rive
-import app.rive.RiveFileSource
-import app.rive.Result
-import app.rive.ViewModelSource
-import app.rive.rememberRiveFile
-import app.rive.rememberArtboardResult
-import app.rive.rememberStateMachineResult
-import app.rive.rememberViewModelInstanceResult
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.*
-import example.riveassets.demo.R // replace with the app's Android namespace
-
 @Composable
 fun NativeRating(worker: CommandQueue, rating: MutableState<Float>) {
     val file = ready(rememberRiveFile(RiveFileSource.RawRes.from(R.raw.rating_animation_all), worker)) ?: return

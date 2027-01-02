@@ -72,6 +72,9 @@ class RiveConfiguration<P> internal constructor(
     internal val bindings: List<RiveBinding<*>> = emptyList(),
     internal val triggers: List<RiveTriggerBinding> = emptyList()
 ) {
+    /** Authored dimensions of the selected artboard, available before loading Rive. */
+    val size: RiveSize get() = path.size
+
     /** One binding per property; a repeated declaration warns and replaces the previous binding. */
     fun <T : Any> bind(
         property: KProperty1<P, RiveBindingKey<T>>,

@@ -1,5 +1,4 @@
 import BindingExampleAssets
-import Observation
 import RiveAssetRuntime
 import SwiftUI
 

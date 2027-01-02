@@ -128,7 +128,7 @@ fun RiveAssetView(
     focus: RiveFocusMode = RiveFocusMode.Off
 ) {
     val presentation = assetPresentation(playing, fit, frameRate, respectReducedMotion, backgroundColor, pointerInputMode, semantics, focus)
-    RiveAssetContainer(configuration.path.size, modifier) {
+    RiveAssetContainer(configuration.size, modifier) {
         WithAssetWorker(worker, loading, error) { resolved ->
             // A source/worker/preset change owns a fresh mount even on A -> B -> A.
             // Presentation changes never enter this key.
