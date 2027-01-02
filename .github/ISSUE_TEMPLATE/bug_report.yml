@@ -1,0 +1,55 @@
+name: Bug report
+description: Report an unexpected TypeRive behavior.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the existing issues before reporting. This form is public; do not attach private Rive files, credentials, personal data, or security vulnerability details.
+  - type: input
+    id: version
+    attributes:
+      label: TypeRive version
+      placeholder: 0.2.0
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: false
+      options:
+        - SwiftUI
+        - UIKit
+        - Jetpack Compose
+        - SwiftPM / Swift generator
+        - Gradle / Kotlin generator
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS and toolchain versions, official Rive SDK version if known.
+      placeholder: iOS / Android, Xcode / Gradle, Swift / Kotlin
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include a minimal public or synthetic sample if possible.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+      description: Explain what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Relevant logs or screenshots
+      description: Optional. Remove sensitive information first.
