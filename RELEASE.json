@@ -1,0 +1,46 @@
+{
+  "hosts": {
+    "linux-x86_64": {
+      "archiveSHA256": "4cf16292e617fac368f107cff8d2b42ee46f82171825d7503e62655a5726661f",
+      "executableSHA256": "1198912e43ee2eb4169803470139a5378897e76d008b9a1167e87576c6ddb3bf",
+      "host": "linux-x86_64",
+      "runtimeCommit": "bf865e6df4cf57789504a84566627314322e210a",
+      "sourceCommit": "7ddb3adb222729a01a27f2e9e78ff31b9ad767e2",
+      "sourceTree": "fb885a0f60797b478bb5f4a9bdfbbe5b1339286b",
+      "supportedTriples": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl"
+      ],
+      "swiftPMArchive": "rive-catalog-swiftpm-0.2.0-linux-x86_64.zip",
+      "swiftPMArchiveSHA256": "e480016806e11b412691f2c9effb4f45ac195ecba1c2ed7a12c77a7cff8e14d5"
+    },
+    "macos-aarch64": {
+      "archiveSHA256": "ffff0a99d963ac527d761c182686a1e03b3ad0bf44e6995815ec9777b4994202",
+      "executableSHA256": "246f18d86e60371ca6c5f590c17ae0506f17347fcad93360ce883b99b58f3aa6",
+      "host": "macos-aarch64",
+      "runtimeCommit": "bf865e6df4cf57789504a84566627314322e210a",
+      "sourceCommit": "7ddb3adb222729a01a27f2e9e78ff31b9ad767e2",
+      "sourceTree": "fb885a0f60797b478bb5f4a9bdfbbe5b1339286b",
+      "supportedTriples": [
+        "arm64-apple-macosx"
+      ],
+      "swiftPMArchive": "rive-catalog-swiftpm-0.2.0-macos-aarch64.zip",
+      "swiftPMArchiveSHA256": "231bb747e4c55cd35c4effc8da91e57364333173d682536c9bac3a6c350f9c8b"
+    }
+  },
+  "librarySourceSHA256": {
+    "Sources/RiveAssetCore/RiveCatalogMetadata.swift": "9113e5b022c225377ad7f94723d860f71fc637b3603fe904feea59476610670d",
+    "Sources/RiveAssetCore/RiveSelection.swift": "967fb9343dc261effbb0a917e604db13cb98404cc3341d4b98e4a426ed3e67ae",
+    "Sources/RiveAssetRuntime/NativeRive.swift": "dc3976acbe7f0bcfceba0a3290da9549ba36dd6895f5f4289385e850cb823ee3",
+    "Sources/RiveAssetRuntime/RiveAssetUIView.swift": "627d55ea23c59e85ec95c65b97bc5fd3d0875badb16f3968a9f949e851949693",
+    "Sources/RiveAssetRuntime/RiveAssetView.swift": "98eeda608ff3b40c203025f669e71efc4a7e3db2602151e90b64e3bdfb0b3edb",
+    "Sources/RiveAssetRuntime/RiveBinding.swift": "d047b2a050ace3f5ca4986beba08f7bdd8105d6ad987b7ddffde20660551c292",
+    "Sources/RiveAssetRuntime/RiveWorkerSource.swift": "c84a0891f95f37c26cd4bba03beb8f0bdabbc46c9425ee55624a1ce82b4e28df"
+  },
+  "packageManifestSHA256": "f8bf2db02dc8b74dcac0224e0d699d5c2211fae1a091cb730d247c380c0ed4db",
+  "pluginSHA256": "96ba100b3565019f5e62f4d94a9adebdb347adad9c827206d3a7718181487ce4",
+  "runtimeCommit": "bf865e6df4cf57789504a84566627314322e210a",
+  "sourceCommit": "7ddb3adb222729a01a27f2e9e78ff31b9ad767e2",
+  "sourceTree": "fb885a0f60797b478bb5f4a9bdfbbe5b1339286b",
+  "version": "0.2.0"
+}
