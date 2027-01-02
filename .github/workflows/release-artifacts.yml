@@ -175,6 +175,59 @@ jobs:
               exit 1
             fi
           fi
+          # Swiftly install --use writes the selected version at the Git root.
+          # All Swift builds are finished. Remove only the
+          # generated, untracked regular selector with the exact pinned bytes.
+          tracked="$(git ls-files -- .swift-version)"
+          if [[ -z "$tracked" && ( -e .swift-version || -L .swift-version ) ]]; then
+            status="$(git status --porcelain --untracked-files=all -- .swift-version)"
+            if [[ "$status" != '?? .swift-version' || ! -f .swift-version || -L .swift-version ]] ||
+               ! printf '%s' "$SWIFT_VERSION" | cmp -s - .swift-version; then
+              echo "Unexpected .swift-version; refusing to remove it" >&2; exit 1
+            fi
+            rm -- .swift-version
+            echo "Removed generated Swiftly selector ($SWIFT_VERSION)"
+          fi
+          # SwiftPM resolves the exact Apple SDK dependency even for the CLI.
+          # Preserve its generated lockfile outside the checkout after checking
+          # its single pin against the reviewed manifest and actual dependency.
+          # Validate before relocating .build: SwiftPM checkouts share Git
+          # objects through absolute alternates into .build/repositories.
+          tracked="$(git ls-files -- Package.resolved)"
+          if [[ -z "$tracked" && ( -e Package.resolved || -L Package.resolved ) ]]; then
+            status="$(git status --porcelain --untracked-files=all -- Package.resolved)"
+            if [[ "$HOST" != macos-aarch64 || "$status" != '?? Package.resolved' ||
+                  ! -f Package.resolved || -L Package.resolved ]]; then
+              echo "Unexpected Package.resolved; refusing to move it" >&2; exit 1
+            fi
+            python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import re
+          import subprocess
+
+          url = "https://github.com/rive-app/rive-ios.git"
+          manifest = Path("Package.swift").read_text()
+          version = re.search(r'\.package\(url: "https://github\.com/rive-app/rive-ios\.git", exact: "([0-9]+\.[0-9]+\.[0-9]+)"\)', manifest)
+          resolved = json.loads(Path("Package.resolved").read_text())
+          pins = resolved.get("pins")
+          if version is None or resolved.get("version") not in (2, 3) or not isinstance(pins, list) or len(pins) != 1:
+              raise SystemExit("Unexpected SwiftPM resolution")
+          checkout = Path(".build", "checkouts", "rive-ios")
+          revision = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
+          pin = pins[0]
+          expected = {"identity": "rive-ios", "kind": "remoteSourceControl", "location": url,
+                      "state": {"revision": revision, "version": version.group(1)}}
+          if pin != expected or subprocess.check_output(["git", "-C", str(checkout), "status", "--porcelain", "--untracked-files=all"]):
+              raise SystemExit("Unexpected or modified Apple SDK dependency")
+          PY
+            target="$RUNNER_TEMP/host-Package.resolved"
+            if [[ -e "$target" || -L "$target" ]]; then
+              echo "Refusing to overwrite preserved Package.resolved" >&2; exit 1
+            fi
+            mv -- Package.resolved "$target"
+            echo "Preserved generated SwiftPM lockfile outside source checkout"
+          fi
           # Remove the build directory from its original path before exercising the copy.
           mv .build "$RUNNER_TEMP/build-before-smoke"
           python3 gradle-plugin/smoke/fixture.py "$stage"/sample.riv
@@ -196,58 +249,6 @@ jobs:
           assert len(boards) == 2 and boards[0]["width"] == 320
           assert boards[0]["timelines"][0]["duration"] == 2
           PY
-          # Swiftly install --use writes the selected version at the Git root.
-          # All Swift builds and smoke tests are finished. Remove only the
-          # generated, untracked regular selector with the exact pinned bytes.
-          tracked="$(git ls-files -- .swift-version)"
-          if [[ -z "$tracked" && ( -e .swift-version || -L .swift-version ) ]]; then
-            status="$(git status --porcelain --untracked-files=all -- .swift-version)"
-            if [[ "$status" != '?? .swift-version' || ! -f .swift-version || -L .swift-version ]] ||
-               ! printf '%s' "$SWIFT_VERSION" | cmp -s - .swift-version; then
-              echo "Unexpected .swift-version; refusing to remove it" >&2; exit 1
-            fi
-            rm -- .swift-version
-            echo "Removed generated Swiftly selector ($SWIFT_VERSION)"
-          fi
-          # SwiftPM resolves the exact Apple SDK dependency even for the CLI.
-          # Preserve its generated lockfile outside the checkout after checking
-          # its single pin against the reviewed manifest and actual dependency.
-          tracked="$(git ls-files -- Package.resolved)"
-          if [[ -z "$tracked" && ( -e Package.resolved || -L Package.resolved ) ]]; then
-            status="$(git status --porcelain --untracked-files=all -- Package.resolved)"
-            if [[ "$HOST" != macos-aarch64 || "$status" != '?? Package.resolved' ||
-                  ! -f Package.resolved || -L Package.resolved ]]; then
-              echo "Unexpected Package.resolved; refusing to move it" >&2; exit 1
-            fi
-            python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          import re
-          import subprocess
-
-          url = "https://github.com/rive-app/rive-ios.git"
-          manifest = Path("Package.swift").read_text()
-          version = re.search(r'\.package\(url: "https://github\.com/rive-app/rive-ios\.git", exact: "([0-9]+\.[0-9]+\.[0-9]+)"\)', manifest)
-          resolved = json.loads(Path("Package.resolved").read_text())
-          pins = resolved.get("pins")
-          if version is None or resolved.get("version") not in (2, 3) or not isinstance(pins, list) or len(pins) != 1:
-              raise SystemExit("Unexpected SwiftPM resolution")
-          checkout = Path(os.environ["RUNNER_TEMP"], "build-before-smoke", "checkouts", "rive-ios")
-          revision = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
-          pin = pins[0]
-          expected = {"identity": "rive-ios", "kind": "remoteSourceControl", "location": url,
-                      "state": {"revision": revision, "version": version.group(1)}}
-          if pin != expected or subprocess.check_output(["git", "-C", str(checkout), "status", "--porcelain", "--untracked-files=all"]):
-              raise SystemExit("Unexpected or modified Apple SDK dependency")
-          PY
-            target="$RUNNER_TEMP/host-Package.resolved"
-            if [[ -e "$target" || -L "$target" ]]; then
-              echo "Refusing to overwrite preserved Package.resolved" >&2; exit 1
-            fi
-            mv -- Package.resolved "$target"
-            echo "Preserved generated SwiftPM lockfile outside source checkout"
-          fi
           git status --porcelain --untracked-files=all
           python3 tools/swiftpm_distribution.py host --host "$HOST" --binary "$stage/rive-catalog" --output "$RUNNER_TEMP/host-artifacts"
       - name: Verify staged SwiftPM binary consumer on this host
